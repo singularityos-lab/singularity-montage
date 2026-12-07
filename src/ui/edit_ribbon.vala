@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Montage {
@@ -147,8 +147,8 @@ namespace Singularity.Apps.Montage {
             if (accels.length == 0) return null;
             uint key;
             Gdk.ModifierType mods;
-            if (!Gtk.accelerator_parse (accels[0], out key, out mods) || key == 0) return null;
-            return Gtk.accelerator_get_label (key, mods);
+            if (!Sit.accelerator_parse (accels[0], out key, out mods) || key == 0) return null;
+            return Sit.accelerator_get_label (key, mods);
         }
 
         public void sync () {

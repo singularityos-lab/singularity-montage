@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Montage {
     public class TimelineView : Box {
@@ -612,9 +612,9 @@ namespace Singularity.Apps.Montage {
             if (icons == null) icons = new Gee.HashMap<string, Cairo.ImageSurface> ();
             if (icons.has_key (name)) return icons[name];
             Cairo.ImageSurface? surface = null;
-            var theme = Gtk.IconTheme.get_for_display (get_display ());
+            var theme = Sit.IconTheme.get_for_display (get_display ());
             string[] fallbacks = name == "changes-prevent-symbolic" ? new string[] { "system-lock-screen-symbolic", "channel-secure-symbolic" } : new string[] {};
-            var paintable = theme.lookup_icon (name, fallbacks, 16, 1, Gtk.TextDirection.LTR, 0);
+            var paintable = theme.lookup_icon (name, fallbacks, 16, 1, Sit.TextDirection.LTR, 0);
             var file = paintable.get_file ();
             if (file != null && file.get_path () != null) {
                 try {

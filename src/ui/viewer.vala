@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Montage {
     public class Viewer : Widget {
@@ -87,7 +87,7 @@ namespace Singularity.Apps.Montage {
             r = Graphene.Rect ().init ((float) ((w - fw) / 2), (float) ((h - fh) / 2), (float) fw, (float) fh);
         }
 
-        public override void snapshot (Gtk.Snapshot snap) {
+        public override void snapshot (Sit.Snapshot snap) {
             Graphene.Rect r;
             frame_rect (out r);
             var bg = Gdk.RGBA ();
@@ -115,7 +115,7 @@ namespace Singularity.Apps.Montage {
             return h;
         }
 
-        void draw_frame (Gtk.Snapshot snap, Graphene.Rect r) {
+        void draw_frame (Sit.Snapshot snap, Graphene.Rect r) {
             if (grid.size > 0) {
                 int cols = (int) Math.ceil (Math.sqrt (grid.size));
                 int rows = (grid.size + cols - 1) / cols;
@@ -166,7 +166,7 @@ namespace Singularity.Apps.Montage {
             }
         }
 
-        void draw_label (Gtk.Snapshot snap, string text, float x, float y) {
+        void draw_label (Sit.Snapshot snap, string text, float x, float y) {
             if (text == "") return;
             var layout = create_pango_layout (text);
             int w, h;

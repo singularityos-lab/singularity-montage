@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Montage {
@@ -6,7 +6,7 @@ namespace Singularity.Apps.Montage {
         public void add (File file) {
             try {
                 var info = file.query_info ("standard::content-type", FileQueryInfoFlags.NONE);
-                Gtk.RecentManager.get_default ().add_full (file.get_uri (), Gtk.RecentData () {
+                Sit.RecentManager.get_default ().add_full (file.get_uri (), Sit.RecentData () {
                     display_name = file.get_basename (),
                     mime_type = info.get_content_type () ?? "application/octet-stream",
                     app_name = "Montage",

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Montage {
@@ -263,11 +263,11 @@ namespace Singularity.Apps.Montage {
             foreach (var k in keys) {
                 uint key;
                 Gdk.ModifierType mods;
-                Gtk.accelerator_parse (map[k], out key, out mods);
+                Sit.accelerator_parse (map[k], out key, out mods);
                 string[] words = k.replace ("win.", "").replace ("app.", "").replace ("::", " ").replace ("-", " ").split (" ");
                 for (int i = 0; i < words.length; i++) if (words[i] != "") words[i] = words[i].substring (0, 1).up () + words[i].substring (1);
                 var row = new ActionRow (string.joinv (" ", words));
-                var label = new Label (Gtk.accelerator_get_label (key, mods));
+                var label = new Label (Sit.accelerator_get_label (key, mods));
                 label.add_css_class ("dim-label");
                 label.add_css_class ("numeric");
                 row.add_suffix (label);
