@@ -99,7 +99,7 @@ namespace Singularity.Apps.Montage {
 
         public Xml.Doc* parse_xml (string text) throws Error {
             Xml.Doc* doc = Xml.Parser.read_memory (text, text.length, null, null, Xml.ParserOption.NONET | Xml.ParserOption.NOBLANKS | Xml.ParserOption.NOENT);
-            if (doc == null) throw new IOError.INVALID_DATA (_("The XML document could not be read."));
+            if (doc == null) throw new IOError.INVALID_DATA (_("Couldn't read the XML document."));
             return doc;
         }
 
