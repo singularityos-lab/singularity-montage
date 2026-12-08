@@ -462,7 +462,7 @@ namespace Singularity.Apps.Montage {
                 foreach (var m in project.media) if (m.offline) missing++;
                 say (missing > 0 ? ngettext ("Opened %s. %d media file is offline.", "Opened %s. %d media files are offline.", missing).printf (name, missing) : _("Opened %s.").printf (name));
             } catch (Error e) {
-                say (_("Could not open %s: %s").printf (file.get_basename (), e.message));
+                say (_("Can't open %s: %s").printf (file.get_basename (), e.message));
             }
         }
 

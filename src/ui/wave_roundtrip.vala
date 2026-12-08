@@ -109,7 +109,7 @@ namespace Singularity.Apps.Montage {
                 w.say (_("The Wave mix is in the timeline. The original sound tracks are muted."));
                 return true;
             } catch (Error e) {
-                w.say (_("Could not read the mix from Wave: %s").printf (e.message));
+                w.say (_("Can't read the mix from Wave: %s").printf (e.message));
                 return false;
             }
         }

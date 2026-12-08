@@ -56,7 +56,7 @@ namespace Singularity.Apps.Montage {
                 w.say (_("Saved %s.").printf (file.get_basename ()));
                 return true;
             } catch (Error e) {
-                w.say (_("Could not save: %s").printf (e.message));
+                w.say (_("Can't save: %s").printf (e.message));
                 return false;
             }
         }

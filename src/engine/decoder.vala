@@ -127,7 +127,7 @@ namespace Singularity.Apps.Montage {
             bool sane = buffer.duration != Gst.CLOCK_TIME_NONE && buffer.duration > 0 && buffer.duration <= frame_length * 2;
             f.duration = sane ? (int64) buffer.duration : frame_length;
             Gst.MapInfo map;
-            if (!buffer.map (out map, Gst.MapFlags.READ)) throw new IOError.FAILED (_("A video frame could not be read."));
+            if (!buffer.map (out map, Gst.MapFlags.READ)) throw new IOError.FAILED (_("Couldn't read a video frame."));
             size_t row = (size_t) width * (wide ? 8 : 4);
             int stride = (int) row;
             unowned Gst.Video.Meta? meta = Gst.Video.buffer_get_video_meta (buffer);
@@ -149,11 +149,11 @@ namespace Singularity.Apps.Montage {
             current = null;
             upcoming = null;
             if (!pipeline.seek_simple (Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT | Gst.SeekFlags.SNAP_BEFORE, int64.max (0, t)))
-                throw new IOError.FAILED (_("The video could not be positioned."));
+                throw new IOError.FAILED (_("Couldn't position the video."));
         }
 
         public Frame? frame_at (int64 t) throws Error {
-            if (broken) throw new IOError.FAILED (failure ?? _("The video could not be decoded."));
+            if (broken) throw new IOError.FAILED (failure ?? _("Couldn't decode the video."));
             try {
                 if (pipeline == null) open ();
                 if (current != null && t >= current.pts && t < current.pts + current.duration) return current;
@@ -264,7 +264,7 @@ namespace Singularity.Apps.Montage {
             next_frame = frame;
             int64 t = (int64) ((double) frame * Gst.SECOND / rate);
             if (!pipeline.seek_simple (Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE, t))
-                throw new IOError.FAILED (_("The audio could not be positioned."));
+                throw new IOError.FAILED (_("Couldn't position the audio."));
             first_after_seek = true;
         }
 

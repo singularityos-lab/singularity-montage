@@ -50,7 +50,7 @@ namespace Singularity.Apps.Montage {
                 clipboard.set_text (shared.link.url);
                 w.say (_("Review link copied: %s").printf (shared.link.url));
             } catch (Error e) {
-                w.say (_("Could not share the review: %s").printf (e.message));
+                w.say (_("Can't share the review: %s").printf (e.message));
             }
         }
     }

@@ -361,7 +361,7 @@ namespace Singularity.Apps.Montage {
 
         public int64 trim (string clip_id, bool head, int64 delta, TrimMode mode, bool follow_links = true) throws Error {
             var c = seq.clip (clip_id);
-            if (c == null) throw new IOError.NOT_FOUND (_("The clip no longer exists."));
+            if (c == null) throw new IOError.NOT_FOUND (_("Clip deleted."));
             delta = seq.snap (delta);
             if (delta == 0) return 0;
             var group = follow_links ? seq.linked (c) : new Gee.ArrayList<Clip> ();

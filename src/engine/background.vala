@@ -117,7 +117,7 @@ namespace Singularity.Apps.Montage {
                 FileUtils.remove (tmp);
                 throw new IOError.FAILED (failure);
             }
-            if (FileUtils.rename (tmp, out_path) != 0) throw new IOError.FAILED (_("The proxy file could not be stored."));
+            if (FileUtils.rename (tmp, out_path) != 0) throw new IOError.FAILED (_("Couldn't store the proxy file."));
         }
     }
 
