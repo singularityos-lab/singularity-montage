@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 using Singularity.Keyframes;
 
@@ -541,7 +541,7 @@ namespace Singularity.Apps.Montage {
                             var filters = new GLib.ListStore (typeof (FileFilter));
                             filters.append (filter);
                             dialog.filters = filters;
-                            dialog.open.begin (get_root () as Gtk.Window, null, (o, r) => {
+                            dialog.open.begin (get_root () as Sit.Window, null, (o, r) => {
                                 try {
                                     var f = dialog.open.end (r);
                                     change (_("LUT"), () => { e.params.texts[tspec.name] = f.get_path (); });

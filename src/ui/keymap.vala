@@ -132,7 +132,7 @@ namespace Singularity.Apps.Montage {
                         uint key;
                         Gdk.ModifierType mods;
                         if (accel == "") map.unset (name);
-                        else if (Gtk.accelerator_parse (accel, out key, out mods)) map[name] = accel;
+                        else if (Sit.accelerator_parse (accel, out key, out mods)) map[name] = accel;
                     }
                 }
             } catch (Error e) {

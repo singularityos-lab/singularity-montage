@@ -9,7 +9,7 @@ add_project_arguments('-w', language: 'c')
 subdir('po')
 
 cc = meson.get_compiler('c')
-gtk_dep = dependency('gtk4')
+gtk_dep = dependency('sit-1')
 gee_dep = dependency('gee-0.8')
 gio_dep = dependency('gio-2.0')
 gio_unix_dep = dependency('gio-unix-2.0')

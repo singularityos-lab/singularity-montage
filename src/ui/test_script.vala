@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Montage {
     public class TestScript : Object {
@@ -49,9 +49,9 @@ namespace Singularity.Apps.Montage {
             unref ();
         }
 
-        static Gtk.Button? find_button (Gtk.Widget w, string label) {
-            if (w is Gtk.Button && w.is_visible ()) {
-                var b = (Gtk.Button) w;
+        static Sit.Button? find_button (Sit.Widget w, string label) {
+            if (w is Sit.Button && w.is_visible ()) {
+                var b = (Sit.Button) w;
                 if (b.label == label || face_text (b.child) == label) return b;
             }
             for (var c = w.get_first_child (); c != null; c = c.get_next_sibling ()) {
@@ -61,9 +61,9 @@ namespace Singularity.Apps.Montage {
             return null;
         }
 
-        static string? face_text (Gtk.Widget? w) {
+        static string? face_text (Sit.Widget? w) {
             if (w == null) return null;
-            if (w is Gtk.Label) return ((Gtk.Label) w).label;
+            if (w is Sit.Label) return ((Sit.Label) w).label;
             for (var c = w.get_first_child (); c != null; c = c.get_next_sibling ()) {
                 var t = face_text (c);
                 if (t != null && t != "") return t;
@@ -89,7 +89,7 @@ namespace Singularity.Apps.Montage {
             string dir = Environment.get_variable ("MONTAGE_SHOTS") ?? Environment.get_tmp_dir ();
             var paintable = new WidgetPaintable (win);
             int w = win.get_width (), h = win.get_height ();
-            var snapshot = new Gtk.Snapshot ();
+            var snapshot = new Sit.Snapshot ();
             paintable.snapshot (snapshot, w, h);
             var node = snapshot.free_to_node ();
             if (node == null) {
@@ -160,7 +160,7 @@ namespace Singularity.Apps.Montage {
                     return 500;
                 }
                 case "click-label": {
-                    foreach (var t in Gtk.Window.list_toplevels ()) {
+                    foreach (var t in Sit.Window.list_toplevels ()) {
                         var b = find_button (t, arg);
                         if (b != null) {
                             b.clicked ();
@@ -334,10 +334,10 @@ namespace Singularity.Apps.Montage {
                     shot (arg);
                     return 200;
                 case "dialog-shot": {
-                    foreach (var t in Gtk.Window.list_toplevels ()) {
+                    foreach (var t in Sit.Window.list_toplevels ()) {
                         if (t == win || !t.visible) continue;
                         var paintable = new WidgetPaintable (t);
-                        var snap = new Gtk.Snapshot ();
+                        var snap = new Sit.Snapshot ();
                         paintable.snapshot (snap, t.get_width (), t.get_height ());
                         var node = snap.free_to_node ();
                         if (node == null) continue;
@@ -347,7 +347,7 @@ namespace Singularity.Apps.Montage {
                     return 200;
                 }
                 case "close-dialogs":
-                    foreach (var t in Gtk.Window.list_toplevels ()) if (t != win && t.visible && t is Singularity.Widgets.AppDialog) ((Singularity.Widgets.AppDialog) t).close_dialog ();
+                    foreach (var t in Sit.Window.list_toplevels ()) if (t != win && t.visible && t is Singularity.Widgets.AppDialog) ((Singularity.Widgets.AppDialog) t).close_dialog ();
                     return 500;
                 case "wave-exchange":
                     printerr ("script: wave exchange %s\n", WaveRoundTrip.exchange_file (win).get_path ());

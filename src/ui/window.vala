@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Montage {
@@ -262,9 +262,9 @@ namespace Singularity.Apps.Montage {
             if (!keys.has_key (action)) return label;
             uint key;
             Gdk.ModifierType mods;
-            Gtk.accelerator_parse (keys[action], out key, out mods);
+            Sit.accelerator_parse (keys[action], out key, out mods);
             if (key == 0) return label;
-            return "%s (%s)".printf (label, Gtk.accelerator_get_label (key, mods));
+            return "%s (%s)".printf (label, Sit.accelerator_get_label (key, mods));
         }
 
         void build_bubbles () {

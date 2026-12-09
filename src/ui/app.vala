@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Montage {
     public class MontageApp : Singularity.Application, Singularity.Migration.Migratable, Singularity.Startup.Bootable {
@@ -59,7 +59,7 @@ namespace Singularity.Apps.Montage {
             add_action (new_action);
             var quit = new SimpleAction ("quit", null);
             quit.activate.connect (() => {
-                var windows = new Gee.ArrayList<Gtk.Window> ();
+                var windows = new Gee.ArrayList<Sit.Window> ();
                 foreach (var w in get_windows ().copy ()) windows.add (w);
                 foreach (var w in windows) w.close ();
             });
@@ -185,11 +185,11 @@ namespace Singularity.Apps.Montage {
         public async void restore_model (Variant model) throws Error {
         }
 
-        public string window_kind (Gtk.Window w) {
+        public string window_kind (Sit.Window w) {
             return (w is MontageWindow) ? "project" : "";
         }
 
-        public Variant save_window (Gtk.Window w) {
+        public Variant save_window (Sit.Window w) {
             return ((MontageWindow) w).save_migration ();
         }
 
@@ -202,7 +202,7 @@ namespace Singularity.Apps.Montage {
             return found.to_array ();
         }
 
-        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window (string kind, Variant data) throws Error {
             if (kind != "project") return null;
             var w = new MontageWindow (this);
             w.restore_migration (data);

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Montage {
@@ -90,7 +90,7 @@ namespace Singularity.Apps.Montage {
                         if (w.pages.visible_child_name != "workspace") w.new_project ();
                         Importing.import_files.begin (w, files);
                     } catch (Error e) {
-                        if (!(e is Gtk.DialogError.DISMISSED)) w.say (e.message);
+                        if (!(e is Sit.DialogError.DISMISSED)) w.say (e.message);
                     }
                 });
             });
