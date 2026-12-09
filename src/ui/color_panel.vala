@@ -216,7 +216,7 @@ namespace Singularity.Apps.Montage {
                 }
             }
             var lut = CurveLut.parse (serialize (), periodic);
-            var c = Gdk.RGBA ();
+            var c = Sit.RGBA ();
             c.parse (color);
             cr.set_source_rgba (c.red, c.green, c.blue, 0.95);
             cr.set_line_width (2);
@@ -405,7 +405,7 @@ namespace Singularity.Apps.Montage {
             var lut_group = new PreferencesGroup ();
             lut_group.title = _("Look");
             var lut = c.find_effect ("color.lut");
-            var lut_row = new ActionRow (_("LUT"), lut != null && lut.params.text ("file") != "" ? Path.get_basename (lut.params.text ("file")) : _("Load a .cube or .3dl file"));
+            var lut_row = new ActionRow (_("LUT"), lut != null && lut.params.text ("file") != "" ? GLib.Path.get_basename (lut.params.text ("file")) : _("Load a .cube or .3dl file"));
             var choose = new Button.with_label (_("Choose…"));
             choose.valign = Align.CENTER;
             choose.clicked.connect (() => {

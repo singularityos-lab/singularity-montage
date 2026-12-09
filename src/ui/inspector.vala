@@ -461,7 +461,7 @@ namespace Singularity.Apps.Montage {
                 exp.add_row (choice (_("Direction"), null, { _("Left"), _("Right"), _("Up"), _("Down") }, di, (sel) => change (_("Transition Direction"), () => { t.direction = dirs[sel]; })));
                 var colour_row = new ActionRow (_("Colour"), _("For Dip to Colour"));
                 var cb = new ColorDialogButton (new ColorDialog ());
-                var rgba = Gdk.RGBA ();
+                var rgba = Sit.RGBA ();
                 rgba.parse (t.color.length == 9 ? t.color.substring (0, 7) : t.color);
                 cb.rgba = rgba;
                 cb.valign = Align.CENTER;
@@ -491,21 +491,21 @@ namespace Singularity.Apps.Montage {
             }
         }
 
-        public static Gdk.RGBA button_rgba (ColorDialogButton b) {
-            var v = Value (typeof (Gdk.RGBA));
+        public static Sit.RGBA button_rgba (ColorDialogButton b) {
+            var v = Value (typeof (Sit.RGBA));
             b.get_property ("rgba", ref v);
-            Gdk.RGBA* c = (Gdk.RGBA*) v.get_boxed ();
-            return c != null ? *c : Gdk.RGBA ();
+            Sit.RGBA* c = (Sit.RGBA*) v.get_boxed ();
+            return c != null ? *c : Sit.RGBA ();
         }
 
-        public static string hex_of (Gdk.RGBA c) {
+        public static string hex_of (Sit.RGBA c) {
             return "#%02x%02x%02x%02x".printf ((int) (c.red * 255 + 0.5), (int) (c.green * 255 + 0.5), (int) (c.blue * 255 + 0.5), (int) (c.alpha * 255 + 0.5));
         }
 
-        public static Gdk.RGBA rgba_of (string hex) {
+        public static Sit.RGBA rgba_of (string hex) {
             float r, g, b, a;
             VideoFx.parse_color (hex, out r, out g, out b, out a);
-            var c = Gdk.RGBA ();
+            var c = Sit.RGBA ();
             c.red = r; c.green = g; c.blue = b; c.alpha = a;
             return c;
         }
@@ -529,7 +529,7 @@ namespace Singularity.Apps.Montage {
                     if (ts.kind == "hidden" || ts.kind == "curve" || ts.kind == "hue-curve" || ts.kind == "path") continue;
                     var tspec = ts;
                     if (ts.kind == "file") {
-                        var row = new ActionRow (ts.label, e.params.text (ts.name) != "" ? Path.get_basename (e.params.text (ts.name)) : _("None chosen"));
+                        var row = new ActionRow (ts.label, e.params.text (ts.name) != "" ? GLib.Path.get_basename (e.params.text (ts.name)) : _("None chosen"));
                         var choose = new Button.with_label (_("Choose…"));
                         choose.valign = Align.CENTER;
                         choose.clicked.connect (() => {

@@ -23,7 +23,7 @@ namespace Singularity.Apps.Montage {
             string lang = app.get_str ("transcription-language", "");
             if (lang == "") lang = Intl.get_language_names ()[0].split ("_")[0];
             string media_id = m.id;
-            string tmp = Path.build_filename (Environment.get_user_cache_dir (), "singularity-montage", "speech", new_id ());
+            string tmp = GLib.Path.build_filename (Environment.get_user_cache_dir (), "singularity-montage", "speech", new_id ());
             Gee.ArrayList<Word>? words = null;
             Tasks.run (w, _("Transcribing with %s").printf (backend.name), (p) => { words = Speech.transcribe (uri, 0, duration, lang, backend, tmp, p); }, (err) => {
                 DirUtils.remove (tmp);
@@ -180,7 +180,7 @@ namespace Singularity.Apps.Montage {
                 var click = new GestureClick ();
                 click.pressed.connect ((n, x, y) => {
                     var state = click.get_current_event_state ();
-                    if ((state & Gdk.ModifierType.SHIFT_MASK) != 0 && selection_start >= 0) {
+                    if ((state & Sit.ModifierType.SHIFT_MASK) != 0 && selection_start >= 0) {
                         selection_end = index;
                         if (selection_end < selection_start) {
                             int tmp = selection_start;

@@ -130,7 +130,7 @@ namespace Singularity.Apps.Montage {
                     foreach (var name in o.get_members ()) {
                         string accel = Js.str (o, name);
                         uint key;
-                        Gdk.ModifierType mods;
+                        Sit.ModifierType mods;
                         if (accel == "") map.unset (name);
                         else if (Sit.accelerator_parse (accel, out key, out mods)) map[name] = accel;
                     }

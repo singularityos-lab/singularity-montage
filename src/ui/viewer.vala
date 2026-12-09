@@ -2,9 +2,9 @@ using Sit;
 
 namespace Singularity.Apps.Montage {
     public class Viewer : Widget {
-        Gdk.Texture? texture;
-        Gdk.Texture? compare;
-        Gee.ArrayList<Gdk.Texture?> grid = new Gee.ArrayList<Gdk.Texture?> ();
+        Sit.Texture? texture;
+        Sit.Texture? compare;
+        Gee.ArrayList<Sit.Texture?> grid = new Gee.ArrayList<Sit.Texture?> ();
         public int grid_active = -1;
         public bool safe_areas;
         public string compare_mode = "split";
@@ -47,25 +47,25 @@ namespace Singularity.Apps.Montage {
             update_property (AccessibleProperty.LABEL, _("Video monitor"), -1);
         }
 
-        public void show_texture (Gdk.Texture? t) {
+        public void show_texture (Sit.Texture? t) {
             texture = t;
             if (t != null && t.height > 0) aspect = (double) t.width / t.height;
             queue_draw ();
         }
 
-        public void show_compare (Gdk.Texture? t) {
+        public void show_compare (Sit.Texture? t) {
             compare = t;
             queue_draw ();
         }
 
-        public void show_grid (Gee.List<Gdk.Texture?>? list, int active) {
+        public void show_grid (Gee.List<Sit.Texture?>? list, int active) {
             grid.clear ();
             if (list != null) grid.add_all (list);
             grid_active = active;
             queue_draw ();
         }
 
-        public Gdk.Texture? current {
+        public Sit.Texture? current {
             get { return texture; }
         }
 
@@ -90,9 +90,9 @@ namespace Singularity.Apps.Montage {
         public override void snapshot (Sit.Snapshot snap) {
             Graphene.Rect r;
             frame_rect (out r);
-            var bg = Gdk.RGBA ();
+            var bg = Sit.RGBA ();
             bg.parse ("#000000");
-            var rounded = Gsk.RoundedRect ();
+            var rounded = Sit.RoundedRect ();
             rounded.init_from_rect (r, 8);
             snap.push_rounded_clip (rounded);
             snap.append_color (bg, r);
@@ -124,9 +124,9 @@ namespace Singularity.Apps.Montage {
                     var cell = Graphene.Rect ().init (r.origin.x + (i % cols) * cw + 2, r.origin.y + (i / cols) * ch + 2, cw - 4, ch - 4);
                     if (grid[i] != null) snap.append_texture (grid[i], cell);
                     if (i == grid_active) {
-                        var accent = Gdk.RGBA ();
+                        var accent = Sit.RGBA ();
                         accent.parse ("#e0303a");
-                        var rr = Gsk.RoundedRect ();
+                        var rr = Sit.RoundedRect ();
                         rr.init_from_rect (cell, 0);
                         snap.append_border (rr, { 3, 3, 3, 3 }, { accent, accent, accent, accent });
                     }
@@ -149,7 +149,7 @@ namespace Singularity.Apps.Montage {
                 snap.push_clip (half);
                 snap.append_texture (compare, r);
                 snap.pop ();
-                var line = Gdk.RGBA ();
+                var line = Sit.RGBA ();
                 line.parse ("#ffffff");
                 snap.append_color (line, Graphene.Rect ().init (r.origin.x + r.size.width / 2 - 1, r.origin.y, 2, r.size.height));
                 draw_label (snap, label_left, r.origin.x + 8, r.origin.y + 6);
@@ -171,16 +171,16 @@ namespace Singularity.Apps.Montage {
             var layout = create_pango_layout (text);
             int w, h;
             layout.get_pixel_size (out w, out h);
-            var bg = Gdk.RGBA ();
+            var bg = Sit.RGBA ();
             bg.parse ("rgba(0,0,0,0.6)");
-            var box = Gsk.RoundedRect ();
+            var box = Sit.RoundedRect ();
             box.init_from_rect (Graphene.Rect ().init (x - 6, y - 2, w + 12, h + 4), 6);
             snap.push_rounded_clip (box);
             snap.append_color (bg, box.bounds);
             snap.pop ();
             snap.save ();
             snap.translate (Graphene.Point ().init (x, y));
-            var white = Gdk.RGBA ();
+            var white = Sit.RGBA ();
             white.parse ("#ffffff");
             snap.append_layout (layout, white);
             snap.restore ();

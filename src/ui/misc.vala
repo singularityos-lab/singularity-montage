@@ -262,7 +262,7 @@ namespace Singularity.Apps.Montage {
             var group = new PreferencesGroup ();
             foreach (var k in keys) {
                 uint key;
-                Gdk.ModifierType mods;
+                Sit.ModifierType mods;
                 Sit.accelerator_parse (map[k], out key, out mods);
                 string[] words = k.replace ("win.", "").replace ("app.", "").replace ("::", " ").replace ("-", " ").split (" ");
                 for (int i = 0; i < words.length; i++) if (words[i] != "") words[i] = words[i].substring (0, 1).up () + words[i].substring (1);

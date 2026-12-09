@@ -3,7 +3,7 @@ using Singularity.Imaging;
 namespace Singularity.Apps.Montage {
     public class RenderedFrame : Object {
         public int64 time;
-        public Gdk.Texture texture;
+        public Sit.Texture texture;
         public FloatImage? image;
     }
 
@@ -66,7 +66,7 @@ namespace Singularity.Apps.Montage {
         public signal void frame (RenderedFrame f);
         public signal void position_changed (int64 time);
         public signal void state_changed ();
-        public signal void trim_preview (Gdk.Texture? left, Gdk.Texture? right);
+        public signal void trim_preview (Sit.Texture? left, Sit.Texture? right);
         public Project project;
         public Sequence? custom;
         public double preview_scale = 0.5;
@@ -362,7 +362,7 @@ namespace Singularity.Apps.Montage {
             var bytes = new Bytes.take (ColorPipeline.encode_rgba8 (img, true));
             var f = new RenderedFrame ();
             f.time = t;
-            f.texture = new Gdk.MemoryTexture (img.width, img.height, Gdk.MemoryFormat.R8G8B8A8, bytes, img.width * 4);
+            f.texture = new Sit.MemoryTexture (img.width, img.height, Sit.MemoryFormat.R8G8B8A8, bytes, img.width * 4);
             if (keep_images) f.image = img;
             AtomicInt.inc (ref rendered_count);
             return f;

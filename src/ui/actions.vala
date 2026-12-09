@@ -195,9 +195,9 @@ namespace Singularity.Apps.Montage {
             });
         }
 
-        public Gdk.Texture texture (Singularity.Imaging.FloatImage img) {
+        public Sit.Texture texture (Singularity.Imaging.FloatImage img) {
             var bytes = new Bytes.take (ColorPipeline.encode_rgba8 (img, true));
-            return new Gdk.MemoryTexture (img.width, img.height, Gdk.MemoryFormat.R8G8B8A8, bytes, img.width * 4);
+            return new Sit.MemoryTexture (img.width, img.height, Sit.MemoryFormat.R8G8B8A8, bytes, img.width * 4);
         }
     }
 

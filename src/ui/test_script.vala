@@ -93,12 +93,12 @@ namespace Singularity.Apps.Montage {
             paintable.snapshot (snapshot, w, h);
             var node = snapshot.free_to_node ();
             if (node == null) {
-                Process.spawn_command_line_sync ("grim %s".printf (GLib.Shell.quote (Path.build_filename (dir, name + ".png"))));
+                Process.spawn_command_line_sync ("grim %s".printf (GLib.Shell.quote (GLib.Path.build_filename (dir, name + ".png"))));
                 return;
             }
             var renderer = win.get_native ().get_renderer ();
             var texture = renderer.render_texture (node, Graphene.Rect ().init (0, 0, w, h));
-            texture.save_to_png (Path.build_filename (dir, name + ".png"));
+            texture.save_to_png (GLib.Path.build_filename (dir, name + ".png"));
         }
 
         uint run (string line) throws Error {
@@ -342,7 +342,7 @@ namespace Singularity.Apps.Montage {
                         var node = snap.free_to_node ();
                         if (node == null) continue;
                         var tex = t.get_native ().get_renderer ().render_texture (node, Graphene.Rect ().init (0, 0, t.get_width (), t.get_height ()));
-                        tex.save_to_png (Path.build_filename (Environment.get_variable ("MONTAGE_SHOTS") ?? Environment.get_tmp_dir (), arg + ".png"));
+                        tex.save_to_png (GLib.Path.build_filename (Environment.get_variable ("MONTAGE_SHOTS") ?? Environment.get_tmp_dir (), arg + ".png"));
                     }
                     return 200;
                 }

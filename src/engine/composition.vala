@@ -181,7 +181,7 @@ namespace Singularity.Apps.Montage {
                 var pixbuf = new Gdk.Pixbuf.from_file (path);
                 surface = new Cairo.ImageSurface (Cairo.Format.ARGB32, pixbuf.width, pixbuf.height);
                 var cr = new Cairo.Context (surface);
-                Gdk.cairo_set_source_pixbuf (cr, pixbuf, 0, 0);
+                Singularity.Imaging.cairo_set_source_pixbuf (cr, pixbuf, 0, 0);
                 cr.paint ();
             } catch (Error e) {
                 warning ("composition image %s: %s", src, e.message);

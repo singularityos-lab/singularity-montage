@@ -261,7 +261,7 @@ namespace Singularity.Apps.Montage {
             if (keys == null) keys = Keymap.current ((MontageApp) application);
             if (!keys.has_key (action)) return label;
             uint key;
-            Gdk.ModifierType mods;
+            Sit.ModifierType mods;
             Sit.accelerator_parse (keys[action], out key, out mods);
             if (key == 0) return label;
             return "%s (%s)".printf (label, Sit.accelerator_get_label (key, mods));
@@ -329,15 +329,15 @@ namespace Singularity.Apps.Montage {
             var keys = new EventControllerKey ();
             keys.key_pressed.connect ((key, code, mods) => {
                 if (pages.visible_child_name != "workspace") return false;
-                if (key == Gdk.Key.f && (mods & Gdk.ModifierType.CONTROL_MASK) != 0) {
+                if (key == Sit.Key.f && (mods & Sit.ModifierType.CONTROL_MASK) != 0) {
                     focus_search ();
                     return true;
                 }
                 if (focus_widget is Editable || focus_widget is TextView) return false;
-                if (key >= Gdk.Key.@1 && key <= Gdk.Key.@9 && (mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK)) == 0) {
+                if (key >= Sit.Key.@1 && key <= Sit.Key.@9 && (mods & (Sit.ModifierType.CONTROL_MASK | Sit.ModifierType.ALT_MASK)) == 0) {
                     var c = ctl.primary;
                     if (c != null && c.kind == ClipKind.MULTICAM) {
-                        MulticamOps.cut (ctl, c, ctl.program.position, (int) (key - Gdk.Key.@1));
+                        MulticamOps.cut (ctl, c, ctl.program.position, (int) (key - Sit.Key.@1));
                         return true;
                     }
                 }
@@ -383,7 +383,7 @@ namespace Singularity.Apps.Montage {
             menu.add_item (_("Edit in Wave"), "audio-x-generic-symbolic", () => activate_action ("send-wave", null));
             menu.add_separator ();
             menu.add_item (_("Delete"), "user-trash-symbolic", () => activate_action ("lift", null), "destructive-action");
-            menu.pointing_to = Gdk.Rectangle () { x = (int) x, y = (int) y, width = 1, height = 1 };
+            menu.pointing_to = Sit.Rectangle () { x = (int) x, y = (int) y, width = 1, height = 1 };
             menu.popup ();
         }
 

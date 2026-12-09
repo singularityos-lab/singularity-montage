@@ -146,10 +146,10 @@ namespace Singularity.Apps.Montage {
                 if (mm == null) return Source.CONTINUE;
                 int64 t = w.ctl.playhead.clamp (clip.position, clip.end - 1);
                 int64 src = clip.source_time (t);
-                var textures = new Gee.ArrayList<Gdk.Texture?> ();
+                var textures = new Gee.ArrayList<Sit.Texture?> ();
                 for (int i = 0; i < mm.angles.size; i++) {
                     var am = w.project.find_media (mm.angles[i].media_id);
-                    Gdk.Texture? tex = null;
+                    Sit.Texture? tex = null;
                     if (am != null && am.has_video) {
                         string key = am.uri;
                         var reader = readers[key];
@@ -160,7 +160,7 @@ namespace Singularity.Apps.Montage {
                         }
                         try {
                             var f = reader.frame_at (int64.max (0, src - mm.angles[i].offset));
-                            if (f != null) tex = new Gdk.MemoryTexture (f.width, f.height, Gdk.MemoryFormat.R8G8B8A8, new Bytes (f.bytes), f.width * 4);
+                            if (f != null) tex = new Sit.MemoryTexture (f.width, f.height, Sit.MemoryFormat.R8G8B8A8, new Bytes (f.bytes), f.width * 4);
                         } catch (Error e) {
                         }
                     }
@@ -181,7 +181,7 @@ namespace Singularity.Apps.Montage {
 
         public void start (MontageWindow w) {
             if (pipeline != null) return;
-            var dir = File.new_for_path (Path.build_filename (Environment.get_user_special_dir (UserDirectory.MUSIC) ?? Environment.get_home_dir (), "Montage Recordings"));
+            var dir = File.new_for_path (GLib.Path.build_filename (Environment.get_user_special_dir (UserDirectory.MUSIC) ?? Environment.get_home_dir (), "Montage Recordings"));
             try {
                 if (w.session.origin != null) dir = w.session.origin.get_parent ().get_child ("Recordings");
                 if (!dir.query_exists ()) dir.make_directory_with_parents ();
@@ -305,7 +305,7 @@ namespace Singularity.Apps.Montage {
             int64 handle = 2 * Tc.SECOND;
             int64 from = int64.max (0, c.in_point - handle);
             int64 to = int64.min (m.duration, c.in_point + c.source_span () + handle);
-            var dir = w.session.origin != null ? w.session.origin.get_parent ().get_child ("Audio Edits") : File.new_for_path (Path.build_filename (Environment.get_user_special_dir (UserDirectory.MUSIC) ?? Environment.get_home_dir (), "Montage Audio Edits"));
+            var dir = w.session.origin != null ? w.session.origin.get_parent ().get_child ("Audio Edits") : File.new_for_path (GLib.Path.build_filename (Environment.get_user_special_dir (UserDirectory.MUSIC) ?? Environment.get_home_dir (), "Montage Audio Edits"));
             string clip_id = c.id;
             string name = (w.project.clip_label (c).replace ("/", "-")) + " (Wave).wav";
             string uri = m.uri;

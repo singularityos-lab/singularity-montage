@@ -146,7 +146,7 @@ namespace Singularity.Apps.Montage {
             string[] accels = app.get_accels_for_action (detailed);
             if (accels.length == 0) return null;
             uint key;
-            Gdk.ModifierType mods;
+            Sit.ModifierType mods;
             if (!Sit.accelerator_parse (accels[0], out key, out mods) || key == 0) return null;
             return Sit.accelerator_get_label (key, mods);
         }

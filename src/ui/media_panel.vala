@@ -102,8 +102,8 @@ namespace Singularity.Apps.Montage {
                     ctl.project.commit ();
                 });
                 var source = new DragSource ();
-                source.actions = Gdk.DragAction.COPY;
-                source.prepare.connect ((x, y) => new Gdk.ContentProvider.for_value ("sequence:" + seq.id));
+                source.actions = Sit.DragAction.COPY;
+                source.prepare.connect ((x, y) => new Sit.ContentProvider.for_value ("sequence:" + seq.id));
                 row.add_controller (source);
                 sequences.append (row);
             }
@@ -115,7 +115,7 @@ namespace Singularity.Apps.Montage {
                 foreach (var b in ctl.project.bins) {
                     var bin = b;
                     var row = bin_row ("folder-symbolic", bin.name, bin.id);
-                    var drop = new DropTarget (typeof (string), Gdk.DragAction.COPY);
+                    var drop = new DropTarget (typeof (string), Sit.DragAction.COPY);
                     drop.drop.connect ((value, x, y) => {
                         var m = ctl.project.find_media (value.get_string ());
                         if (m == null) return false;
@@ -168,7 +168,7 @@ namespace Singularity.Apps.Montage {
             dot.valign = Align.CENTER;
             string hex = label_color (label);
             dot.set_draw_func ((a, cr, w, h) => {
-                var c = Gdk.RGBA ();
+                var c = Sit.RGBA ();
                 c.parse (hex);
                 cr.set_source_rgba (c.red, c.green, c.blue, 1);
                 cr.arc (w / 2.0, h / 2.0, 5, 0, 2 * Math.PI);
@@ -195,7 +195,7 @@ namespace Singularity.Apps.Montage {
                 double scale = double.max ((double) tw / pix.width, (double) th / pix.height);
                 var fitted = new Gdk.Pixbuf (Gdk.Colorspace.RGB, pix.has_alpha, 8, tw, th);
                 pix.scale (fitted, 0, 0, tw, th, (tw - pix.width * scale) / 2, (th - pix.height * scale) / 2, scale, scale, Gdk.InterpType.BILINEAR);
-                var picture = new Picture.for_paintable (Gdk.Texture.for_pixbuf (fitted));
+                var picture = new Picture.for_paintable (Singularity.Imaging.texture_from_pixbuf (fitted));
                 picture.can_shrink = true;
                 picture.set_size_request (56, 32);
                 picture.content_fit = ContentFit.COVER;
@@ -255,8 +255,8 @@ namespace Singularity.Apps.Montage {
             });
             row.set_data<string> ("media-id", id);
             var source = new DragSource ();
-            source.actions = Gdk.DragAction.COPY;
-            source.prepare.connect ((x, y) => new Gdk.ContentProvider.for_value (id));
+            source.actions = Sit.DragAction.COPY;
+            source.prepare.connect ((x, y) => new Sit.ContentProvider.for_value (id));
             row.add_controller (source);
             return row;
         }

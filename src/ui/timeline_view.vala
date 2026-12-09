@@ -20,8 +20,8 @@ namespace Singularity.Apps.Montage {
         int64 drag_time;
         int drag_key = -1;
         double drag_value0;
-        Gdk.RGBA fg;
-        Gdk.RGBA accent;
+        Sit.RGBA fg;
+        Sit.RGBA accent;
         public string? hover_info;
         double pending_offset = -1;
 
@@ -74,21 +74,21 @@ namespace Singularity.Apps.Montage {
             var scroll_ctl = new EventControllerScroll (EventControllerScrollFlags.BOTH_AXES);
             scroll_ctl.scroll.connect ((dx, dy) => {
                 var state = scroll_ctl.get_current_event_state ();
-                if ((state & Gdk.ModifierType.CONTROL_MASK) != 0) {
+                if ((state & Sit.ModifierType.CONTROL_MASK) != 0) {
                     zoom (dy < 0 ? 1.25 : 0.8);
                     return true;
                 }
-                if (dx != 0 || (state & Gdk.ModifierType.SHIFT_MASK) != 0) {
+                if (dx != 0 || (state & Sit.ModifierType.SHIFT_MASK) != 0) {
                     hadj.value = (hadj.value + (dx != 0 ? dx : dy) * 40).clamp (0, hadj.upper - hadj.page_size);
                     return true;
                 }
                 return false;
             });
             area.add_controller (scroll_ctl);
-            var drop = new DropTarget (typeof (string), Gdk.DragAction.COPY);
+            var drop = new DropTarget (typeof (string), Sit.DragAction.COPY);
             drop.drop.connect ((value, x, y) => {
                 string id = value.get_string ();
-                bool insert = (Gdk.ModifierType.SHIFT_MASK & get_modifiers ()) != 0;
+                bool insert = (Sit.ModifierType.SHIFT_MASK & get_modifiers ()) != 0;
                 drop_media (id, x, y, insert);
                 return true;
             });
@@ -96,8 +96,8 @@ namespace Singularity.Apps.Montage {
             update_property (AccessibleProperty.LABEL, _("Timeline"), -1);
         }
 
-        Gdk.ModifierType get_modifiers () {
-            var display = Gdk.Display.get_default ();
+        Sit.ModifierType get_modifiers () {
+            var display = Sit.Display.get_default ();
             var seat = display.get_default_seat ();
             var kb = seat != null ? seat.get_keyboard () : null;
             return kb != null ? kb.get_modifier_state () : 0;
@@ -254,7 +254,7 @@ namespace Singularity.Apps.Montage {
                 return;
             }
             if (c == null) {
-                if ((state & Gdk.ModifierType.SHIFT_MASK) == 0) ctl.select (null);
+                if ((state & Sit.ModifierType.SHIFT_MASK) == 0) ctl.select (null);
                 return;
             }
             if (ctl.tool == "razor") {
@@ -267,12 +267,12 @@ namespace Singularity.Apps.Montage {
                 }
                 return;
             }
-            bool add = (state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK)) != 0;
+            bool add = (state & (Sit.ModifierType.SHIFT_MASK | Sit.ModifierType.CONTROL_MASK)) != 0;
             if (add && ctl.selection.contains (c.id)) {
                 foreach (var l in ctl.seq.linked (c)) ctl.selection.remove (l.id);
                 ctl.selection_changed ();
             } else if (!ctl.selection.contains (c.id) || add) {
-                bool alt = (state & Gdk.ModifierType.ALT_MASK) != 0;
+                bool alt = (state & Sit.ModifierType.ALT_MASK) != 0;
                 if (alt) {
                     if (!add) ctl.selection.clear ();
                     ctl.selection.add (c.id);
@@ -421,7 +421,7 @@ namespace Singularity.Apps.Montage {
                         var same = ctl.seq.tracks_of (src.kind);
                         offset = same.index_of (dest) - same.index_of (src);
                     }
-                    bool insert = (get_modifiers () & Gdk.ModifierType.CONTROL_MASK) != 0;
+                    bool insert = (get_modifiers () & Sit.ModifierType.CONTROL_MASK) != 0;
                     var move_ids = new Gee.ArrayList<string> ();
                     foreach (var id in ids) move_ids.add (id);
                     ctl.edits.move (move_ids, target - c.position, offset, insert);
@@ -470,7 +470,7 @@ namespace Singularity.Apps.Montage {
         }
 
         void color (Cairo.Context cr, string hex, double alpha = 1) {
-            var c = Gdk.RGBA ();
+            var c = Sit.RGBA ();
             c.parse (hex);
             cr.set_source_rgba (c.red, c.green, c.blue, alpha);
         }
@@ -621,7 +621,7 @@ namespace Singularity.Apps.Montage {
                     var pix = new Gdk.Pixbuf.from_file_at_scale (file.get_path (), 16, 16, true);
                     surface = new Cairo.ImageSurface (Cairo.Format.ARGB32, 16, 16);
                     var c = new Cairo.Context (surface);
-                    Gdk.cairo_set_source_pixbuf (c, pix, 0, 0);
+                    Singularity.Imaging.cairo_set_source_pixbuf (c, pix, 0, 0);
                     c.paint ();
                 } catch (Error e) {
                 }
@@ -753,7 +753,7 @@ namespace Singularity.Apps.Montage {
                     cr.save ();
                     cr.translate (tx, top + 16);
                     cr.scale (sc, sc);
-                    Gdk.cairo_set_source_pixbuf (cr, pix, 0, 0);
+                    Singularity.Imaging.cairo_set_source_pixbuf (cr, pix, 0, 0);
                     cr.paint_with_alpha (c.enabled ? 1 : 0.4);
                     cr.restore ();
                     if (x1 - x0 < tw * 2) break;
