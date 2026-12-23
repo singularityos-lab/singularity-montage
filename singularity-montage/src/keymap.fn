@@ -168,25 +168,21 @@ fn KeymapInstall(app MontageApp) void {
     const map = Current(app)
     for key in map.Keys().Items() {
         const entry = map.At(key)
-        app.base().SetAccelsForAction(key, [entry])
+        app.base().Native.SetAccelsForAction(key, [entry])
     }
-    app.base().SetAccelsForAction("win.redo", [cells.Or(map.Get("win.redo"), "<Control><Shift>z"), "<Control>y"])
+    app.base().Native.SetAccelsForAction("win.redo", [cells.Or(map.Get("win.redo"), "<Control><Shift>z"), "<Control>y"])
     if !app.Settings().IsNull() {
         const app2 = app.Clone()
         discard app.Settings().OnChanged("keymap", fn(key2 String) void capture($app2) {
-            const found = app2.base().Native.ListActionDescriptions()
-            const each = cells.NewList<String>(fn(value String) String { value })
-            for at in range(0, found.Len()) {
-                const taken = found.At(at, fn(value String) String { value }) else { break }
-                each.Add(taken)
-            }
-            for name in each.Items() {
-                app2.base().SetAccelsForAction(name, [])
+            var names = app2.base().Native.ListActionDescriptions()
+            while true {
+                const name = names.PopFront() else { break }
+                app2.base().Native.SetAccelsForAction(name, [])
             }
             const again = Current(app2)
             for key3 in again.Keys().Items() {
                 const entry2 = again.At(key3)
-                app2.base().SetAccelsForAction(key3, [entry2])
+                app2.base().Native.SetAccelsForAction(key3, [entry2])
             }
         })
     }

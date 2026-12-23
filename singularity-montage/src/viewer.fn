@@ -243,7 +243,10 @@ struct Viewer implements cells.Handle<Viewer> {
         snap.Pop()
         snap.Save()
         snap.Translate(x, y)
-        snap.AppendLayout(layout, colorOf("#ffffff"))
+        snap.AppendCairo(0.0, 0.0, f64.From(size.Width), f64.From(size.Height), fn(canvas sit.Canvas) void capture(&layout) {
+            canvas.SetSourceRgb(1.0, 1.0, 1.0)
+            sit.ShowLayout(canvas, &layout)
+        })
         snap.Restore()
     }
 }
@@ -251,7 +254,11 @@ struct Viewer implements cells.Handle<Viewer> {
 /// A row of pictures where some may be missing.
 fn TextureList() cells.List<Option<sit.Texture>> { cells.NewList<Option<sit.Texture>>(fn(value Option<sit.Texture>) Option<sit.Texture> { value }, fn(_left Option<sit.Texture>, _right Option<sit.Texture>) bool { false }) }
 
-fn colorOf(text String) sit.Rgba { sit.ParseRgba(text) else { sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 } } }
+/// The colour a text names, or a clear one.
+fn colorOf(text String) sit.Rgba {
+    const found = sit.ParseRgba(text) else { return sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 } }
+    found
+}
 
 fn NoViewer() Viewer { Viewer { base = sit.NoWidget() cell = cells.NullCell<viewerData>() } }
 

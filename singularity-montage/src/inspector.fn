@@ -219,10 +219,8 @@ struct ParamRow implements cells.Handle<ParamRow> {
         const k = self.KeyTime().Call()
         self.Spin().SetValue(v.At(k))
         self.Key().SetState(v.Animated(), v.IndexAt(k) >= 0)
-        if !self.PrevButton().IsNull() {
-            self.PrevButton().SetVisible(v.Animated())
-            self.NextButton().SetVisible(v.Animated())
-        }
+        self.PrevButton().SetVisible(v.Animated())
+        self.NextButton().SetVisible(v.Animated())
         self.SetUpdating(false)
     }
 
@@ -831,7 +829,7 @@ struct Inspector implements cells.Handle<Inspector> {
                     } else {
                         current2.Get().SetStringMember(l2, row.Entry.GetText())
                     }
-                    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+                    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
                     node.SetObject(current2.Get())
                     c2.Params().Texts().Set("keyframe-overrides", montage.JsWrite(node, false))
                 }))
@@ -971,14 +969,7 @@ struct Inspector implements cells.Handle<Inspector> {
             })).AsWidget())
             const colourRow = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Colour"), i18n.TrIn("singularity-montage", "For Dip to Colour"))
             const cb = sit.NewColorDialogButton(.Some(sit.NewColorDialog()))
-            const rgba = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-            const parsed = sit.ParseRgba(cells.Substring(t.Color(), 0, 7) if cells.Length(t.Color()) == 9 else t.Color())
-            match parsed {
-                Some(color): { rgba = color }
-                None: {}
-            }
-            discard parsed.IsSome()
-            cb.SetRgba(rgba)
+            cb.SetRgba(colorOf(cells.Substring(t.Color(), 0, 7) if cells.Length(t.Color()) == 9 else t.Color()))
             cb.SetValign(sit.Align.Center)
             const owner5 = self.Clone()
             const t10 = t.Clone()
@@ -1086,26 +1077,19 @@ struct Inspector implements cells.Handle<Inspector> {
                         filter.SetName(i18n.TrIn("singularity-montage", "LUT Files"))
                         filter.AddSuffix("cube")
                         filter.AddSuffix("3dl")
-                        const filters = sinty.NewFileFilters()
-                        filters.Append(filter)
-                        dialog.SetFilters(filters)
+                        dialog.AddFilter(filter)
                         const owner2 = owner3.Clone()
                         const e5 = e6.Clone()
                         const tspec3 = tspec4.Clone()
                         fibers.Start(fn() void capture(dialog, $owner2, $e5, $tspec3) {
-                            const outcome = dialog.Open(values.Must(owner2.base().GetRoot()).AsWindow(), .None)
-                            var failure Option<values.Fault> = .None
-                            while true {
-                                const f = outcome
-                                const e4 = e5.Clone()
-                                const tspec2 = tspec3.Clone()
-                                const f2 = f.Clone()
-                                owner2.Change(i18n.TrIn("singularity-montage", "LUT"), NewAction(fn() void capture($e4, $tspec2, $f2) {
-                                    e4.Params().Texts().Set(tspec2.Name(), cells.OrEmpty(f2.GetPath()))
-                                }))
-                                owner2.Rebuild(true)
-                                break
-                            }
+                            const root = values.Must(owner2.base().GetRoot())
+                            const chosen = askOpen(dialog, values.Must(root.AsWindow())) else { return }
+                            const e4 = e5.Clone()
+                            const tspec2 = tspec3.Clone()
+                            owner2.Change(i18n.TrIn("singularity-montage", "LUT"), NewAction(fn() void capture($e4, $tspec2, $chosen) {
+                                e4.Params().Texts().Set(tspec2.Name(), cells.OrEmpty(chosen.GetPath()))
+                            }))
+                            owner2.Rebuild(true)
                         })
                     })
                     row.AddSuffix(choose)
@@ -1858,12 +1842,7 @@ fn InspectorRgbaOf(hex String) sit.Rgba {
     var b = 0.0
     var a = 0.0
     montage.ParseColor(hex, &r, &g, &b, &a)
-    const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-    c.Red = r
-    c.Green = g
-    c.Blue = b
-    c.Alpha = a
-    return c
+    sit.Rgba { Red = r Green = g Blue = b Alpha = a }
 }
 
 struct choiceRowData {

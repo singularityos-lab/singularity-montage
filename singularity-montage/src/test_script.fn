@@ -1,6 +1,7 @@
 package main
 
 import texts
+import gvariant
 import sinty
 import sinty.appcore
 import sinty.cells
@@ -255,11 +256,11 @@ struct TestScript implements cells.Handle<TestScript> {
             return .Ok(400)
         }
         if cmd == "tool" {
-            values.Must(values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction("tool")).Activate(.Some(appcore.VariantString(arg)))
+            values.Must(values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction("tool")).Activate(.Some(gvariant.String(arg)))
             return .Ok(200)
         }
         if cmd == "workspace" {
-            values.Must(values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction("workspace")).Activate(.Some(appcore.VariantString(arg)))
+            values.Must(values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction("workspace")).Activate(.Some(gvariant.String(arg)))
             return .Ok(800)
         }
         if cmd == "zoom-fit" {
@@ -412,7 +413,7 @@ struct TestScript implements cells.Handle<TestScript> {
             var toplevels = sit.WindowGetToplevels()
             while true {
                 const t = toplevels.PopFront() else { break }
-                if t.Id() == self.Win().base().Window.Id() || !t.GetVisible() continue
+                if sameWindow(t, self.Win().base().Window) || !t.GetVisible() continue
                 discard shootWindow(t, shotFile(arg))
             }
             return .Ok(200)
@@ -421,7 +422,7 @@ struct TestScript implements cells.Handle<TestScript> {
             var toplevels = sit.WindowGetToplevels()
             while true {
                 const t = toplevels.PopFront() else { break }
-                if t.Id() != self.Win().base().Window.Id() && t.GetVisible() { discard sinty.CloseDialogOf(t) }
+                if !sameWindow(t, self.Win().base().Window) && t.GetVisible() { discard sinty.CloseDialogOf(t) }
             }
             return .Ok(500)
         }
@@ -553,4 +554,10 @@ fn TestScriptFaceText(w Option<sit.WidgetRef>) Option<String> {
         c = values.Must(c).GetNextSibling()
     }
     return .None
+}
+
+fn sameWindow(left sit.Window, right sit.Window) bool {
+    const first = left.Id()
+    const second = right.Id()
+    first.Slot == second.Slot && first.Generation == second.Generation
 }

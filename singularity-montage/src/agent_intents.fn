@@ -95,9 +95,9 @@ fn MontageIntentsNum(args jsondoc.Object, key String, fallback f64) f64 {
 }
 
 fn MontageIntentsObj(o jsondoc.Object) jsondoc.Node {
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(o)
-    return node
+    node
 }
 
 fn MontageIntentsList(valuesValue cells.List<String>) String {
@@ -125,15 +125,10 @@ fn MontageIntentsTicks(s f64) i64 {
 fn MontageIntentsWindow(app MontageApp) MontageWindow {
     var w = MontageWindowOf(app.base().Native.GetActiveWindow())
     if w.IsNull() {
-        const found = app.base().Native.GetWindows()
-        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
-        for at in range(0, found.Len()) {
-            const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
-            each.Add(taken)
-        }
-        for win in each.Items() {
+        var windows = app.base().Native.GetWindows()
+        while w.IsNull() {
+            const win = windows.PopFront() else { break }
             w = MontageWindowOf(.Some(win))
-            if !w.IsNull() break
         }
     }
     if w.IsNull() {
@@ -329,8 +324,8 @@ fn MontageIntentsWaitJob(queue montage.ExportQueue, job montage.ExportJob) Resul
         done2.Set(true)
         ok2.Set(good)
         error2.Set(cells.CopyOption(err))
-        const resume2 = resume2.Clone()
-        discard sit.AddIdle(200, fn() bool capture($resume2) { resume2.Call() })
+        const resume3 = resume2.Clone()
+        discard sit.AddIdle(200, fn() bool capture($resume3) { resume3.Call() })
     })
     queue.Add(job)
     if !done.Get() {

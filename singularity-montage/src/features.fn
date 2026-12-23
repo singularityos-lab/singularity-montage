@@ -69,7 +69,7 @@ fn FeaturesAdd(w MontageWindow, name String, handler Handler) void {
     const chosen = fn(parameter appcore.Variant) void capture($w2, $handler2) {
         handler2.Call(w2)
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
     values.Must(w.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -131,7 +131,7 @@ fn FeaturesInstall(w MontageWindow) void {
     const chosen = fn(v appcore.Variant) void capture($w2) {
         ExportTimeline(w2, v.GetString())
     }
-    discard timeline.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard timeline.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
     values.Must(w.base().Window.AsApplicationWindow()).AddAction(timeline)
     FeaturesAdd(w, "show-queue", NewHandler(fn(w3 MontageWindow) void {
         QueueWindowShow(w3)

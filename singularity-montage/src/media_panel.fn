@@ -4,7 +4,6 @@ import sinty
 import sinty.cells
 import sinty.drawing
 import sinty.i18n
-import sinty.jsondoc
 import montage
 import sinty.numeric
 import sinty.rasters
@@ -171,7 +170,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
             source.SetActions(sit.DragActionCopy())
             const seq3 = seq.Clone()
             discard source.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture($seq3) {
-                .Some(sit.NewContentProviderForValue("sequence:" + seq3.IdValue()))
+                .Some(sit.NewContentProviderForValue(sit.ContentValueOfString("sequence:" + seq3.IdValue())))
             })
             row.Button.AddController(source)
             self.Sequences().Append(row.Button)
@@ -184,7 +183,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
             for b in self.Ctl().Project().Bins().Items() {
                 const bin = b.Clone()
                 const row = self.BinRow("folder-symbolic", bin.Name(), bin.IdValue())
-                const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionCopy())
+                const drop = sit.NewDropTarget(sit.ContentTypeString(), sit.DragActionCopy())
                 const owner = self.Clone()
                 const bin2 = bin.Clone()
                 discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner, $bin2) {
@@ -255,13 +254,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
         const hex = self.LabelColor(label)
         const hex2 = strings.Copy(hex)
         dot.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($hex2) {
-            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-            const parsed = sit.ParseRgba(hex2)
-            match parsed {
-                Some(color): { c = color }
-                None: {}
-            }
-            discard parsed.IsSome()
+            const c = colorOf(hex2)
             cr.SetSourceRgba(c.Red, c.Green, c.Blue, 1.0)
             cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 5.0, 0.0, 2.0 * numeric.Pi())
             cr.Fill()
@@ -378,7 +371,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
         source.SetActions(sit.DragActionCopy())
         const id3 = strings.Copy(id)
         discard source.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture($id3) {
-            .Some(sit.NewContentProviderForValue(strings.Copy(id3)))
+            .Some(sit.NewContentProviderForValue(sit.ContentValueOfString(id3)))
         })
         row.AddController(source)
         return row.AsWidget()
@@ -409,7 +402,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
         page.SetEmbedded(true)
         page.Root.SetVexpand(false)
         page.Root.SetValign(sit.Align.Start)
-        page.SetAppIconName("folder-videos")
+        page.SetIconName("folder-videos")
         page.SetTitle(i18n.TrIn("singularity-montage", "No Media"))
         page.SetSubtitle(i18n.TrIn("singularity-montage", "Bring in the clips, music and pictures for this project."))
         const owner = self.Clone()
@@ -424,7 +417,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
         page.AddAction("media-removable", i18n.TrIn("singularity-montage", "From a Camera"), i18n.TrIn("singularity-montage", "Copy from a card"), fn() void capture($owner3) {
             discard owner3.base().Root.ActivateActionVariant("win.import-card", .None)
         })
-        return page.AsWidget()
+        return page.Root.AsWidget()
     }
 
     fn NoResults(self) sit.WidgetRef {
@@ -443,7 +436,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
             owner.Rebuild()
         })
         page.SetChild(.Some(clearBtn.AsWidget()))
-        return page.AsWidget()
+        return page.Root.AsWidget()
     }
 }
 

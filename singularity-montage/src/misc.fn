@@ -299,7 +299,7 @@ fn CompositionWatchWatch(w MontageWindow, f platform.File) void {
             if event != .ChangesDone && event != .Renamed && event != .MovedIn return
             owner.Ctl().Program().Invalidate()
             owner.Ctl().Prerender().Schedule()
-            owner.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "%s was saved in Keyframe and is updated in the timeline."), watched.GetBasename()))
+            owner.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "%s was saved in Keyframe and is updated in the timeline."), cells.OrEmpty(watched.GetBasename())))
         })
         CompositionWatchMonitors().Set(f.GetUri(), monitor.Clone())
         break

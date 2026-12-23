@@ -3,7 +3,6 @@ package main
 import sinty.cells
 import sinty.drawing
 import sinty.i18n
-import sinty.jsondoc
 import sinty.keyframes
 import montage
 import sinty.numeric
@@ -582,8 +581,8 @@ struct TimelineView implements cells.Handle<TimelineView> {
                 if !ids.Has(c.IdValue()) {
                     discard ids.Add(c.IdValue())
                 }
-                var target = self.Snap(c.Position() + delta, ids)
-                const targetEnd = self.Snap(c.End() + delta, ids)
+                var target = self.Snap(c.Position() + delta, ids.Keys())
+                const targetEnd = self.Snap(c.End() + delta, ids.Keys())
                 if values.AbsI64(targetEnd - (c.End() + delta)) < values.AbsI64(target - (c.Position() + delta)) {
                     target = targetEnd - c.Duration()
                 }
@@ -695,26 +694,13 @@ struct TimelineView implements cells.Handle<TimelineView> {
     }
 
     fn Color(self, cr sit.Canvas, hex String, alpha f64) void {
-        const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-        const parsed = sit.ParseRgba(hex)
-        match parsed {
-            Some(color): { c = color }
-            None: {}
-        }
-        discard parsed.IsSome()
+        const c = colorOf(hex)
         cr.SetSourceRgba(c.Red, c.Green, c.Blue, alpha)
     }
 
     fn Draw(self, a sit.DrawingArea, cr sit.Canvas, width i32, height i32) void {
         self.SetFg(a.GetColor())
-        if !a {
-            const parsed = sit.ParseRgba("#3584e4")
-            match parsed {
-                Some(color): { self.Accent() = color }
-                None: {}
-            }
-            discard parsed.IsSome()
-        }
+        self.SetAccent(a.LookupColor("accent_color") else { colorOf("#3584e4") })
         const seq = self.Ctl().Seq()
         cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.04)
         cr.Paint()
@@ -863,23 +849,15 @@ struct TimelineView implements cells.Handle<TimelineView> {
         if TimelineViewIcons().Has(name) return values.ValueOr<drawing.Picture>(TimelineViewIcons().Get(name), drawing.NoPicture())
         var surface = drawing.NoPicture()
         const theme = sit.IconThemeGetForDisplay(self.base().GetDisplay())
-        const fallbacks = cells.TextsOf(["system-lock-screen-symbolic", "channel-secure-symbolic"]) if name == "changes-prevent-symbolic" else cells.Texts()
-        const paintable = theme.LookupIcon(name, values.Must(fallbacks.Clone()), 16, 1, sit.TextDirection.Ltr, 0)
-        const file = paintable.GetFile()
-        if !file.IsNull() && !file.GetPath().IsNone() {
-            var failure Option<values.Fault> = .None
-            while true {
-                const got = drawing.OpenPictureFitting(cells.OrEmpty(file.GetPath()), 16, 16) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const pix = got.Clone()
-                surface = drawing.NewPicture(16, 16)
-                const c = surface.Canvas()
-                rasters.CairoSetSourcePixbuf(c, pix, 0.0, 0.0)
-                c.Paint()
-                break
-            }
+        const locked = name == "changes-prevent-symbolic"
+        const paintable = if locked {
+            theme.LookupIcon(name, ["system-lock-screen-symbolic", "channel-secure-symbolic"], 16, 1, .Ltr, 0)
+        } else {
+            theme.LookupIcon(name, [], 16, 1, .Ltr, 0)
+        }
+        match paintable.RenderTexture(16) {
+            Some(texture): { surface = drawing.PictureOfTexture(texture) }
+            None: {}
         }
         TimelineViewIcons().Set(strings.Copy(name), surface.Clone())
         return surface
@@ -1354,7 +1332,7 @@ fn NewTimelineView(ctl Controller) TimelineView {
         return false
     })
     made.Area().AddController(scrollCtl)
-    const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionCopy())
+    const drop = sit.NewDropTarget(sit.ContentTypeString(), sit.DragActionCopy())
     const owner14 = made.Clone()
     discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner14) {
         const id = valueValue.GetString()

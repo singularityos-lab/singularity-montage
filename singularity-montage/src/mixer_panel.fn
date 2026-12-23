@@ -82,7 +82,7 @@ fn NewMeter() Meter {
         grad.AddStop(0.0, 0.2, 0.75, 0.35, 1.0)
         grad.AddStop(0.75, 0.9, 0.8, 0.2, 1.0)
         grad.AddStop(1.0, 0.9, 0.2, 0.2, 1.0)
-        cr.SetSource(grad.Clone())
+        grad.Apply(cr)
         cr.Rectangle(0.0, f64.From(h) * (1.0 - k), f64.From(w), f64.From(h) * k)
         cr.Fill()
         const hold = numeric.Clamp((sounds.GainToDb(owner.PeakHold()) + 60.0) / 66.0, 0.0, 1.0)
@@ -777,13 +777,14 @@ fn NewMixerPanel(w MontageWindow) MixerPanel {
     discard made.base().OnMap(fn() void capture($owner5) {
         owner5.Rebuild()
         const owner4 = owner5.Clone()
-        SetMixerPanelTimer(sit.AddTimeout(0, 50, fn() bool capture($owner4) { owner4.UpdateMeters() }))
+        owner5.SetTimer(sit.AddTimeout(0, 50, fn() bool capture($owner4) { owner4.UpdateMeters() }))
     })
-    discard made.base().OnUnmap(fn() void {
-        if Timer() != 0 {
-            discard sit.RemoveSource(Timer())
+    const owner6 = made.Clone()
+    discard made.base().OnUnmap(fn() void capture($owner6) {
+        if owner6.Timer() != 0 {
+            discard sit.RemoveSource(owner6.Timer())
         }
-        SetMixerPanelTimer(0)
+        owner6.SetTimer(0)
     })
     made
 }

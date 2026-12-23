@@ -170,9 +170,9 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
 
     fn SetQueueLabel(self, value sit.Label) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.queueLabel = .Some(value) }) }
 
-    fn WorkspaceSwitch(self) sinty.SidebarTabs { cells.Read(self.cell, fn(data montageWindowData) sinty.SidebarTabs { data.workspaceSwitch.Clone() }) }
+    fn WorkspaceSwitch(self) sinty.SidebarTabs { cells.Read(self.cell, fn(data montageWindowData) sinty.SidebarTabs { data.workspaceSwitch }) }
 
-    fn SetWorkspaceSwitch(self, value sinty.SidebarTabs) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.workspaceSwitch = value.Clone() }) }
+    fn SetWorkspaceSwitch(self, value sinty.SidebarTabs) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.workspaceSwitch = value }) }
 
     fn Ribbon(self) EditRibbon { cells.Read(self.cell, fn(data montageWindowData) EditRibbon { data.ribbon.Clone() }) }
 
@@ -223,7 +223,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
     fn SetKeys(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.keys = value.Clone() }) }
 
     fn BuildWelcome(self) sit.WidgetRef {
-        self.Welcome().SetAppIconName("dev.sinty.montage")
+        self.Welcome().SetIconName("dev.sinty.montage")
         self.Welcome().SetTitle(i18n.TrIn("singularity-montage", "Montage"))
         self.Welcome().SetSubtitle(i18n.TrIn("singularity-montage", "Edit video on a multitrack timeline, then export for the web, social or a master"))
         const owner = self.Clone()
@@ -573,7 +573,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
             }
         })
         const owner12 = self.Clone()
-        discard self.Session().OnNotify("modified", fn() void capture($owner12) { discard owner12.UpdateTitle() })
+        discard self.Session().OnModified(fn() void capture($owner12) { discard owner12.UpdateTitle() })
         const owner13 = self.Clone()
         discard self.Ctl().Queue().OnChanged(fn() void capture($owner13) { discard owner13.UpdateQueue() })
         const owner14 = self.Clone()
@@ -1019,13 +1019,13 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
             self.TearDown()
             return false
         }
-        const dialog = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.TrIn("singularity-montage", "Save Changes?"), "dialog-warning", i18n.TrIn("singularity-montage", "The project has unsaved changes."), i18n.TrIn("singularity-montage", "Discard"), sinty.ConfirmActionStyle.Destructive)
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.TrIn("singularity-montage", "Save Changes?"), "dialog-warning", i18n.TrIn("singularity-montage", "The project has unsaved changes."), i18n.TrIn("singularity-montage", "Discard"), sinty.ConfirmActionStyle.Destructive)
         dialog.Dialog.Window.SetTransientFor(self.base().Window)
         dialog.SetSecondary(i18n.TrIn("singularity-montage", "Save"), sinty.ConfirmActionStyle.Suggested)
         const owner2 = self.Clone()
         discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($owner2) {
-            if response.Same(sinty.ConfirmResponse.Cancel) return
-            if response.Same(sinty.ConfirmResponse.Secondary) {
+            if response == sinty.ConfirmResponse.Cancel return
+            if response == sinty.ConfirmResponse.Secondary {
                 const owner = owner2.Clone()
                 fibers.Start(fn() void capture($owner) {
                     const outcome = Save(owner, false)

@@ -100,7 +100,7 @@ fn WindowActionsAdd(w MontageWindow, name String, handler Handler) void {
     const chosen = fn(parameter appcore.Variant) void capture($w2, $handler2) {
         handler2.Call(w2)
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
     values.Must(w.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -111,7 +111,7 @@ fn AddParam(w MontageWindow, name String, handler ParamHandler) void {
     const chosen = fn(v appcore.Variant) void capture($w2, $handler2) {
         handler2.Call(w2, v.GetString())
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
     values.Must(w.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -176,11 +176,11 @@ fn WindowActionsInstall(w MontageWindow) void {
     }))
     WindowActionsAdd(w, "close-project", NewHandler(fn(w2 MontageWindow) void {
         if w2.Session().Modified() {
-            const dialog = sinty.NewConfirmDialog(values.Must(w2.base().Window.GetApplication()), i18n.TrIn("singularity-montage", "Close Without Saving?"), "dialog-warning", i18n.TrIn("singularity-montage", "The project has unsaved changes."), i18n.TrIn("singularity-montage", "Close Project"), sinty.ConfirmActionStyle.Destructive)
+            const dialog = sinty.NewConfirmDialog(w2.base().Window, i18n.TrIn("singularity-montage", "Close Without Saving?"), "dialog-warning", i18n.TrIn("singularity-montage", "The project has unsaved changes."), i18n.TrIn("singularity-montage", "Close Project"), sinty.ConfirmActionStyle.Destructive)
             dialog.Dialog.Window.SetTransientFor(w2.base().Window)
             const w22 = w2.Clone()
             discard dialog.OnResponse(fn(resp sinty.ConfirmResponse) void capture($w22) {
-                if !resp.Same(sinty.ConfirmResponse.Primary) return
+                if resp != sinty.ConfirmResponse.Primary return
                 w22.Session().DiscardRecovery()
                 w22.Project().ReplaceWith(montage.NewProject())
                 w22.Session().Opened(platform.NoFile())
@@ -370,7 +370,7 @@ fn WindowActionsInstall(w MontageWindow) void {
     WindowActionsAdd(w, "split", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
         Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
-            const done = w22.Ctl().Edits().Split(w22.Ctl().Playhead(), w22.Ctl().Selection()) else fault { return .Err(fault) }
+            const done = w22.Ctl().Edits().Split(w22.Ctl().Playhead(), w22.Ctl().Selection().Keys()) else fault { return .Err(fault) }
             discard done
             .Ok(true)
         }))
@@ -378,7 +378,7 @@ fn WindowActionsInstall(w MontageWindow) void {
     WindowActionsAdd(w, "lift", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
         Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
-            const done = w22.Ctl().Edits().Lift(w22.Ctl().Selection()) else fault { return .Err(fault) }
+            const done = w22.Ctl().Edits().Lift(w22.Ctl().Selection().Keys()) else fault { return .Err(fault) }
             discard done
             .Ok(true)
         }))
@@ -386,7 +386,7 @@ fn WindowActionsInstall(w MontageWindow) void {
     WindowActionsAdd(w, "ripple-delete", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
         Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
-            const done = w22.Ctl().Edits().RippleDelete(w22.Ctl().Selection()) else fault { return .Err(fault) }
+            const done = w22.Ctl().Edits().RippleDelete(w22.Ctl().Selection().Keys()) else fault { return .Err(fault) }
             discard done
             .Ok(true)
         }))
@@ -418,7 +418,7 @@ fn WindowActionsInstall(w MontageWindow) void {
     WindowActionsAdd(w, "link", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
         Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
-            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection(), true) else fault { return .Err(fault) }
+            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection().Keys(), true) else fault { return .Err(fault) }
             discard done
             .Ok(true)
         }))
@@ -426,7 +426,7 @@ fn WindowActionsInstall(w MontageWindow) void {
     WindowActionsAdd(w, "unlink", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
         Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
-            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection(), false) else fault { return .Err(fault) }
+            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection().Keys(), false) else fault { return .Err(fault) }
             discard done
             .Ok(true)
         }))
@@ -434,7 +434,7 @@ fn WindowActionsInstall(w MontageWindow) void {
     WindowActionsAdd(w, "nest", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
         Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
-            const got = w22.Ctl().Edits().Nest(w22.Ctl().Selection(), i18n.Fill1(i18n.TrIn("singularity-montage", "Nested Sequence %d"), format.I32(w22.Project().Sequences().Size()))) else fault { return .Err(fault) }
+            const got = w22.Ctl().Edits().Nest(w22.Ctl().Selection().Keys(), i18n.Fill1(i18n.TrIn("singularity-montage", "Nested Sequence %d"), format.I32(w22.Project().Sequences().Size()))) else fault { return .Err(fault) }
             const n = got.Clone()
             w22.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Created %s. Open it from the project panel to edit inside."), n.Name()))
             .Ok(true)
@@ -782,4 +782,15 @@ fn AddGenerated(w MontageWindow, kind montage.ClipKind) void {
         w2.InspectorRevealer().SetRevealChild(true)
         .Ok(true)
     }))
+}
+
+/// Copies the value given to an action.
+fn givenVariant(value Option<gvariant.Variant>) appcore.Variant {
+    match value {
+        Some(found): {
+            const copy = gvariant.FromBytes(found.Type(), found.Bytes()) else { return appcore.NoVariant() }
+            appcore.VariantOf($copy)
+        }
+        None: appcore.NoVariant()
+    }
 }

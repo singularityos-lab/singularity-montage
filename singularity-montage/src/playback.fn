@@ -110,12 +110,7 @@ struct AudioOut implements cells.Handle<AudioOut> {
     fn Id(self) u64 { self.cell.Id() }
 
     fn chain(self) Option<media.Element> {
-        cells.Read(self.cell, fn(data audioOutData) Option<media.Element> {
-            match data.chain {
-                Some(whole): .Some(whole.Share())
-                None: .None
-            }
-        })
+        cells.Read(self.cell, fn(data audioOutData) Option<media.Element> { sharedChain(data.chain) })
     }
 
     fn Rate(self) i32 { cells.Read(self.cell, fn(data audioOutData) i32 { data.rate }) }
@@ -144,7 +139,8 @@ struct AudioOut implements cells.Handle<AudioOut> {
 
     fn Position(self) i64 {
         const whole = self.chain() else { return -1 }
-        whole.Position() else { -1 }
+        const reached = whole.Position() else { return -1 }
+        reached
     }
 
     fn Stop(self) void {
@@ -741,4 +737,12 @@ fn NewPlayback(project montage.Project) Playback {
     const owner = made.Clone()
     discard sinty.RunInThread(fn() void capture($owner, $home) { owner.runWorker(home) }, fn() void {})
     made
+}
+
+/// The same chain for another holder.
+fn sharedChain(chain Option<media.Element>) Option<media.Element> {
+    match chain {
+        Some(whole): .Some(whole.Share())
+        None: .None
+    }
 }

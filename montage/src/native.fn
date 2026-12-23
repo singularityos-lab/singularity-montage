@@ -78,6 +78,7 @@ struct sessionData {
     versions i32
     origin platform.File
     modified bool
+    modifiedEvent cells.Signal<bool>
 }
 
 struct Session implements cells.Handle<Session> {
@@ -125,7 +126,13 @@ struct Session implements cells.Handle<Session> {
 
     fn Modified(self) bool { cells.Read(self.cell, fn(data sessionData) bool { data.modified }) }
 
-    fn SetModified(self, value bool) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.modified = value }) }
+    fn SetModified(self, value bool) void {
+        if self.Modified() == value return
+        self.cell.Edit(fn(&data sessionData) void capture(value) { data.modified = value })
+        cells.Read(self.cell, fn(data sessionData) cells.Signal<bool> { data.modifiedEvent.Clone() }).Emit(value)
+    }
+
+    fn OnModified(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data sessionData) cells.Signal<bool> { data.modifiedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
 
     fn Schedule(self) void {
         if self.Pending() != 0 {
@@ -352,6 +359,7 @@ fn sessionFields() sessionData {
         versions = 5
         origin = platform.NoFile()
         modified = false
+        modifiedEvent = cells.NewSignal<bool>()
     }
 }
 

@@ -174,22 +174,12 @@ struct EditRibbon implements cells.Handle<EditRibbon> {
     }
 
     fn Accel(self, detailed String) Option<String> {
-        const app = values.Must(self.Win().base().Window.GetApplication())
-        if app.IsNull() return .None
-        const accels = app.GetAccelsForAction(detailed)
-        if accels.Size() == 0 return .None
-        var key u32 = 0
-        var mods u32 = 0
-        const found = sit.AcceleratorParse(accels.At(0))
-        match found {
-            Some(place): {
-                key = place.AcceleratorKey
-                mods = place.AcceleratorMods
-            }
-            None: {}
-        }
-        if !(!found.IsNone()) || key == 0 return .None
-        return .Some(sit.AcceleratorGetLabel(key, mods))
+        const app = self.Win().base().Window.GetApplication() else { return .None }
+        var accels = app.GetAccelsForAction(detailed)
+        const first = accels.PopFront() else { return .None }
+        const place = sit.AcceleratorParse(first) else { return .None }
+        if place.AcceleratorKey == 0 return .None
+        .Some(sit.AcceleratorGetLabel(place.AcceleratorKey, place.AcceleratorMods))
     }
 
     fn Sync(self) void {

@@ -329,13 +329,7 @@ struct CurveEditor implements cells.Handle<CurveEditor> {
             }
         }
         const lut = montage.CurveLutParse(self.Serialize(), self.Periodic())
-        const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-        const parsed = sit.ParseRgba(self.Color())
-        match parsed {
-            Some(color): { c = color }
-            None: {}
-        }
-        discard parsed.IsSome()
+        const c = colorOf(self.Color())
         cr.SetSourceRgba(c.Red, c.Green, c.Blue, 0.95)
         cr.SetLineWidth(2.0)
         for x in range(0, w + 1, 1) {

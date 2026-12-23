@@ -175,6 +175,30 @@ fn probing(uri String) fn() Result<montage.MediaItem, values.Fault> {
     fn() Result<montage.MediaItem, values.Fault> capture($place) { montage.Probe(place) }
 }
 
+struct placed<T> {
+    value Option<T>
+}
+
+/// Runs work on another thread, lets the interface go on and returns the result.
+fn Apart<T>($work fn() T) T {
+    const slot = cells.NewCell<placed<T>>(placed<T> { value = .None })
+    const filled = slot.Clone()
+    var pending Option<fn() T> = .Some($work)
+    const done = fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(&pending, $filled) {
+        const job = replace pending with .None else { return }
+        const kept = answer.Clone()
+        discard sinty.RunInThread(fn() void capture($job, $filled) {
+            var made Option<T> = .Some(job())
+            filled.Edit(fn(&place placed<T>) void capture(&made) { place.value = replace made with .None })
+        }, fn() void capture($kept) { kept.Give(true) })
+    })
+    discard done
+    var result Option<T> = .None
+    slot.Edit(fn(&place placed<T>) void capture(&result) { result = replace place.value with .None })
+    const whole = result else { panic("a worker without a result") }
+    whole
+}
+
 /// Imports files one after another while the window tells which one it reads.
 fn ImportFiles(w MontageWindow, files cells.List<platform.File>, bin Option<String>) cells.List<String> {
     const ctl = w.Ctl()
@@ -195,7 +219,7 @@ fn ImportFiles(w MontageWindow, files cells.List<platform.File>, bin Option<Stri
         }
         done += 1
         if m.IsNull() {
-            errors.Add(cells.OrEmpty(values.EitherText(err, f.GetBasename())))
+            errors.Add(cells.OrEmpty(values.EitherText($err, f.GetBasename())))
             continue
         }
         if !bin.IsNone() {

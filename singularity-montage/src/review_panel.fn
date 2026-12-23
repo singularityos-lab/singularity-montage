@@ -403,6 +403,11 @@ fn shareReviewFile(file platform.File, account services.LinkSharing) Result<serv
     const path = cells.OrEmpty(file.GetPath())
     fibers.Await<Result<services.SharedFile, services.CloudError>>(fn(answer fibers.Answer<Result<services.SharedFile, services.CloudError>>) void capture(path, account) {
         const reply = answer.Clone()
-        services.ShareFile(path, .Some(account), .View, .None, fn($made Result<services.SharedFile, services.CloudError>) void capture($reply) { reply.Give(made) })
+        services.ShareFile(path, .Some(account.Clone()), .View, .None, fn(made Result<services.SharedFile, services.CloudError>) void capture($reply) {
+            match made {
+                Ok(shared): reply.Give(.Ok(shared.Clone()))
+                Err(problem): reply.Give(.Err(problem.Clone()))
+            }
+        })
     })
 }

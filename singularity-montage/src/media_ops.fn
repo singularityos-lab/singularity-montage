@@ -261,10 +261,14 @@ fn Open(w MontageWindow, c montage.Clip) void {
     }))
 }
 
-@threadlocal
-var recording Option<media.Element> = .None
+struct recordingState {
+    chain Option<media.Element>
+}
 
-fn Active() bool { recording.With(fn(value Option<media.Element>) bool { !value.IsNone() }) }
+@threadlocal
+var recording recordingState = recordingState { chain = .None }
+
+fn Active() bool { recording.With(fn(value recordingState) bool { !value.chain.IsNone() }) }
 
 fn Start(w MontageWindow) void {
     if Active() return
@@ -339,7 +343,7 @@ fn Start(w MontageWindow) void {
             Ok(made): {
                 discard made.SetState(.Playing)
                 var fresh Option<media.Element> = .Some(made)
-                recording.Edit(fn(&value Option<media.Element>) void capture(&fresh) { value = replace fresh with .None })
+                recording.Edit(fn(&value recordingState) void capture(&fresh) { value.chain = replace fresh with .None })
             }
             Err(e): {
                 w3.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No microphone is available: %s"), e.Message))
@@ -365,7 +369,7 @@ fn Finish(w MontageWindow, file platform.File, start i64, dialog sinty.AppDialog
     w.Ctl().Program().Pause()
     w.Ctl().Program().SetVolume(1.0)
     var ended Option<media.Element> = .None
-    recording.Edit(fn(&value Option<media.Element>) void capture(&ended) { ended = replace value with .None })
+    recording.Edit(fn(&value recordingState) void capture(&ended) { ended = replace value.chain with .None })
     match ended {
         Some(whole): {
             discard whole.SendEnd()
@@ -519,7 +523,7 @@ fn Launch(w MontageWindow, f platform.File) void {
         w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No audio editor is installed. The file is in %s."), cells.OrEmpty(f.GetParent().GetPath())))
         return
     }
-    const problem = sinty.LaunchDesktopAppWithUri(cells.Substring(app.Id, 0, app.Id.len() - 8) if strings.EndsWith(app.Id, ".desktop") else app.Id, f.GetUri())
+    const problem = sinty.LaunchDesktopAppWithUri(cells.Substring(app.Id, 0, cells.Length(app.Id) - 8) if strings.EndsWith(app.Id, ".desktop") else strings.Copy(app.Id), f.GetUri())
     w.Say(problem if problem != "" else i18n.Fill1(i18n.TrIn("singularity-montage", "Opened in %s. Save there and the clip updates here."), app.Name))
 }
 
