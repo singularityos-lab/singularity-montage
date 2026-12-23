@@ -700,7 +700,7 @@ struct TimelineView implements cells.Handle<TimelineView> {
 
     fn Draw(self, a sit.DrawingArea, cr sit.Canvas, width i32, height i32) void {
         self.SetFg(a.GetColor())
-        self.SetAccent(a.LookupColor("accent_color") else { colorOf("#3584e4") })
+        self.SetAccent(accentOf(a))
         const seq = self.Ctl().Seq()
         cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.04)
         cr.Paint()
@@ -1365,4 +1365,10 @@ fn TimelineViewIcons() cells.Map<String, drawing.Picture> { timelineViewIconsKep
 
 fn SetTimelineViewIcons(fresh cells.Map<String, drawing.Picture>) void {
     timelineViewIconsKept.Edit(fn(&value cells.Map<String, drawing.Picture>) void capture(fresh) { value = fresh.Clone() })
+}
+
+/// The accent colour of the theme, or the usual blue.
+fn accentOf(widget sit.DrawingArea) sit.Rgba {
+    const found = widget.LookupColor("accent_color") else { return colorOf("#3584e4") }
+    found
 }

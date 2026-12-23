@@ -8,7 +8,7 @@ package gvariant 0.1.0 sha256:6de2c087fd8ac6aabe8d37d7dd351dd8505e810bab2d839679
 package gvdb 0.1.0 sha256:3ead2e71848fea0c353acf650ba47bbcc084c1e0f31e223a825b34e8041bc606 registry foundation
 package keyfile 0.1.0 sha256:adebcc0ca465c69ffb0e6fcbbbf395b716f3866085805a340e6582ceefa28a26 registry foundation
 package linux 0.2.20 sha256:887a0da74bf6ea129168806b16dbd9c2d13f0626cb306fba11c3186c1b7be5ba registry foundation
-package montage 0.1.0 sha256:420ce201f38215628ee62f5290a68669e5a326e7e73b23a9bae82b1a73795b13 path ../montage
+package montage 0.1.0 sha256:ee790f9f71a1d20cf1c7c22b96fb8b3bb9771eb8cd339e4ad268fc1e65205af6 path ../montage
 package reals 0.1.5 sha256:d3367b4b3f477dd2f021b2acf5dca46ae6a6b8dfa79ae07d300cbed926de5551 registry foundation
 package sinty 0.1.62 sha256:43a7fbb3c2d267dd76b973e3acd1812414d80a66877b83a918a8ca7b7f2e26c4 path ../../libsinty-own/repo/sinty
 package sinty.appcore 0.1.0 sha256:0ad3253972b7463cb964eaa3ca49c8a128783f0820fe6eb8980d93643a2bacb1 path ../../libsinty-own/repo/appcore
