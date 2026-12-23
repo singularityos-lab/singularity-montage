@@ -874,7 +874,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
                 const audio = samples.NewSingles(count * 2)
                 mixer.Render(sample, count, audio)
                 sample = next
-                const bytes = bytesOfFloats(audio)
+                const bytes = BytesOfFloats(audio)
                 var written u64 = 0
                 var count2 i64 = 0
                 const got2 = stream.WriteAll(bytes, &count2, streams.NoCancellable()) else fault {
@@ -1006,7 +1006,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
         } else {
             desc.Append("filesink name=output")
         }
-        const built = pipelineFrom(desc.Text()) else fault { return .Err(fault) }
+        const built = PipelineFrom(desc.Text()) else fault { return .Err(fault) }
         const run = runPipeline($built)
         const tmp = self.Staging()
         const output = partOf(run.Pipeline, "output") else fault { return .Err(fault) }
@@ -1065,7 +1065,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
             Some(source): {
                 for c in SubtitlesAll(self.Seq()).Items() {
                     if c.End() <= s || c.Start() >= e continue
-                    discard pushOctets(source, values.OctetsOfText(c.Text()), values.UlongOfI64(values.MaxLong(0, c.Start() - s)), values.UlongOfI64(values.MinLong(e, c.End()) - values.MaxLong(s, c.Start())))
+                    discard PushOctets(source, values.OctetsOfText(c.Text()), values.UlongOfI64(values.MaxLong(0, c.Start() - s)), values.UlongOfI64(values.MinLong(e, c.End()) - values.MaxLong(s, c.Start())))
                 }
                 discard source.PushEnd()
             }
@@ -1097,7 +1097,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
                 if count > 0 {
                     const data = samples.NewSingles(count * 2)
                     mixer.Render(sample, count, data)
-                    if !pushInto(asrc, bytesOfFloats(data), values.UlongOfI64(mixer.ToTime(sample) - s), values.UlongOfI64(mixer.ToTime(next) - mixer.ToTime(sample))) break
+                    if !pushInto(asrc, BytesOfFloats(data), values.UlongOfI64(mixer.ToTime(sample) - s), values.UlongOfI64(mixer.ToTime(next) - mixer.ToTime(sample))) break
                 }
                 sample = next
             }
@@ -1109,7 +1109,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
         if failure.IsNone() && !cancelledNow {
             endOf(vsrc)
             endOf(asrc)
-            failure = waitEnd(run.Pipeline, 300000000, i18n.TrIn("singularity-montage", "The encoder did not finish in time."))
+            failure = WaitEnd(run.Pipeline, 300000000, i18n.TrIn("singularity-montage", "The encoder did not finish in time."))
         }
         discard run.Pipeline.SetState(.Null)
         if !r.IsNull() {
@@ -1634,7 +1634,7 @@ fn Configure(enc media.Element, name String, codec String, p ExportPreset, kbps 
 /// Gives bytes to a source that may not be there; false when it does not take them.
 fn pushInto(source Option<media.Element>, data values.Octets, start u64, length u64) bool {
     match source {
-        Some(known): pushOctets(known, data, start, length)
+        Some(known): PushOctets(known, data, start, length)
         None: false
     }
 }

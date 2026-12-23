@@ -319,7 +319,7 @@ fn MediaCacheComputePeaks(uri String) Peaks {
             p.Values().Set(i, valuesValue.At(i))
         }
         discard values.MakeDirectories(MediaCacheDir("peaks"))
-        const bytes = bytesOfFloats(p.Values())
+        const bytes = BytesOfFloats(p.Values())
         const done = values.WriteFile(file, bytes) else fault {
             failure2 = .Some(fault)
             break

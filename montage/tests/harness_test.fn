@@ -95,7 +95,7 @@ struct testFeed {
 
     /// Waits for the file to be complete.
     fn finish(self, what String) Result<bool, values.Fault> {
-        const problem = waitEnd(self.run.Pipeline, 60000000, "too slow")
+        const problem = WaitEnd(self.run.Pipeline, 60000000, "too slow")
         discard self.run.Pipeline.SetState(.Null)
         if problem.IsSome() return .Err(values.NewFault("GLib.IOError.FAILED", "could not create " + what))
         .Ok(true)
@@ -103,7 +103,7 @@ struct testFeed {
 }
 
 fn feedOf(description String) testFeed {
-    const made = pipelineFrom(description) else fault { panic(fault.Message) }
+    const made = PipelineFrom(description) else fault { panic(fault.Message) }
     testFeed { run = runPipeline($made) }
 }
 
@@ -153,7 +153,7 @@ fn MakeVideo(name String, frames i32, fps i32, w i32, h i32, audio bool, tone f6
             data.Set(p * 4 + 3, 255)
         }
         const start = values.UlongOfI64(i64.From(i) * frameNs)
-        discard pushOctets(v, data, start, values.UlongOfI64(frameNs))
+        discard PushOctets(v, data, start, values.UlongOfI64(frameNs))
         if audio {
             const s = samples.NewSingles(samplesPerFrame * 2)
             for k in range(0, samplesPerFrame, 1) {
@@ -162,7 +162,7 @@ fn MakeVideo(name String, frames i32, fps i32, w i32, h i32, audio bool, tone f6
                 s.Set(k * 2, val)
                 s.Set(k * 2 + 1, val)
             }
-            discard pushInto(a, bytesOfFloats(s), start, values.UlongOfI64(frameNs))
+            discard pushInto(a, BytesOfFloats(s), start, values.UlongOfI64(frameNs))
         }
     }
     discard v.PushEnd()
@@ -188,7 +188,7 @@ fn MakeWav(name String, seconds f64, tone f64, amplitude f64) Result<String, val
             s.Set(k * 2, val)
             s.Set(k * 2 + 1, val)
         }
-        discard pushOctets(a, bytesOfFloats(s), values.UlongOfI64(i64.From(start) * 1000000000 / 48000), values.UlongOfI64(i64.From(n) * 1000000000 / 48000))
+        discard PushOctets(a, BytesOfFloats(s), values.UlongOfI64(i64.From(start) * 1000000000 / 48000), values.UlongOfI64(i64.From(n) * 1000000000 / 48000))
         start += block
     }
     discard a.PushEnd()

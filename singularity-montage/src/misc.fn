@@ -184,17 +184,86 @@ fn StoryboardPrintRun(w MontageWindow) void {
     }
     renderer.Close()
     const perPage = 6
-    const source = unported("ui_misc:134", "new Singularity.Print.CallbackSource (Singularity.Print.CallbackSource)")
-    var failure Option<values.Fault> = .None
-    while true {
-        unported("ui_misc:194", "function Singularity.Print.run_source")
-        break
-    }
-    match failure {
-        Some(e): {
-            w.Say(e.Message)
+    const pages = numeric.MaxInt(1, (clips.Size() + perPage - 1) / perPage)
+    const count = pages + (1 if seq.Markers().Size() > 0 || seq.Comments().Size() > 0 else 0)
+    const title = seq.Name()
+    const paginate = printing.NewPaginateFunc(fn(_page printing.PageFormat) i32 capture(count) { count })
+    const render = printing.NewRenderPageFunc(fn(cr sit.Canvas, page i32, paper printing.PageFormat) void capture($snap, $seq, $clips, $thumbs, pages) {
+        storyboardHeading(cr, seq, paper)
+        if page >= pages {
+            storyboardNotes(cr, seq, paper)
+            return
         }
-        None: {}
+        storyboardPictures(cr, snap, seq, clips, thumbs, page, paper)
+    })
+    const source = printing.NewCallbackSource(title, paginate, render)
+    discard printing.RunSource(.Some(w.base().Window), source.Base(), printing.NoJobOptions())
+}
+
+fn storyboardTime(time i64, seq montage.Sequence) String { montage.Format(time, seq.FpsN(), seq.FpsD()) }
+
+fn storyboardText(cr sit.Canvas, text String, x f64, y f64) void {
+    cr.MoveTo(x, y)
+    cr.ShowText(text)
+}
+
+fn storyboardHeading(cr sit.Canvas, seq montage.Sequence, paper printing.PageFormat) void {
+    cr.SetSourceRgb(0.0, 0.0, 0.0)
+    cr.SelectFontFace("sans", .Normal, .Bold)
+    cr.SetFontSize(14.0)
+    storyboardText(cr, seq.Name() + "  " + storyboardTime(seq.Duration(), seq), paper.MarginLeft(), paper.MarginTop() + 14.0)
+    cr.SelectFontFace("sans", .Normal, .Normal)
+}
+
+fn storyboardNotes(cr sit.Canvas, seq montage.Sequence, paper printing.PageFormat) void {
+    const x0 = paper.MarginLeft()
+    var y = paper.MarginTop() + 40.0
+    cr.SetFontSize(12.0)
+    storyboardText(cr, i18n.TrIn("singularity-montage", "Markers and Comments"), x0, y)
+    y += 20.0
+    cr.SetFontSize(9.5)
+    for m in seq.Markers().Items() {
+        const kind = i18n.TrIn("singularity-montage", "Chapter") if m.Kind() == "chapter" else i18n.TrIn("singularity-montage", "Marker")
+        storyboardText(cr, storyboardTime(m.Time(), seq) + "  " + kind + "  " + m.Name(), x0, y)
+        y += 14.0
+    }
+    for c in seq.Comments().Items() {
+        const state = "  (" + i18n.TrIn("singularity-montage", "resolved") + ")" if c.Resolved() else ""
+        storyboardText(cr, storyboardTime(c.Time(), seq) + "  " + c.Author() + ": " + c.Text() + state, x0, y)
+        y += 14.0
+    }
+}
+
+fn storyboardPictures(cr sit.Canvas, snap montage.Project, seq montage.Sequence, clips cells.List<montage.Clip>, thumbs cells.List<drawing.Picture>, page i32, paper printing.PageFormat) void {
+    const perPage = 6
+    const width = f64.From(seq.Width())
+    const height = f64.From(seq.Height())
+    const cellW = (paper.ContentWidth() - 20.0) / 2.0
+    const imgH = cellW * height / width
+    const cellH = (paper.ContentHeight() - 30.0) / 3.0
+    for i in range(0, perPage, 1) {
+        const index = page * perPage + i
+        if index >= clips.Size() break
+        const x = paper.MarginLeft() + f64.From(i % 2) * (cellW + 20.0)
+        const y = paper.MarginTop() + 30.0 + f64.From(i / 2) * cellH
+        const thumb = thumbs.At(index)
+        const ih = numeric.Min(imgH, cellH - 40.0)
+        const iw = ih * width / height
+        cr.Save()
+        cr.Translate(x, y)
+        cr.Scale(iw / f64.From(thumb.Width()), ih / f64.From(thumb.Height()))
+        cr.SetSourceSurface(thumb.Surface(), 0.0, 0.0)
+        cr.Paint()
+        cr.Restore()
+        cr.SetSourceRgb(0.3, 0.3, 0.3)
+        cr.Rectangle(x, y, iw, ih)
+        cr.Stroke()
+        const c = clips.At(index)
+        cr.SetSourceRgb(0.0, 0.0, 0.0)
+        cr.SetFontSize(10.0)
+        storyboardText(cr, format.I32(index + 1) + ". " + snap.ClipLabel(c), x, y + ih + 14.0)
+        cr.SetFontSize(8.5)
+        storyboardText(cr, storyboardTime(c.Position(), seq) + " - " + storyboardTime(c.End(), seq) + "  (" + storyboardTime(c.Duration(), seq) + ")", x, y + ih + 27.0)
     }
 }
 
@@ -219,7 +288,14 @@ fn CompositionWatchWatch(w MontageWindow, f platform.File) void {
             break
         }
         const monitor = got.Clone()
-        unported("ui_misc:209", "signal GLib.FileMonitor.changed")
+        const owner = w.Clone()
+        const watched = f.Clone()
+        discard monitor.OnChanged(fn(_file platform.File, _other platform.File, event platform.FileChange) void capture($owner, $watched) {
+            if event != .ChangesDone && event != .Renamed && event != .MovedIn return
+            owner.Ctl().Program().Invalidate()
+            owner.Ctl().Prerender().Schedule()
+            owner.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "%s was saved in Keyframe and is updated in the timeline."), watched.GetBasename()))
+        })
         CompositionWatchMonitors().Set(f.GetUri(), monitor.Clone())
         break
     }
@@ -232,17 +308,29 @@ fn CompositionWatchWatch(w MontageWindow, f platform.File) void {
 }
 
 fn NearbyImportRun(w MontageWindow) void {
-    const client = unported("ui_misc:224", "function Singularity.NearbyClient.get_default")
-    unported("ui_misc:225", "call Singularity.NearbyClient.refresh on Singularity.NearbyClient")
-    const items = unported("ui_misc:226", "call Singularity.NearbyClient.list on Singularity.NearbyClient")
-    const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
-    for d in items.Items() {
-        const path = unported("ui_misc:229", "function Singularity.NearbyClient.text_of")
-        if path == "" || !unported("ui_misc:230", "function Singularity.NearbyClient.flag_of") continue
-        if !montage.IsMediaName(path) continue
-        files.Add(platform.FileForPath(path))
+    const client = services.NearbyClientDefault()
+    fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(client) {
+        const given = answer.Clone()
+        client.RefreshThen(fn() void capture($given) { given.Give(true) })
+    })
+    const found = cells.Texts()
+    const received = found.Clone()
+    fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(client, received) {
+        const given = answer.Clone()
+        const paths = received.Clone()
+        client.List("GetReceivedFiles", sinty.VariantTuple0(), fn(items col.Vec<sinty.Variant>) void capture($given, $paths) {
+            items.Each(fn(_index i32, item sinty.Variant) void capture(paths) {
+                const path = services.NearbyTextOf(item, "path", "")
+                if path != "" && services.NearbyFlagOf(item, "exists") { paths.Add(strings.Copy(path)) }
+            })
+            given.Give(true)
+        })
+    })
+    const files = fileList()
+    for path in found.Items() {
+        if montage.IsMediaName(path) { files.Add(platform.FileForPath(path)) }
     }
-    if !unported("ui_misc:234", "member Singularity.NearbyClient.running of Singularity.NearbyClient") {
+    if !client.Running() {
         w.Say(i18n.TrIn("singularity-montage", "The phone service is not running. Pair your phone in Settings, Connected Devices."))
         return
     }
@@ -261,7 +349,7 @@ fn NearbyImportRun(w MontageWindow) void {
 }
 
 fn ShortcutsShow(w MontageWindow) void {
-    const app = unported("ui_misc:253", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+    const app = TheApp()
     const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, false)
     dialog.Window.SetTitle(i18n.TrIn("singularity-montage", "Keyboard Shortcuts"))
     dialog.Window.SetTransientFor(w.base().Window)

@@ -368,7 +368,7 @@ fn NoGstFilter() GstFilter { GstFilter { cell = cells.NullCell<gstFilterData>() 
 
 fn NewGstFilter(element String, props String, width i32, height i32) Result<GstFilter, values.Fault> {
     const size = "width=" + format.I32(width) + ",height=" + format.I32(height)
-    const made = pipelineFrom("appsrc name=src format=time is-live=false do-timestamp=false ! videoconvert ! " + element + " " + GstFilterSanitize(props) + " ! videoconvert ! video/x-raw,format=RGBA," + size + " ! appsink name=sink sync=false") else fault { return .Err(fault) }
+    const made = PipelineFrom("appsrc name=src format=time is-live=false do-timestamp=false ! videoconvert ! " + element + " " + GstFilterSanitize(props) + " ! videoconvert ! video/x-raw,format=RGBA," + size + " ! appsink name=sink sync=false") else fault { return .Err(fault) }
     const run = runPipeline($made)
     const source = partOf(run.Pipeline, "src") else fault { return .Err(fault) }
     const sink = partOf(run.Pipeline, "sink") else fault { return .Err(fault) }

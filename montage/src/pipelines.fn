@@ -14,7 +14,7 @@ struct runningPipeline {
 fn runPipeline($made media.Element) runningPipeline { runningPipeline { Pipeline = made } }
 
 /// Builds a pipeline from a gst-launch description.
-fn pipelineFrom(description String) Result<media.Element, values.Fault> {
+fn PipelineFrom(description String) Result<media.Element, values.Fault> {
     match media.ParsePipeline(description) {
         Ok(made): .Ok($made)
         Err(reason): .Err(values.NewFault("Gst.ParseError", reason))

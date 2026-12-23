@@ -718,7 +718,7 @@ struct TimelineView implements cells.Handle<TimelineView> {
         const seq = self.Ctl().Seq()
         cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.04)
         cr.Paint()
-        unported("ui_timeline_view:484", "call Cairo.Context.select_font_face on Cairo.Context")
+        cr.SelectFontFace("sans", .Normal, .Normal)
         cr.SetFontSize(11.0)
         var y = TimelineViewRuler()
         for t in self.DisplayTracks().Items() {
@@ -754,12 +754,11 @@ struct TimelineView implements cells.Handle<TimelineView> {
         cr.ShowText(montage.Format(self.Ctl().Program().Position(), seq.FpsN(), seq.FpsD()))
         if !self.HoverInfo().IsNone() {
             cr.SetFontSize(12.0)
-            var ext = unported("", "no empty value for Cairo.TextExtents")
-            unported("ui_timeline_view:519", "call Cairo.Context.text_extents on Cairo.Context")
+            const ext = cr.TextExtents(cells.OrEmpty(self.HoverInfo()))
             const hx = self.DragX0() + self.DragDx() + 10.0
             const hy = self.DragY0() + self.DragDy() - 14.0
             cr.SetSourceRgba(0.0, 0.0, 0.0, 0.75)
-            cr.Rectangle(hx - 4.0, hy - 13.0, unported("ui_timeline_view:522", "member Cairo.TextExtents.width of Cairo.TextExtents") + 8.0, 18.0)
+            cr.Rectangle(hx - 4.0, hy - 13.0, ext.Width + 8.0, 18.0)
             cr.Fill()
             cr.SetSourceRgba(1.0, 1.0, 1.0, 1.0)
             cr.MoveTo(hx, hy)
@@ -926,10 +925,9 @@ struct TimelineView implements cells.Handle<TimelineView> {
         if t.Kind() == montage.TrackKind.Audio {
             const db = values.Signed(values.Fixed(t.Volume().Value(), 0)) + " dB"
             cr.SetFontSize(11.0)
-            var ext = unported("", "no empty value for Cairo.TextExtents")
-            unported("ui_timeline_view:669", "call Cairo.Context.text_extents on Cairo.Context")
+            const ext = cr.TextExtents(db)
             cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.6)
-            cr.MoveTo(TimelineViewHeader() - 12.0 - unported("ui_timeline_view:671", "member Cairo.TextExtents.x_advance of Cairo.TextExtents"), y + 19.0)
+            cr.MoveTo(TimelineViewHeader() - 12.0 - ext.XAdvance, y + 19.0)
             cr.ShowText(db)
         }
         cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.08)
@@ -1282,7 +1280,8 @@ fn NewTimelineView(ctl Controller) TimelineView {
     discard scroll.GetVadjustment().OnValueChanged(fn() void capture($ctl3) {
         ctl3.Prerender().Hold()
     })
-    unported("ui_timeline_view:49", "signal Sit.DrawingArea.resize")
+    const resized = made.Clone()
+    discard made.Area().OnResize(fn(_width i32, _height i32) void capture($resized) { resized.UpdateExtent() })
     const owner3 = made.Clone()
     discard ctl.Project().OnChanged(fn() void capture($owner3) {
         owner3.UpdateExtent()

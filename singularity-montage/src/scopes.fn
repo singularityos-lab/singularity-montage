@@ -166,8 +166,9 @@ struct Scopes implements cells.Handle<Scopes> {
             max = values.Single(numeric.Max(max, v))
         }
         const surface = drawing.NewPicture(w, h)
-        const px = unported("ui_scopes:65", "call Cairo.ImageSurface.get_data on Cairo.ImageSurface")
-        const stride = unported("ui_scopes:66", "call Cairo.ImageSurface.get_stride on Cairo.ImageSurface")
+        const shown = surface.Load()
+        const px = shown.Data()
+        const stride = w * 4
         for y in range(0, h, 1) {
             for x in range(0, w, 1) {
                 const v2 = valuesValue.At(y * w + x)
@@ -181,6 +182,7 @@ struct Scopes implements cells.Handle<Scopes> {
                 px.Set(o, values.ByteOfF64(b * a * 255.0))
             }
         }
+        surface.Store(shown)
         cr.Save()
         cr.Translate(x0, y0)
         cr.Scale(dw / f64.From(w), dh / f64.From(h))

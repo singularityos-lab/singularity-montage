@@ -288,8 +288,13 @@ struct MediaBin implements cells.Handle<MediaBin> {
             const tw = 56
             const th = 32
             const scale = numeric.Max(f64.From(tw) / f64.From(pix.Width()), f64.From(th) / f64.From(pix.Height()))
-            const fitted = unported("ui_media_panel:196", "new Gdk.Pixbuf (Gdk.Pixbuf)")
-            unported("ui_media_panel:197", "call Gdk.Pixbuf.scale on Gdk.Pixbuf?")
+            const fitted = drawing.NewPicture(tw, th)
+            const cr = fitted.Canvas()
+            cr.Translate((f64.From(tw) - f64.From(pix.Width()) * scale) / 2.0, (f64.From(th) - f64.From(pix.Height()) * scale) / 2.0)
+            cr.Scale(scale, scale)
+            rasters.CairoSetSourcePixbuf(cr, pix, 0.0, 0.0)
+            drawing.SourceOf(cr).SetFilter(sit.CanvasFilter.Bilinear)
+            cr.Paint()
             const picture = sit.NewPictureForPaintable(rasters.TextureFromPixbuf(fitted))
             picture.SetCanShrink(true)
             picture.SetSizeRequest(56, 32)
@@ -413,11 +418,11 @@ struct MediaBin implements cells.Handle<MediaBin> {
         })
         const owner2 = self.Clone()
         page.AddAction("folder", i18n.TrIn("singularity-montage", "Import Folder"), i18n.TrIn("singularity-montage", "All files in a folder"), fn() void capture($owner2) {
-            unported("ui_media_panel:288", "call Sit.Widget.activate_action")
+            discard owner2.base().Root.ActivateActionVariant("win.import-folder", .None)
         })
         const owner3 = self.Clone()
         page.AddAction("media-removable", i18n.TrIn("singularity-montage", "From a Camera"), i18n.TrIn("singularity-montage", "Copy from a card"), fn() void capture($owner3) {
-            unported("ui_media_panel:289", "call Sit.Widget.activate_action")
+            discard owner3.base().Root.ActivateActionVariant("win.import-card", .None)
         })
         return page.AsWidget()
     }
@@ -466,13 +471,12 @@ fn mediaBinFields() mediaBinData {
 }
 
 fn freshMediaBin() MediaBin {
-    const base = unported("src_ui_media_panel.vala", "base widget Singularity.Widgets.AppSidebar")
+    const base = sinty.NewAppSidebar(280)
     MediaBin { native = .Some(base) cell = cells.NewCell(mediaBinFields()) }
 }
 
 fn NewMediaBin(ctl Controller) MediaBin {
     const made = freshMediaBin()
-    unported("ui_media_panel:24", "base constructor")
     made.SetCtl(ctl.Clone())
     made.base().Root.AddCssClass("sx-media-bin")
     SetMediaBinLabelNames(cells.TextsOf([i18n.TrIn("singularity-montage", "Any Label"), i18n.TrIn("singularity-montage", "Red"), i18n.TrIn("singularity-montage", "Orange"), i18n.TrIn("singularity-montage", "Yellow"), i18n.TrIn("singularity-montage", "Green"), i18n.TrIn("singularity-montage", "Violet"), i18n.TrIn("singularity-montage", "Cyan"), i18n.TrIn("singularity-montage", "Pink")]))

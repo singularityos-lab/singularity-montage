@@ -83,7 +83,7 @@ methods writerData {
         match self.backend {
             Gst(held): {
                 checkMaster(held.run.Pipeline) else fault { return .Err(fault) }
-                if !pushOctets(held.pictures, frame, start, end - start) return checkMaster(held.run.Pipeline)
+                if !PushOctets(held.pictures, frame, start, end - start) return checkMaster(held.run.Pipeline)
                 .Ok(true)
             }
             Ffmpeg(held): {
@@ -110,7 +110,7 @@ methods writerData {
             Gst(held): {
                 match held.sound {
                     Some(source): {
-                        if !pushOctets(source, bytesOfFloats(sound.Slice(0, frames * 2)), start, end - start) return checkMaster(held.run.Pipeline)
+                        if !PushOctets(source, BytesOfFloats(sound.Slice(0, frames * 2)), start, end - start) return checkMaster(held.run.Pipeline)
                     }
                     None: {}
                 }
@@ -128,7 +128,7 @@ methods writerData {
                     Some(source): { discard source.PushEnd() }
                     None: {}
                 }
-                const problem = waitEnd(held.run.Pipeline, -1, "")
+                const problem = WaitEnd(held.run.Pipeline, -1, "")
                 discard held.run.Pipeline.SetState(.Null)
                 const reason = problem else { return .Ok(true) }
                 .Err(values.NewFault("GLib.IOError.FAILED", reason))
@@ -165,7 +165,7 @@ fn NoWriter() Writer { Writer { cell = cells.NullCell<writerData>() } }
 fn scaled(count u64, unit u64, by u64) u64 { count / by * unit + count % by * unit / by }
 
 /// Gives bytes to an appsrc; false when it does not take them.
-fn pushOctets(source media.Element, data values.Octets, start u64, length u64) bool {
+fn PushOctets(source media.Element, data values.Octets, start u64, length u64) bool {
     // SAFETY: data lives through the call, which copies its bytes.
     unsafe { return source.PushMemory(u64.From(pointerAddress(data.Data())), values.UlongOfI32(data.Size()), start, length) }
 }
@@ -177,7 +177,7 @@ fn checkMaster(whole media.Element) Result<bool, values.Fault> {
 
 /// Waits for the end of a pipeline and returns the error it stopped with, if any.
 /// Waits for the end of a pipeline and returns the error it stopped with, if any; a wait of -1 has no limit.
-fn waitEnd(whole media.Element, limit i64, late String) Option<String> {
+fn WaitEnd(whole media.Element, limit i64, late String) Option<String> {
     const bus = whole.Bus() else { return .None }
     const deadline = values.MonotonicMicros() + limit
     while limit < 0 || values.MonotonicMicros() < deadline {
@@ -231,7 +231,7 @@ fn openGst(path String, codec String, width i32, height i32, fpsN i32, fpsD i32,
         text.Append("appsrc name=asrc format=time block=true caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate=" + format.I32(rate) + ",channels=2,channel-mask=(bitmask)0x3\" ! audioconvert ! audio/x-raw,format=S24LE ! queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! mux.audio_%u ")
     }
     text.Append(Muxer(codec) + " name=mux ! filesink name=output")
-    const made = pipelineFrom(text.Text()) else fault { return .Err(fault) }
+    const made = PipelineFrom(text.Text()) else fault { return .Err(fault) }
     const run = runPipeline($made)
     const output = partOf(run.Pipeline, "output") else fault { return .Err(fault) }
     discard output.SetText("location", path)

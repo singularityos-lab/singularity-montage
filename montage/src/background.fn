@@ -167,7 +167,7 @@ struct ProxyManager implements cells.Handle<ProxyManager> {
             desc.Append("d. ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=2 ! queue ! mux.audio_%u ")
         }
         desc.Append("matroskamux name=mux ! filesink location=\"" + tmp + "\"")
-        const made = pipelineFrom(desc.Text()) else fault { return .Err(fault) }
+        const made = PipelineFrom(desc.Text()) else fault { return .Err(fault) }
         const run = runPipeline($made)
         discard run.Pipeline.SetState(.Playing)
         const bus = run.Pipeline.Bus() else { return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "Couldn't store the proxy file."))) }

@@ -104,7 +104,7 @@ fn NewWords(length i32) Words { Words { Octets = values.NewOctets(length * 2) } 
 fn NoWords() Words { Words { Octets = values.NoOctets() } }
 
 /// The numbers as they lie in memory.
-fn bytesOfFloats(list samples.Singles) values.Octets {
+fn BytesOfFloats(list samples.Singles) values.Octets {
     const result = values.NewOctets(list.Size() * 4)
     // SAFETY: the result has room for every number of the list.
     unsafe { nativeBytesOfFloats(pointerCast<*u8>(result.Data()), floatsOf(list), list.Size()) }

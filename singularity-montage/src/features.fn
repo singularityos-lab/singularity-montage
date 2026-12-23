@@ -1,6 +1,7 @@
 package main
 
 import gvariant
+import sinty
 import sinty.appcore
 import sinty.cells
 import sinty.fibers
@@ -13,99 +14,52 @@ import sit
 import std.format
 import std.text as strings
 
-struct workData {
+/// What a task does away from the interface.
+struct Work {
     run fn(montage.Progress) Result<bool, values.Fault>
 }
 
-struct Work implements cells.Handle<Work> {
-    cell cells.Cell<workData>
-
-    fn Clone(self) Work { Work { cell = self.cell.Clone() } }
-
-    fn Same(self, other Work) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Call(self, progress montage.Progress) Result<bool, values.Fault> { cells.Read(self.cell, fn(data workData) Result<bool, values.Fault> capture(progress) { runWork(data.run, progress) }) }
-}
-
-fn NoWork() Work { Work { cell = cells.NullCell<workData>() } }
-
-fn NewWork($run fn(montage.Progress) Result<bool, values.Fault>) Work { Work { cell = cells.NewCell<workData>(workData { run = run }) } }
+fn NewWork($run fn(montage.Progress) Result<bool, values.Fault>) Work { Work { run = run } }
 
 fn runWork(call fn(montage.Progress) Result<bool, values.Fault>, progress montage.Progress) Result<bool, values.Fault> { call(progress) }
 
-struct doneData {
+/// What follows a task on the interface, with the text of its error if it failed.
+struct Done {
     run fn(Option<String>) void
 }
 
-struct Done implements cells.Handle<Done> {
-    cell cells.Cell<doneData>
-
-    fn Clone(self) Done { Done { cell = self.cell.Clone() } }
-
-    fn Same(self, other Done) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Call(self, error Option<String>) void { self.cell.With(fn(data doneData) void capture(error) { runDone(data.run, error) }) }
-}
-
-fn NoDone() Done { Done { cell = cells.NullCell<doneData>() } }
-
-fn NewDone($run fn(Option<String>) void) Done { Done { cell = cells.NewCell<doneData>(doneData { run = run }) } }
+fn NewDone($run fn(Option<String>) void) Done { Done { run = run } }
 
 fn runDone(call fn(Option<String>) void, error Option<String>) void { call(error) }
 
-fn TasksRun(w MontageWindow, label String, work Work, done Done) void {
+/// Runs work on another thread, tells its progress in the window and calls done at the end.
+fn TasksRun(w MontageWindow, label String, $work Work, $done Done) void {
     w.Say(label)
-    const shown = values.NewRealVar(-1.0)
-    const failure = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
-    const shown3 = shown.Clone()
-    const w4 = w.Clone()
-    const label4 = strings.Copy(label)
-    const work2 = work.Clone()
-    const failure3 = failure.Clone()
-    const done3 = done.Clone()
-    fibers.Start(fn() void capture($shown3, $w4, $label4, $work2, $failure3, $done3) {
-        var failure2 Option<values.Fault> = .None
-        while true {
-            const shown2 = shown3.Clone()
-            const w3 = w4.Clone()
-            const label3 = strings.Copy(label4)
-            const done2 = work2.Call(montage.NewProgress(fn(f f64) bool capture($shown2, $w3, $label3) {
-                if f - shown2.Get() >= 0.05 {
-                    shown2.Set(f)
-                    const valueValue = f
-                    const w2 = w3.Clone()
-                    const label2 = strings.Copy(label3)
-                    sit.GetUiDispatcher().Post(fn() void capture($w2, $label2, valueValue) {
-                        w2.Say(label2 + " " + format.I32(values.IntOfF64(valueValue * 100.0)) + "%")
-                    })
-                }
-                return true
-            })) else fault {
-                failure2 = .Some(fault)
-                break
+    const told = w.Clone()
+    const shownLabel = strings.Copy(label)
+    const home = cells.NewCell<montage.Home>(montage.NewHome(fn(value f64) void capture($told, $shownLabel) {
+        told.Say(shownLabel + " " + format.I32(values.IntOfF64(value * 100.0)) + "%")
+    }))
+    const outcome = cells.NewCell<Option<String>>(.None)
+    const failure = outcome.Clone()
+    discard sinty.RunInThread(fn() void capture($work, $home, $outcome) {
+        const reached = home.Clone()
+        const shown = values.NewRealVar(-1.0)
+        const progress = montage.NewProgress(fn(f f64) bool capture($reached, $shown) {
+            if f - shown.Get() >= 0.05 {
+                shown.Set(f)
+                reached.With(fn(place montage.Home) void capture(f) { place.Send(f) })
             }
-            discard done2
-            break
-        }
-        match failure2 {
-            Some(e): {
-                failure3.Set(.Some(strings.Copy(e.Message)))
+            true
+        })
+        match runWork(work.run, progress) {
+            Ok(_): {}
+            Err(fault): {
+                const reason = strings.Copy(fault.Message)
+                outcome.Edit(fn(&value Option<String>) void capture(reason) { value = .Some(strings.Copy(reason)) })
             }
-            None: {}
         }
-        if true {
-            done3.Call(failure3.Get())
-        }
-        return
-    })
+    }, fn() void capture($done, $failure) { runDone(done.run, cells.Read(failure, fn(value Option<String>) Option<String> { cells.CopyOption(value) })) })
 }
 
 fn FeaturesAdd(w MontageWindow, name String, handler Handler) void {

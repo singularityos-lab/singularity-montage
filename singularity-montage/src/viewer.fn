@@ -12,7 +12,7 @@ import std.text as strings
 struct viewerData {
     texture Option<sit.Texture>
     compare Option<sit.Texture>
-    grid cells.List<sit.Texture>
+    grid cells.List<Option<sit.Texture>>
     gridActive i32
     safeAreas bool
     compareMode String
@@ -46,9 +46,9 @@ struct Viewer implements cells.Handle<Viewer> {
 
     fn SetCompare(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.compare = value }) }
 
-    fn Grid(self) cells.List<sit.Texture> { cells.Read(self.cell, fn(data viewerData) cells.List<sit.Texture> { data.grid.Clone() }) }
+    fn Grid(self) cells.List<Option<sit.Texture>> { cells.Read(self.cell, fn(data viewerData) cells.List<Option<sit.Texture>> { data.grid.Clone() }) }
 
-    fn SetGrid(self, value cells.List<sit.Texture>) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.grid = value.Clone() }) }
+    fn SetGrid(self, value cells.List<Option<sit.Texture>>) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.grid = value.Clone() }) }
 
     fn GridActive(self) i32 { cells.Read(self.cell, fn(data viewerData) i32 { data.gridActive }) }
 
@@ -129,7 +129,7 @@ struct Viewer implements cells.Handle<Viewer> {
         self.base.QueueDraw()
     }
 
-    fn ShowGrid(self, list cells.List<sit.Texture>, active i32) void {
+    fn ShowGrid(self, list cells.List<Option<sit.Texture>>, active i32) void {
         self.Grid().Clear()
         if !list.IsNull() {
             self.Grid().AddAll(list)
@@ -138,15 +138,13 @@ struct Viewer implements cells.Handle<Viewer> {
         self.base.QueueDraw()
     }
 
-    fn SizeAllocate(self, width i32, height i32, baseline i32) void {
-        unported("ui_viewer:73", "SizeAllocate wants x i32, y i32, width i32, height i32, baseline i32")
-        if width != self.LastWidth() {
-            self.SetLastWidth(width)
-            self.EmitWidthChanged(width)
-        }
+    fn allocated(self, width i32) void {
+        if width == self.LastWidth() return
+        self.SetLastWidth(width)
+        self.EmitWidthChanged(width)
     }
 
-    fn FrameRect(self, &r sit.WidgetBounds) void {
+    fn FrameRect(self) sit.WidgetBounds {
         const w = f64.From(self.base.GetWidth())
         const h = f64.From(self.base.GetHeight())
         var fw = w
@@ -155,161 +153,105 @@ struct Viewer implements cells.Handle<Viewer> {
             fh = h
             fw = h * self.Aspect()
         }
-        r = sit.WidgetBounds { X = values.Single((w - fw) / 2.0) Y = values.Single((h - fh) / 2.0) Width = values.Single(fw) Height = values.Single(fh) }
+        sit.WidgetBounds { X = values.Single((w - fw) / 2.0) Y = values.Single((h - fh) / 2.0) Width = values.Single(fw) Height = values.Single(fh) }
     }
 
-    fn Snapshot(self, snap sit.Snapshot) void {
-        var r = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
-        self.FrameRect(&r)
-        const bg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-        const parsed = sit.ParseRgba("#000000")
-        match parsed {
-            Some(color): { bg = color }
-            None: {}
-        }
-        discard parsed.IsSome()
-        const rounded = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
-        const outline = r
-        const radius = 8.0
-        snap.PushRoundedClip(outline.X, outline.Y, outline.Width, outline.Height, radius)
-        snap.AppendColor(bg, r.X, r.Y, r.Width, r.Height)
+    fn snapshot(self, snap sit.Snapshot) void {
+        const r = self.FrameRect()
+        snap.PushRoundedClip(r.X, r.Y, r.Width, r.Height, 8.0)
+        snap.AppendColor(colorOf("#000000"), r.X, r.Y, r.Width, r.Height)
         self.DrawFrame(snap, r)
         snap.Pop()
         if self.Grid().Size() > 0 return
-        const bottom = values.Single(r.Y + r.Height - f64.From(self.LabelHeight()) - 8.0)
-        self.DrawLabel(snap, self.Caption(), values.Single(r.X + 10.0), bottom)
+        const bottom = r.Y + r.Height - f64.From(self.LabelHeight()) - 8.0
+        self.DrawLabel(snap, self.Caption(), r.X + 10.0, bottom)
         if self.TimecodeKept() != "" {
-            const layout = self.base.CreatePangoLayout(self.TimecodeKept())
-            var tw = 0
-            var th = 0
-            const size = layout.PixelSize()
-            tw = size.Width
-            th = size.Height
-            self.DrawLabel(snap, self.TimecodeKept(), values.Single(r.X + r.Width - f64.From(tw) - 10.0), bottom)
+            var layout = self.base.CreatePangoLayout(self.TimecodeKept())
+            self.DrawLabel(snap, self.TimecodeKept(), r.X + r.Width - f64.From(layout.PixelSize().Width) - 10.0, bottom)
         }
     }
 
     fn LabelHeight(self) i32 {
-        var w = 0
-        var h = 0
-        const size = self.base.CreatePangoLayout("0").PixelSize()
-        w = size.Width
-        h = size.Height
-        return h
+        var layout = self.base.CreatePangoLayout("0")
+        layout.PixelSize().Height
+    }
+
+    fn picture(self, snap sit.Snapshot, texture Option<sit.Texture>, area sit.WidgetBounds) void {
+        const shown = texture else { return }
+        snap.AppendScaledTexture(shown, sit.CanvasFilter.Bilinear, area.X, area.Y, area.Width, area.Height)
     }
 
     fn DrawFrame(self, snap sit.Snapshot, r sit.WidgetBounds) void {
-        if self.Grid().Size() > 0 {
-            const cols = values.IntOfF64(numeric.Ceil(numeric.Sqrt(f64.From(self.Grid().Size()))))
-            const rows = (self.Grid().Size() + cols - 1) / cols
-            const cw = values.Single(r.Width / f64.From(cols))
-            const ch = values.Single(r.Height / f64.From(rows))
-            var i = 0
-            while i < self.Grid().Size() {
-                const cell Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X + values.Single(f64.From(i % cols) * cw) + 2.0 Y = r.Y + values.Single(f64.From(i / cols) * ch) + 2.0 Width = values.Single(cw - 4.0) Height = values.Single(ch - 4.0) })
-                if !self.Grid().At(i).IsNone() {
-                    snap.AppendScaledTexture(values.Must(self.Grid().At(i)), sit.CanvasFilter.Bilinear, cell.X, cell.Y, cell.Width, cell.Height)
-                }
+        const grid = self.Grid()
+        if grid.Size() > 0 {
+            const cols = values.IntOfF64(numeric.Ceil(numeric.Sqrt(f64.From(grid.Size()))))
+            const rows = (grid.Size() + cols - 1) / cols
+            const cw = r.Width / f64.From(cols)
+            const ch = r.Height / f64.From(rows)
+            for i in range(0, grid.Size(), 1) {
+                const place = sit.WidgetBounds { X = r.X + f64.From(i % cols) * cw + 2.0 Y = r.Y + f64.From(i / cols) * ch + 2.0 Width = cw - 4.0 Height = ch - 4.0 }
+                self.picture(snap, grid.At(i), place)
                 if i == self.GridActive() {
-                    const accent = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-                    const parsed = sit.ParseRgba("#e0303a")
-                    match parsed {
-                        Some(color): { accent = color }
-                        None: {}
-                    }
-                    discard parsed.IsSome()
-                    const rr = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
-                    const outline = cell
-                    const radius = 0.0
-                    const row = samples.SinglesOf([3.0, 3.0, 3.0, 3.0])
-                    const items = cells.NewList<sit.Rgba>(fn(value sit.Rgba) sit.Rgba { value }, fn(left sit.Rgba, right sit.Rgba) bool { false })
-                    items.Add(accent)
-                    items.Add(accent)
-                    items.Add(accent)
-                    items.Add(accent)
-                    snap.AppendBorder(outline.X, outline.Y, outline.Width, outline.Height, radius, [row.At(0), row.At(1), row.At(2), row.At(3)], [items.At(0), items.At(1), items.At(2), items.At(3)])
+                    const accent = colorOf("#e0303a")
+                    snap.AppendBorder(place.X, place.Y, place.Width, place.Height, 0.0, [3.0, 3.0, 3.0, 3.0], [accent, accent, accent, accent])
                 }
-                self.DrawLabel(snap, format.I32(i + 1), values.Single(cell.X + 6.0), values.Single(cell.Y + 4.0))
-                i += 1
+                self.DrawLabel(snap, format.I32(i + 1), place.X + 6.0, place.Y + 4.0)
             }
             return
         }
-        if !self.Texture().IsNone() && !self.Compare().IsNone() && self.CompareMode() == "side" {
-            const left Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X Y = r.Y + r.Height / 4.0 Width = r.Width / 2.0 - 2.0 Height = r.Height / 2.0 })
-            const right Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X + r.Width / 2.0 + 2.0 Y = r.Y + r.Height / 4.0 Width = r.Width / 2.0 - 2.0 Height = r.Height / 2.0 })
-            snap.AppendScaledTexture(values.Must(self.Compare()), sit.CanvasFilter.Bilinear, left.X, left.Y, left.Width, left.Height)
-            snap.AppendScaledTexture(values.Must(self.Texture()), sit.CanvasFilter.Bilinear, right.X, right.Y, right.Width, right.Height)
-            self.DrawLabel(snap, self.LabelLeft(), values.Single(left.X + 6.0), values.Single(left.Y + 4.0))
-            self.DrawLabel(snap, self.LabelRight(), values.Single(right.X + 6.0), values.Single(right.Y + 4.0))
+        const texture = self.Texture()
+        const compare = self.Compare()
+        const both = !texture.IsNone() && !compare.IsNone()
+        if both && self.CompareMode() == "side" {
+            const left = sit.WidgetBounds { X = r.X Y = r.Y + r.Height / 4.0 Width = r.Width / 2.0 - 2.0 Height = r.Height / 2.0 }
+            const right = sit.WidgetBounds { X = r.X + r.Width / 2.0 + 2.0 Y = r.Y + r.Height / 4.0 Width = r.Width / 2.0 - 2.0 Height = r.Height / 2.0 }
+            self.picture(snap, compare, left)
+            self.picture(snap, texture, right)
+            self.DrawLabel(snap, self.LabelLeft(), left.X + 6.0, left.Y + 4.0)
+            self.DrawLabel(snap, self.LabelRight(), right.X + 6.0, right.Y + 4.0)
             return
         }
-        if !self.Texture().IsNone() {
-            snap.AppendScaledTexture(values.Must(self.Texture()), sit.CanvasFilter.Bilinear, r.X, r.Y, r.Width, r.Height)
-        }
-        if !self.Texture().IsNone() && !self.Compare().IsNone() {
-            const half Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X Y = r.Y Width = r.Width / 2.0 Height = r.Height })
-            snap.PushClip(half.X, half.Y, half.Width, half.Height)
-            snap.AppendScaledTexture(values.Must(self.Compare()), sit.CanvasFilter.Bilinear, r.X, r.Y, r.Width, r.Height)
+        self.picture(snap, texture, r)
+        if both {
+            snap.PushClip(r.X, r.Y, r.Width / 2.0, r.Height)
+            self.picture(snap, compare, r)
             snap.Pop()
-            const line = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-            const parsed = sit.ParseRgba("#ffffff")
-            match parsed {
-                Some(color): { line = color }
-                None: {}
-            }
-            discard parsed.IsSome()
-            const area = sit.WidgetBounds { X = r.X + r.Width / 2.0 - 1.0 Y = r.Y Width = 2.0 Height = r.Height }
-            snap.AppendColor(line, area.X, area.Y, area.Width, area.Height)
-            self.DrawLabel(snap, self.LabelLeft(), values.Single(r.X + 8.0), values.Single(r.Y + 6.0))
-            self.DrawLabel(snap, self.LabelRight(), values.Single(r.X + r.Width / 2.0 + 8.0), values.Single(r.Y + 6.0))
+            snap.AppendColor(colorOf("#ffffff"), r.X + r.Width / 2.0 - 1.0, r.Y, 2.0, r.Height)
+            self.DrawLabel(snap, self.LabelLeft(), r.X + 8.0, r.Y + 6.0)
+            self.DrawLabel(snap, self.LabelRight(), r.X + r.Width / 2.0 + 8.0, r.Y + 6.0)
         }
         if self.SafeAreas() {
-            const cr = unported("ui_viewer:159", "AppendCairo wants x f64, y f64, width f64, height f64, draw fn(Canvas) void")
-            cr.SetSourceRgba(1.0, 1.0, 1.0, 0.6)
-            cr.SetLineWidth(1.0)
-            for k in samples.DoublesOf([0.05, 0.1]).Items() {
-                cr.Rectangle(r.X + r.Width * k, r.Y + r.Height * k, r.Width * (1.0 - 2.0 * k), r.Height * (1.0 - 2.0 * k))
-                cr.Stroke()
-            }
+            snap.AppendCairo(r.X, r.Y, r.Width, r.Height, fn(cr sit.Canvas) void capture(r) {
+                cr.SetSourceRgba(1.0, 1.0, 1.0, 0.6)
+                cr.SetLineWidth(1.0)
+                for k in samples.DoublesOf([0.05, 0.1]).Items() {
+                    cr.Rectangle(r.X + r.Width * k, r.Y + r.Height * k, r.Width * (1.0 - 2.0 * k), r.Height * (1.0 - 2.0 * k))
+                    cr.Stroke()
+                }
+            })
         }
     }
 
     fn DrawLabel(self, snap sit.Snapshot, text String, x f64, y f64) void {
         if text == "" return
-        const layout = self.base.CreatePangoLayout(text)
-        var w = 0
-        var h = 0
+        var layout = self.base.CreatePangoLayout(text)
         const size = layout.PixelSize()
-        w = size.Width
-        h = size.Height
-        const bg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-        const parsed = sit.ParseRgba("rgba(0,0,0,0.6)")
-        match parsed {
-            Some(color): { bg = color }
-            None: {}
-        }
-        discard parsed.IsSome()
-        const box = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
-        const outline = sit.WidgetBounds { X = values.Single(x - 6.0) Y = values.Single(y - 2.0) Width = f64.From(w + 12) Height = f64.From(h + 4) }
-        const radius = 6.0
-        snap.PushRoundedClip(outline.X, outline.Y, outline.Width, outline.Height, radius)
-        const area = unported("ui_viewer:179", "member Sit.RoundedRect.bounds of Sit.RoundedRect")
-        snap.AppendColor(bg, area.X, area.Y, area.Width, area.Height)
+        const w = f64.From(size.Width + 12)
+        const h = f64.From(size.Height + 4)
+        snap.PushRoundedClip(x - 6.0, y - 2.0, w, h, 6.0)
+        snap.AppendColor(colorOf("rgba(0,0,0,0.6)"), x - 6.0, y - 2.0, w, h)
         snap.Pop()
         snap.Save()
-        const area2 = unported("ui_viewer:182", "call Graphene.Point.init on Graphene.Point")
-        snap.Translate(area2.X, area2.Y)
-        const white = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-        const parsed2 = sit.ParseRgba("#ffffff")
-        match parsed2 {
-            Some(color2): { white = color2 }
-            None: {}
-        }
-        discard parsed2.IsSome()
-        snap.AppendLayout(layout, white)
+        snap.Translate(x, y)
+        snap.AppendLayout(layout, colorOf("#ffffff"))
         snap.Restore()
     }
 }
+
+/// A row of pictures where some may be missing.
+fn TextureList() cells.List<Option<sit.Texture>> { cells.NewList<Option<sit.Texture>>(fn(value Option<sit.Texture>) Option<sit.Texture> { value }, fn(_left Option<sit.Texture>, _right Option<sit.Texture>) bool { false }) }
+
+fn colorOf(text String) sit.Rgba { sit.ParseRgba(text) else { sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 } } }
 
 fn NoViewer() Viewer { Viewer { base = sit.NoWidget() cell = cells.NullCell<viewerData>() } }
 
@@ -318,7 +260,7 @@ fn viewerFields() viewerData {
     viewerData {
         texture = .None
         compare = .None
-        grid = cells.NewList<sit.Texture>(fn(value sit.Texture) sit.Texture { value }, fn(left sit.Texture, right sit.Texture) bool { false })
+        grid = TextureList()
         gridActive = -1
         safeAreas = false
         compareMode = "split"
@@ -333,13 +275,13 @@ fn viewerFields() viewerData {
     }
 }
 
-fn freshViewer() Viewer {
-    const base = unported("src_ui_viewer.vala", "base widget Sit.Widget")
-    Viewer { base = base cell = cells.NewCell(viewerFields()) }
-}
-
 fn NewViewer() Viewer {
-    const made = freshViewer()
+    const custom = sit.NewCustomWidget("widget")
+    const made = Viewer { base = custom.AsWidget() cell = cells.NewCell(viewerFields()) }
+    const drawn = made.Clone()
+    custom.OnDraw(fn(snap sit.Snapshot, _width i32, _height i32) void capture($drawn) { drawn.snapshot(snap) })
+    const placed = made.Clone()
+    custom.OnAllocate(fn(width i32, _height i32, _baseline i32) void capture($placed) { placed.allocated(width) })
     made.base.AddCssClass("montage-viewer")
     made.base.SetOverflow(sit.Overflow.Hidden)
     made.base.SetHexpand(true)
@@ -351,8 +293,7 @@ fn NewViewer() Viewer {
         if owner.Grid().Size() == 0 return
         const cols = values.IntOfF64(numeric.Ceil(numeric.Sqrt(f64.From(owner.Grid().Size()))))
         const rows = (owner.Grid().Size() + cols - 1) / cols
-        var r = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
-        owner.FrameRect(&r)
+        const r = owner.FrameRect()
         const c = values.IntOfF64((x - r.X) / (r.Width / f64.From(cols)))
         const rr = values.IntOfF64((y - r.Y) / (r.Height / f64.From(rows)))
         const index = rr * cols + c

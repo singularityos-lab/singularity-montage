@@ -4,6 +4,7 @@ import sinty
 import sinty.cells
 import sinty.i18n
 import montage
+import sinty.media
 import sinty.numeric
 import sinty.platform
 import sinty.samples
@@ -261,20 +262,12 @@ fn Open(w MontageWindow, c montage.Clip) void {
 }
 
 @threadlocal
-var pipelineKept Unported_Gst_Pipeline_ = .None
+var recording Option<media.Element> = .None
 
-fn Pipeline() Unported_Gst_Pipeline_ { pipelineKept.With(fn(value Unported_Gst_Pipeline_) Unported_Gst_Pipeline_ { value }) }
-
-fn SetPipeline(fresh Unported_Gst_Pipeline_) void {
-    pipelineKept.Edit(fn(&value Unported_Gst_Pipeline_) void capture(fresh) { value = fresh })
-}
-
-fn Active() bool {
-    return !Pipeline().IsNone()
-}
+fn Active() bool { recording.With(fn(value Option<media.Element>) bool { !value.IsNone() }) }
 
 fn Start(w MontageWindow) void {
-    if !Pipeline().IsNone() return
+    if Active() return
     var dir = platform.FileForPath(values.JoinPath([cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Music), values.HomeDirectory()), "Montage Recordings"]))
     var failure Option<values.Fault> = .None
     while true {
@@ -333,7 +326,8 @@ fn Start(w MontageWindow) void {
     const cancelled3 = cancelled.Clone()
     const count2 = count.Clone()
     const w3 = w.Clone()
-    discard sit.AddTimeout(0, 1000, fn() bool capture($cancelled3, $count2, big, $w3, start, dialog, stop, cancel) {
+    const target = file.Clone()
+    discard sit.AddTimeout(0, 1000, fn() bool capture($target, $cancelled3, $count2, big, $w3, start, dialog, stop, cancel) {
         if cancelled3.Get() return false
         count2.Set(count2.Get() - 1)
         if count2.Get() > 0 {
@@ -341,19 +335,17 @@ fn Start(w MontageWindow) void {
             return true
         }
         const source = cells.Or(values.EnvironmentText("MONTAGE_AUDIO_SOURCE"), "autoaudiosrc")
-        var failure2 Option<values.Fault> = .None
-        while true {
-            SetPipeline(.Some(unported("ui_media_ops:232", "cast from Gst.Element? to Gst.Pipeline")))
-            unported("ui_media_ops:233", "call Gst.Element.set_state on Gst.Pipeline?")
-            break
-        }
-        match failure2 {
-            Some(e): {
+        match montage.PipelineFrom(source + " ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! wavenc ! filesink location=\"" + cells.OrEmpty(target.GetPath()) + "\"") {
+            Ok(made): {
+                discard made.SetState(.Playing)
+                var fresh Option<media.Element> = .Some(made)
+                recording.Edit(fn(&value Option<media.Element>) void capture(&fresh) { value = replace fresh with .None })
+            }
+            Err(e): {
                 w3.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No microphone is available: %s"), e.Message))
                 Finish(w3, platform.NoFile(), start, dialog)
                 return false
             }
-            None: {}
         }
         big.SetLabel(i18n.TrIn("singularity-montage", "Recording"))
         stop.SetSensitive(true)
@@ -372,11 +364,15 @@ fn Start(w MontageWindow) void {
 fn Finish(w MontageWindow, file platform.File, start i64, dialog sinty.AppDialog) void {
     w.Ctl().Program().Pause()
     w.Ctl().Program().SetVolume(1.0)
-    if !Pipeline().IsNone() {
-        unported("ui_media_ops:253", "call Gst.Element.send_event on Gst.Pipeline?")
-        unported("ui_media_ops:254", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-        unported("ui_media_ops:255", "call Gst.Element.set_state on Gst.Pipeline?")
-        SetPipeline(.None)
+    var ended Option<media.Element> = .None
+    recording.Edit(fn(&value Option<media.Element>) void capture(&ended) { ended = replace value with .None })
+    match ended {
+        Some(whole): {
+            discard whole.SendEnd()
+            discard montage.WaitEnd(whole, 3000000, "")
+            discard whole.SetState(.Null)
+        }
+        None: {}
     }
     dialog.CloseDialog()
     if file.IsNull() || !file.QueryExists() return
@@ -388,7 +384,7 @@ fn Finish(w MontageWindow, file platform.File, start i64, dialog sinty.AppDialog
         }
         const m = got.Clone()
         w.Project().Checkpoint(i18n.TrIn("singularity-montage", "Record Voiceover"))
-        var bin montage.Bin = .None
+        var bin = montage.NoBin()
         for b in w.Project().Bins().Items() {
             if b.Name() == i18n.TrIn("singularity-montage", "Voiceover") {
                 bin = b.Clone()
@@ -480,28 +476,26 @@ fn WaveLinkSend(w MontageWindow) void {
         const reader = montage.NewAudioReader(uri2, 48000)
         const s0 = from * 48000 / montage.Second()
         const s1 = to * 48000 / montage.Second()
-        const pipeline = unported("ui_media_ops:318", "cast from Gst.Element? to Gst.Pipeline")
-        const src = unported("ui_media_ops:319", "cast from Gst.Element? to Gst.App.Src")
-        unported("ui_media_ops:320", "assignment to Gst.App.Src.caps")
-        unported("ui_media_ops:321", "call Gst.Element.set_state on Gst.Pipeline")
+        const pipeline = montage.PipelineFrom("appsrc name=a format=time ! audioconvert ! audio/x-raw,format=S24LE ! wavenc ! filesink location=\"" + cells.OrEmpty(target2.Get().GetPath()) + "\"") else fault { return .Err(fault) }
+        const src = pipeline.Find("a") else { return .Err(values.NewFault("Gst.CoreError", "appsrc")) }
+        discard src.Set("caps", "audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2,channel-mask=(bitmask)0x3")
+        discard pipeline.SetState(.Playing)
         const buf = samples.NewSingles(48000 * 2)
         var s = s0
         while s < s1 {
             const n = values.IntOfI64(values.MinLong(48000, s1 - s))
-            const done = reader.Read(s, n, buf) else fault { return .Err(fault) }
+            const done = reader.Read(s, n, buf) else fault {
+                discard pipeline.SetState(.Null)
+                return .Err(fault)
+            }
             discard done
-            const bytes = values.NewOctets(n * 8)
-            unported("ui_media_ops:327", "function GLib.Memory.copy")
-            const gb = unported("ui_media_ops:328", "new Gst.Buffer (Gst.Buffer.wrapped)")
-            unported("ui_media_ops:329", "assignment to Gst.Buffer.pts")
-            unported("ui_media_ops:330", "assignment to Gst.Buffer.duration")
-            unported("ui_media_ops:331", "call Gst.App.Src.push_buffer on Gst.App.Src")
+            discard montage.PushOctets(src, montage.BytesOfFloats(buf).Slice(0, n * 8), values.UlongOfI64((s - s0) * 1000000000 / 48000), values.UlongOfI64(i64.From(n) * 1000000000 / 48000))
             discard p.Call(values.RealOfI64(s - s0) / values.RealOfI64(s1 - s0))
             s = s + 48000
         }
-        unported("ui_media_ops:334", "emission of Gst.App.Src.end_of_stream")
-        unported("ui_media_ops:335", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-        unported("ui_media_ops:336", "call Gst.Element.set_state on Gst.Pipeline")
+        discard src.PushEnd()
+        discard montage.WaitEnd(pipeline, 30000000, "")
+        discard pipeline.SetState(.Null)
         reader.Close()
         .Ok(true)
     }), NewDone(fn(err Option<String>) void capture($w2, $clipId2, $target3, $c2, from) {
@@ -516,33 +510,17 @@ fn WaveLinkSend(w MontageWindow) void {
 }
 
 fn Launch(w MontageWindow, f platform.File) void {
-    var failure Option<values.Fault> = .None
-    while true {
-        const wave = unported("ui_media_ops:351", "new GLib.DesktopAppInfo (GLib.DesktopAppInfo)")
-        if !wave.IsNull() {
-            const list = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
-            list.Add(f.Clone())
-            unported("ui_media_ops:355", "call GLib.AppInfo.launch on GLib.DesktopAppInfo")
-            w.Say(i18n.TrIn("singularity-montage", "Opened in Wave. Save there and the clip updates here."))
-            return
-        }
-        const app = unported("ui_media_ops:359", "function GLib.AppInfo.get_default_for_type")
-        if app.IsNone() {
-            w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No audio editor is installed. The file is in %s."), cells.OrEmpty(f.GetParent().GetPath())))
-            return
-        }
-        const list = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
-        list.Add(f.Clone())
-        unported("ui_media_ops:366", "call GLib.AppInfo.launch on GLib.AppInfo?")
-        w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Opened in %s. Save there and the clip updates here."), unported("ui_media_ops:367", "call GLib.AppInfo.get_display_name on GLib.AppInfo?")))
-        break
+    if sinty.HasDesktopApp("dev.sinty.wave") {
+        const problem = sinty.LaunchDesktopAppWithUri("dev.sinty.wave", f.GetUri())
+        w.Say(problem if problem != "" else i18n.TrIn("singularity-montage", "Opened in Wave. Save there and the clip updates here."))
+        return
     }
-    match failure {
-        Some(e): {
-            w.Say(e.Message)
-        }
-        None: {}
+    const app = sinty.DefaultAppForType("audio/x-wav") else {
+        w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No audio editor is installed. The file is in %s."), cells.OrEmpty(f.GetParent().GetPath())))
+        return
     }
+    const problem = sinty.LaunchDesktopAppWithUri(cells.Substring(app.Id, 0, app.Id.len() - 8) if strings.EndsWith(app.Id, ".desktop") else app.Id, f.GetUri())
+    w.Say(problem if problem != "" else i18n.Fill1(i18n.TrIn("singularity-montage", "Opened in %s. Save there and the clip updates here."), app.Name))
 }
 
 fn Relink(w MontageWindow, clipId String, f platform.File, offset i64) void {
@@ -593,7 +571,13 @@ fn WaveLinkWatch(w MontageWindow, clipId String, f platform.File, offset i64) vo
             break
         }
         const monitor = got.Clone()
-        unported("ui_media_ops:404", "signal GLib.FileMonitor.changed")
+        const owner = w.Clone()
+        discard monitor.OnChanged(fn(_file platform.File, _other platform.File, event platform.FileChange) void capture($owner) {
+            if event != .ChangesDone && event != .MovedIn && event != .Renamed return
+            owner.Ctl().MediaCache().EmitReady()
+            owner.Ctl().Program().Invalidate()
+            owner.Say(i18n.TrIn("singularity-montage", "The Wave edit of the clip was saved and is now used in the timeline."))
+        })
         WaveLinkMonitors().Set(strings.Copy(clipId), monitor.Clone())
         break
     }

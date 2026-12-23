@@ -63,7 +63,7 @@ fn MakeToneAt(name String, seconds f64, start f64, tone f64) Result<String, valu
         s.Set(i * 2, v)
         s.Set(i * 2 + 1, v)
     }
-    discard pushOctets(a, bytesOfFloats(s), 0, values.UlongOfI64(values.LongOfF64(seconds * 1000000000.0)))
+    discard PushOctets(a, BytesOfFloats(s), 0, values.UlongOfI64(values.LongOfF64(seconds * 1000000000.0)))
     discard a.PushEnd()
     feed.finish("a tone") else fault { return .Err(fault) }
     return .Ok(file)
@@ -99,7 +99,7 @@ fn MakeScenes(name String) Result<String, values.Fault> {
             data.Set(p * 4 + 2, values.ByteOfI32(i32.From(colors.At(scene, 2)) * (x + 40) / 200))
             data.Set(p * 4 + 3, 255)
         }
-        discard pushOctets(v, data, values.UlongOfI64(i64.From(i) * 40000000), 40000000)
+        discard PushOctets(v, data, values.UlongOfI64(i64.From(i) * 40000000), 40000000)
     }
     discard v.PushEnd()
     feed.finish("test pictures") else fault { return .Err(fault) }
@@ -129,7 +129,7 @@ fn MakeShaky(name String) Result<String, values.Fault> {
                 data.Set(o + 3, 255)
             }
         }
-        discard pushOctets(v, data, values.UlongOfI64(i64.From(i) * 40000000), 40000000)
+        discard PushOctets(v, data, values.UlongOfI64(i64.From(i) * 40000000), 40000000)
     }
     discard v.PushEnd()
     feed.finish("test pictures") else fault { return .Err(fault) }
@@ -711,7 +711,7 @@ fn TestBench4k() Result<bool, values.Fault> {
     if !values.FileExists(file) {
         const feed = feedOf("videotestsrc pattern=smpte num-buffers=75 ! video/x-raw,width=3840,height=2160,framerate=25/1 ! timeoverlay ! vp9enc deadline=1 cpu-used=8 threads=8 ! webmmux ! filesink location=\"" + file + "\"")
         feed.start()
-        discard waitEnd(feed.run.Pipeline, 600000000, "")
+        discard WaitEnd(feed.run.Pipeline, 600000000, "")
     }
     var m = NoMediaItem()
     const got = WithMedia(featuresUriOf(file), &m) else fault { return .Err(fault) }
