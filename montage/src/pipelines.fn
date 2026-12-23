@@ -3,6 +3,7 @@ package montage
 import sinty.i18n
 import sinty.media
 import sinty.values
+import std.text as strings
 
 /// A pipeline that stops when its last holder goes.
 struct runningPipeline {
@@ -27,12 +28,18 @@ fn partOf(whole media.Element, name String) Result<media.Element, values.Fault> 
     .Ok($found)
 }
 
+/// What an error message says.
+fn problemText(message media.Message) String {
+    const problem = message.Problem()
+    strings.Copy(problem.Text)
+}
+
 /// The error a pipeline has reported so far.
 fn reportedProblem(whole media.Element) Option<String> {
     const bus = whole.Bus() else { return .None }
     while true {
         const message = bus.Pop(0) else { return .None }
-        if message.Kind() == .Error return .Some(message.Problem().Text)
+        if message.Name() == "error" return .Some(problemText(message))
     }
     .None
 }
@@ -43,8 +50,8 @@ fn waitReady(whole media.Element, limit i64) Result<bool, values.Fault> {
     const deadline = values.MonotonicMicros() + limit
     while values.MonotonicMicros() < deadline {
         const message = bus.Pop(100000000) else { continue }
-        if message.Kind() == .Error return .Err(values.NewFault("Gst.CoreError", message.Problem().Text))
-        if message.Kind() == .AsyncDone return .Ok(true)
+        if message.Name() == "error" return .Err(values.NewFault("Gst.CoreError", problemText(message)))
+        if message.Name() == "async-done" return .Ok(true)
     }
     .Ok(false)
 }

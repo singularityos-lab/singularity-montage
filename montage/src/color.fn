@@ -64,7 +64,8 @@ fn ColorPipelineToWorking(f Frame, transfer String, primaries String, working St
     const img = rasters.NewFloatImage(f.Width(), f.Height())
     const pixels = img.Data()
     if f.Wide() {
-        const source = f.Words().Octets
+        const words = f.Words()
+        const source = words.Octets.Clone()
         // SAFETY: every address belongs to a list that lives through the call and has the size given.
         unsafe { nativeFromWords(pixels.Data(0), pointerCast<*const u8>(source.Data()), pixelsOf(img), transferCode(transfer)) }
     } else {

@@ -88,10 +88,7 @@ struct videoReaderData {
     frameLength i64
 
     fn drop(&self) void {
-        match self.decoder {
-            Some(_): { discard openReaders(-1) }
-            None: {}
-        }
+        if self.decoder.IsSome() { discard openReaders(-1) }
     }
 }
 
@@ -149,7 +146,8 @@ struct VideoReader implements cells.Handle<VideoReader> {
         const branch = "videoconvert n-threads=" + threads + " ! videoscale n-threads=" + threads + " add-borders=false ! video/x-raw,format=" + sort + ",width=" + format.I32(self.Width()) + ",height=" + format.I32(self.Height()) + ",pixel-aspect-ratio=1/1 ! appsink name=sink sync=false max-buffers=3 enable-last-sample=false"
         const made = decoderFor(self.Uri(), branch, false, cells.OrEmpty(self.Overrides())) else fault { return .Err(fault) }
         const whole = made.run.Pipeline.Share()
-        self.cell.Edit(fn(&data videoReaderData) void capture(var $made) { data.decoder = .Some($made) })
+        var fresh Option<openDecoder> = .Some(made)
+        self.cell.Edit(fn(&data videoReaderData) void capture(&fresh) { data.decoder = replace fresh with .None })
         discard openReaders(1)
         if !whole.SetState(.Paused) {
             return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "The video decoder could not start.")))
@@ -398,7 +396,8 @@ struct AudioReader implements cells.Handle<AudioReader> {
         const made = decoderFor(self.Uri(), branch, true, "") else fault { return .Err(fault) }
         const whole = made.run.Pipeline.Share()
         const sink = made.sink.Share()
-        self.cell.Edit(fn(&data audioReaderData) void capture(var $made) { data.decoder = .Some($made) })
+        var fresh Option<openDecoder> = .Some(made)
+        self.cell.Edit(fn(&data audioReaderData) void capture(&fresh) { data.decoder = replace fresh with .None })
         if !whole.SetState(.Paused) {
             return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "The audio decoder could not start.")))
         }

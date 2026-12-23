@@ -1,5 +1,6 @@
 package main
 
+import sinty.collections as col
 import sinty
 import sinty.appcore
 import sinty.cells
@@ -52,6 +53,15 @@ struct montageWindowData {
     keys cells.Map<String, String>
 }
 
+struct weakMontageWindow {
+    native Option<sinty.AppWindow>
+    cell cells.Weak<montageWindowData>
+
+    fn Clone(self) weakMontageWindow { weakMontageWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) MontageWindow { MontageWindow { native = self.native cell = self.cell.Get() } }
+}
+
 struct MontageWindow implements cells.Handle<MontageWindow> {
     native Option<sinty.AppWindow>
     cell cells.Cell<montageWindowData>
@@ -65,6 +75,8 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
     fn Id(self) u64 { self.cell.Id() }
 
     fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn Weak(self) weakMontageWindow { weakMontageWindow { native = self.native cell = self.cell.Weak() } }
 
     fn Project(self) montage.Project { cells.Read(self.cell, fn(data montageWindowData) montage.Project { data.project.Clone() }) }
 
@@ -456,7 +468,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
 
     fn Tip(self, label String, actionValue String) String {
         if self.Keys().IsNull() {
-            self.SetKeys(Current(unported("ui_window:261", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")))
+            self.SetKeys(Current(TheApp()))
         }
         if !self.Keys().Has(actionValue) return strings.Copy(label)
         var key u32 = 0
@@ -501,7 +513,10 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("sidebar-show-right-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Inspector"), "win.toggle-inspector"), fn() void capture($owner6) {
             owner6.InspectorRevealer().SetRevealChild(!owner6.InspectorRevealer().GetRevealChild())
         }).AsWidget())
-        self.WorkspaceBubbles().Add(unported("ui_window:279", "AddBubbleSuggested wants label String, emitter Emitter, code u64").AsWidget())
+        const owner7 = self.Clone()
+        self.WorkspaceBubbles().Add(self.base().AddBubbleSuggestedAction(i18n.TrIn("singularity-montage", "Export…"), fn() void capture($owner7) {
+            values.Must(owner7.base().Window.AsApplicationWindow()).ActivateAction("export", .None)
+        }).AsWidget())
     }
 
     fn ConnectSignals(self) void {
@@ -583,7 +598,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
                 owner16.FocusSearch()
                 return true
             }
-            if !unported("ui_window:336", "member Sit.Window.focus_widget of Singularity.Widgets.Window").AsEditable().IsNone() || !unported("ui_window:336", "member Sit.Window.focus_widget of Singularity.Widgets.Window").AsTextView().IsNone() return false
+            if takesText(owner16.base().Window.GetFocus()) return false
             if key >= sit.Key1() && key <= sit.Key9() && (mods & (sit.ModifierTypeControlMask() | sit.ModifierTypeAltMask())) == 0 {
                 const c = owner16.Ctl().Primary()
                 if !c.IsNull() && c.Kind() == montage.ClipKind.Multicam {
@@ -597,9 +612,9 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
     }
 
     fn SendNotification(self, title String, body String) void {
-        const n = unported("ui_window:350", "new GLib.Notification (GLib.Notification)")
-        unported("ui_window:351", "call GLib.Notification.set_body on GLib.Notification")
-        unported("ui_window:352", "call GLib.Application.send_notification on Sit.Application?")
+        var n = sinty.NewAppNotification(title)
+        n.Body = strings.Copy(body)
+        discard sinty.SendAppNotification("export", n)
     }
 
     fn UpdateQueue(self) void {
@@ -712,7 +727,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
 
     fn NewProject(self) void {
         const p = montage.NewProject()
-        const app = unported("ui_window:422", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+        const app = TheApp()
         const s = p.Sequence()
         const res = app.GetStr("default-resolution", "1920x1080")
         const parts = cells.Split(res, "x", 0)
@@ -912,7 +927,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         const found4 = d.LookupValue("tool", "s")
         const tool = (found4.Clone() if !found4.IsNull() else appcore.VariantString("select")).GetString()
         if self.ToolButtons().Has(tool) {
-            values.ValueOr<sit.ToggleButton>(self.ToolButtons().Get(tool), unported("", "no empty value for Sit.ToggleButton")).SetActive(true)
+            values.Must(self.ToolButtons().Get(tool)).SetActive(true)
         }
         const snapping = d.LookupValue("snapping", "b")
         if !snapping.IsNull() {
@@ -1058,7 +1073,7 @@ fn montageWindowFields() montageWindowData {
         userSized = false
         queueProgress = .Some(sit.NewProgressBar())
         queueLabel = .Some(sit.NewLabel(""))
-        workspaceSwitch = unported("", "no empty value for Singularity.Widgets.SidebarTabs")
+        workspaceSwitch = sinty.NewSidebarTabs(.None)
         ribbon = NoEditRibbon()
         toolButtons = cells.TextMap<sit.ToggleButton>(fn(value sit.ToggleButton) sit.ToggleButton { value })
         workspaceBubbles = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
@@ -1074,17 +1089,43 @@ fn montageWindowFields() montageWindowData {
     }
 }
 
-fn freshMontageWindow() MontageWindow {
-    const base = unported("src_ui_window.vala", "base widget Singularity.Widgets.Window")
-    MontageWindow { native = .Some(base) cell = cells.NewCell(montageWindowFields()) }
+fn freshMontageWindow(app MontageApp) MontageWindow {
+    const base = app.host.NewWindow(i18n.TrIn("singularity-montage", "Montage"), 1500, 920)
+    const made = MontageWindow { native = .Some(base) cell = cells.NewCell(montageWindowFields()) }
+    const weak = made.Weak()
+    const key = windowKey(base.Window)
+    openWindows.Edit(fn(&all col.Map<weakMontageWindow>) void capture(key, weak) { all.Set(key, weak.Clone()) })
+    discard base.Window.OnDestroy(fn() void capture($key) { openWindows.Edit(fn(&all col.Map<weakMontageWindow>) void capture(key) { discard all.Remove(key) }) })
+    made
+}
+
+@threadlocal
+var openWindows col.Map<weakMontageWindow> = col.NewMap<weakMontageWindow>()
+
+fn windowKey(window sit.Window) String {
+    const id = window.Id()
+    format.U32(id.Slot) + ":" + format.U32(id.Generation)
+}
+
+/// The Montage window behind a window of the application, or the null window.
+fn MontageWindowOf(window Option<sit.Window>) MontageWindow {
+    const known = window else { return NoMontageWindow() }
+    const key = windowKey(known)
+    var found = NoMontageWindow()
+    openWindows.With(fn(all col.Map<weakMontageWindow>) void capture(key, &found) {
+        discard all.Visit(key, fn(kept weakMontageWindow) void capture(&found) { found = kept.Get() })
+    })
+    found
+}
+
+/// Tells whether typing goes to the focused widget.
+fn takesText(focus Option<sit.WidgetRef>) bool {
+    const widget = focus else { return false }
+    widget.AsEditable().IsSome() || widget.AsTextView().IsSome()
 }
 
 fn NewMontageWindow(app MontageApp) MontageWindow {
-    const made = freshMontageWindow()
-    made.base().Window.SetApplication(app.Clone())
-    made.base().SetTitle(i18n.TrIn("singularity-montage", "Montage"))
-    unported("ui_window:42", "property default_width")
-    unported("ui_window:42", "property default_height")
+    const made = freshMontageWindow(app)
     made.SetCtl(NewController(made.Project()))
     made.SetSession(montage.NewSession(made.Project()))
     made.Session().SetVersions(app.GetInt("auto-save-versions", 5))

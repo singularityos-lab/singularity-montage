@@ -3,7 +3,6 @@ package main
 import sinty
 import sinty.appcore
 import sinty.cells
-import sinty.collections
 import sinty.i18n
 import montage
 import sinty.values

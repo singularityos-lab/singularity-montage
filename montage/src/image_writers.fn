@@ -50,7 +50,7 @@ fn Png(img rasters.FloatImage, path String, sixteen bool, transfer String) Resul
     const h = img.Height()
     const bpp = 8 if sixteen else 4
     const raw = values.NewOctets((w * bpp + 1) * h)
-    const words = ColorPipelineEncodeRgba16(img, transfer) if sixteen else cells.NullList<u16>()
+    const words = ColorPipelineEncodeRgba16(img, transfer) if sixteen else NoWords()
     const bytes = values.NoOctets() if sixteen else ColorPipelineEncodeRgba8(img, false)
     for y in range(0, h, 1) {
         const row = y * (w * bpp + 1)

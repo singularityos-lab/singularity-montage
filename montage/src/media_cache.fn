@@ -179,8 +179,8 @@ struct MediaCache implements cells.Handle<MediaCache> {
         }, fn() void capture($owner, $foundPeaks, $foundThumb, $done) {
             const madePeaks = cells.Read(foundPeaks, fn(value Peaks) Peaks { value.Clone() })
             const madeThumb = cells.Read(foundThumb, fn(value drawing.Picture) drawing.Picture { value.Clone() })
-            if !madePeaks.IsNull() { owner.Peaks().Set(done.Uri(), madePeaks) }
-            if !madeThumb.IsNull() { owner.Thumbs().Set(done.Key(), madeThumb) }
+            if !madePeaks.IsNull() { owner.Peaks().Set(done.Uri(), madePeaks.Clone()) }
+            if !madeThumb.IsNull() { owner.Thumbs().Set(done.Key(), madeThumb.Clone()) }
             owner.EmitReady()
         })
     }
@@ -272,7 +272,7 @@ fn MediaCacheComputePeaks(uri String) Peaks {
         data = got.Clone()
         if true && data.Size() % 4 == 0 {
             p.SetValues(floatsOfBytes(data))
-            return p
+            return p.Clone()
         }
         break
     }
@@ -325,7 +325,7 @@ fn MediaCacheComputePeaks(uri String) Peaks {
             break
         }
         discard done
-        return p
+        return p.Clone()
     }
     match failure2 {
         Some(e): {

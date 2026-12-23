@@ -1,5 +1,7 @@
 package main
 
+import texts
+import sinty
 import sinty.appcore
 import sinty.cells
 import sinty.fibers
@@ -72,7 +74,6 @@ struct TestScript implements cells.Handle<TestScript> {
             return
         }
         values.PrintError("script: finished\n")
-        unported("ui_test_script:49", "function GLib.Object.unref")
     }
 
     fn ClipBy(self, spec String) montage.Clip {
@@ -91,20 +92,8 @@ struct TestScript implements cells.Handle<TestScript> {
     }
 
     fn Shot(self, name String) Result<bool, values.Fault> {
-        const dir = cells.Or(values.EnvironmentText("MONTAGE_SHOTS"), values.TemporaryDirectory())
-        const paintable = sit.NewWidgetPaintable(self.Win().base().Window)
-        const w = self.Win().base().Window.GetWidth()
-        const h = self.Win().base().Window.GetHeight()
-        const snapshot = sit.NewSnapshot()
-        unported("ui_test_script:93", "call Sit.Paintable.snapshot on Sit.WidgetPaintable")
-        const node = unported("ui_test_script:94", "call Sit.Snapshot.free_to_node on Sit.Snapshot")
-        if node.IsNone() {
-            unported("ui_test_script:96", "function GLib.Process.spawn_command_line_sync")
-            return .Ok(true)
-        }
-        const renderer = values.Must(self.Win().base().Window.GetNative()).GetRenderer()
-        const texture = values.Must(values.Must(renderer).RenderTexture(values.Must(node), .Some(sit.WidgetBounds { X = 0.0 Y = 0.0 Width = f64.From(w) Height = f64.From(h) })))
-        discard texture.SaveToPng(values.JoinPath([strings.Copy(dir), name + ".png"]))
+        const file = shotFile(name)
+        if !shootWindow(self.Win().base().Window, file) { discard sinty.RunCommand(texts.Lines("grim\n" + file), 0) }
         .Ok(true)
     }
 
@@ -191,7 +180,9 @@ struct TestScript implements cells.Handle<TestScript> {
             return .Ok(500)
         }
         if cmd == "click-label" {
-            for t in unported("ui_test_script:163", "function Sit.Window.list_toplevels").Items() {
+            var toplevels = sit.WindowGetToplevels()
+            while true {
+                const t = toplevels.PopFront() else { break }
                 const b = TestScriptFindButton(t.AsWidget(), arg)
                 if !b.IsNone() {
                     values.Must(b).Click()
@@ -405,7 +396,7 @@ struct TestScript implements cells.Handle<TestScript> {
         if cmd == "wait-queue" {
             const deadline = values.MonotonicMicros() + i64.From(numeric.ParseInt(strings.Copy(arg) if arg != "" else "120")) * 1000000
             while ctl.Queue().Pending() > 0 && values.MonotonicMicros() < deadline {
-                unported("ui_test_script:329", "call GLib.MainContext.iteration on GLib.MainContext")
+                discard sit.Iterate(true)
             }
             for j in ctl.Queue().Jobs().Items() {
                 values.PrintError("script: job " + j.Title() + " " + j.State() + " " + j.EncoderUsed() + " " + j.Message() + "\n")
@@ -418,23 +409,19 @@ struct TestScript implements cells.Handle<TestScript> {
             return .Ok(200)
         }
         if cmd == "dialog-shot" {
-            for t in unported("ui_test_script:337", "function Sit.Window.list_toplevels").Items() {
-                if t.Same(self.Win()) || !t.GetVisible() continue
-                const paintable = sit.NewWidgetPaintable(t)
-                const snap = sit.NewSnapshot()
-                unported("ui_test_script:341", "call Sit.Paintable.snapshot on Sit.WidgetPaintable")
-                const node = unported("ui_test_script:342", "call Sit.Snapshot.free_to_node on Sit.Snapshot")
-                if node.IsNone() continue
-                const tex = values.Must(values.Must(values.Must(t.GetNative()).GetRenderer()).RenderTexture(values.Must(node), .Some(sit.WidgetBounds { X = 0.0 Y = 0.0 Width = f64.From(t.GetWidth()) Height = f64.From(t.GetHeight()) })))
-                discard tex.SaveToPng(values.JoinPath([cells.Or(values.EnvironmentText("MONTAGE_SHOTS"), values.TemporaryDirectory()), arg + ".png"]))
+            var toplevels = sit.WindowGetToplevels()
+            while true {
+                const t = toplevels.PopFront() else { break }
+                if t.Id() == self.Win().base().Window.Id() || !t.GetVisible() continue
+                discard shootWindow(t, shotFile(arg))
             }
             return .Ok(200)
         }
         if cmd == "close-dialogs" {
-            for t in unported("ui_test_script:350", "function Sit.Window.list_toplevels").Items() {
-                if !t.Same(self.Win()) && t.GetVisible() && unported("ui_test_script:350", "type test Singularity.Widgets.AppDialog") {
-                    unported("ui_test_script:350", "cast from Sit.Window to Singularity.Widgets.AppDialog").CloseDialog()
-                }
+            var toplevels = sit.WindowGetToplevels()
+            while true {
+                const t = toplevels.PopFront() else { break }
+                if t.Id() != self.Win().base().Window.Id() && t.GetVisible() { discard sinty.CloseDialogOf(t) }
             }
             return .Ok(500)
         }
@@ -497,6 +484,20 @@ fn SetTestScriptStarted(fresh bool) void {
     testScriptStartedKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
 }
 
+fn shotFile(name String) String { values.JoinPath([cells.Or(values.EnvironmentText("MONTAGE_SHOTS"), values.TemporaryDirectory()), name + ".png"]) }
+
+/// Draws a window into a picture file; false when the window has nothing to draw.
+fn shootWindow(window sit.Window, file String) bool {
+    const width = f64.From(window.GetWidth())
+    const height = f64.From(window.GetHeight())
+    const snapshot = sit.NewSnapshot()
+    snapshot.AppendPaintable(sit.NewWidgetPaintable(window), width, height)
+    const node = snapshot.ToNode() else { return false }
+    const renderer = window.GetRenderer() else { return false }
+    const texture = renderer.RenderTexture(node, .Some(sit.RenderViewport { X = 0.0 Y = 0.0 Width = width Height = height })) else { return false }
+    texture.SaveToPng(file)
+}
+
 fn TestScriptMaybeRun(win MontageWindow) void {
     const path = values.EnvironmentText("SINGULARITY_MONTAGE_TEST_SCRIPT")
     if path.IsNone() || TestScriptStarted() return
@@ -521,7 +522,6 @@ fn TestScriptMaybeRun(win MontageWindow) void {
     const s = NewTestScript()
     s.SetWin(win.Clone())
     s.SetLines(cells.Split(cells.OrEmpty(text), "\n", 0))
-    unported("ui_test_script:24", "call GLib.Object.ref on x")
     const s2 = s.Clone()
     discard sit.AddTimeout(0, 1200, fn() bool capture($s2) {
         s2.Step()

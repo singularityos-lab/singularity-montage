@@ -334,7 +334,7 @@ struct FrameCache implements cells.Handle<FrameCache> {
     fn TrimDisk(self) void {
         if self.Disk().IsNull() || self.DiskUsage() <= self.DiskLimit() return
         const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
-        const times = cells.NewMap<platform.File, u64>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { left.Same(right) }, fn(value platform.File) u64 { value.Id() }, fn(value u64) u64 { value })
+        const times = cells.NewMap<platform.File, u64>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { left.Same(right) }, fn(value platform.File) u64 { u64.From(values.Hash(value.GetUri())) }, fn(value u64) u64 { value })
         var failure Option<values.Fault> = .None
         while true {
             const got = platform.EnumerateChildren(self.Disk(), false) else fault {

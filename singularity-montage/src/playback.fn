@@ -11,6 +11,7 @@ import sinty.sounds
 import sinty.values
 import sit
 import std.format
+import std.text as strings
 
 struct playbackTrimPreview {
     left Option<sit.Texture>

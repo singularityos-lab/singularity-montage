@@ -130,7 +130,7 @@ fn WindowActionsInstall(w MontageWindow) void {
     const ctl = w.Ctl()
     WindowActionsAdd(w, "new-project", NewHandler(fn(w2 MontageWindow) void {
         if w2.Session().Modified() {
-            const other = NewMontageWindow(unported("ui_window_actions:35", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp"))
+            const other = NewMontageWindow(TheApp())
             other.base().Present()
             other.NewProject()
         } else {
@@ -147,7 +147,7 @@ fn WindowActionsInstall(w MontageWindow) void {
             const f = outcome.Clone()
             if f.IsNull() return
             if w22.Session().Modified() || w22.Ctl().Seq().Clips().Size() > 0 {
-                const other = NewMontageWindow(unported("ui_window_actions:50", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp"))
+                const other = NewMontageWindow(TheApp())
                 other.base().Present()
                 other.OpenFile(f)
             } else {
@@ -191,66 +191,41 @@ fn WindowActionsInstall(w MontageWindow) void {
         const dialog = sit.NewFileDialog()
         const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
         items.Add(Filter(i18n.TrIn("singularity-montage", "Video, Audio and Pictures"), montage.MediaExtensions()))
-        const items2 = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
-        items2.Add(Filter(i18n.TrIn("singularity-montage", "Video, Audio and Pictures"), montage.MediaExtensions()))
-        dialog.SetFilters(Filters(items2))
+        offerFilters(dialog, items)
         const w23 = w2.Clone()
         fibers.Start(fn() void capture(dialog, $w23) {
-            const outcome = dialog.OpenMultiple(.Some(w23.Clone()), .None)
-            var failure Option<values.Fault> = .None
-            while true {
-                const list Option<sit.ListModel> = .Some(outcome)
-                const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
-                var i u32 = 0
-                while i < values.Must(list).GetNItems() {
-                    files.Add(unported("ui_window_actions:89", "cast from #sit.ModelItem? to GLib.File"))
-                    i = values.AddU32(i, 1)
-                }
-                if w23.Pages().GetVisibleChildName() != "workspace" {
-                    w23.NewProject()
-                }
-                const w22 = w23.Clone()
-                const files2 = files.Clone()
-                fibers.Start(fn() void capture($w22, $files2) {
-                    discard ImportFiles(w22, files2, .None)
-                })
-                break
+            const files = askFiles(dialog, w23.base().Window) else fault {
+                if !fault.Matches("Sit.DialogError.DISMISSED") { w23.Say(fault.Message) }
+                return
             }
-            match failure {
-                Some(e): {
-                    if !e.Matches("Sit.DialogError.DISMISSED") {
-                        w23.Say(e.Message)
-                    }
-                }
-                None: {}
-            }
+            if w23.Pages().GetVisibleChildName() != "workspace" { w23.NewProject() }
+            const w22 = w23.Clone()
+            const files2 = files.Clone()
+            fibers.Start(fn() void capture($w22, $files2) {
+                discard ImportFiles(w22, files2, .None)
+            })
         })
     }))
     WindowActionsAdd(w, "import-folder", NewHandler(fn(w2 MontageWindow) void {
         const dialog = sit.NewFileDialog()
         const w23 = w2.Clone()
         fibers.Start(fn() void capture(dialog, $w23) {
-            const outcome = dialog.SelectFolder(.Some(w23.Clone()), .None)
-            var failure Option<values.Fault> = .None
-            while true {
-                const folder = outcome
-                const files = montage.ScanFolder(folder, 6)
-                if files.Size() == 0 {
-                    w23.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No media files found in %s."), cells.OrEmpty(folder.GetBasename())))
-                    return
-                }
-                w23.Project().Checkpoint(i18n.TrIn("singularity-montage", "New Bin"))
-                const bin = montage.NewBin(cells.Or(folder.GetBasename(), i18n.TrIn("singularity-montage", "Folder")))
-                w23.Project().Bins().Add(bin.Clone())
-                w23.Project().Commit()
-                const w22 = w23.Clone()
-                const files2 = files.Clone()
-                const bin2 = bin.Clone()
-                fibers.Start(fn() void capture($w22, $files2, $bin2) {
-                    discard ImportFiles(w22, files2, .Some(bin2.IdValue()))
-                })
-                break
+            const folder = askFolder(dialog, w23.base().Window) else { return }
+            const files = montage.ScanFolder(folder, 6)
+            if files.Size() == 0 {
+                w23.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No media files found in %s."), cells.OrEmpty(folder.GetBasename())))
+                return
             }
+            w23.Project().Checkpoint(i18n.TrIn("singularity-montage", "New Bin"))
+            const bin = montage.NewBin(cells.Or(folder.GetBasename(), i18n.TrIn("singularity-montage", "Folder")))
+            w23.Project().Bins().Add(bin.Clone())
+            w23.Project().Commit()
+            const w22 = w23.Clone()
+            const files2 = files.Clone()
+            const bin2 = bin.Clone()
+            fibers.Start(fn() void capture($w22, $files2, $bin2) {
+                discard ImportFiles(w22, files2, .Some(bin2.IdValue()))
+            })
         })
     }))
     WindowActionsAdd(w, "import-card", NewHandler(fn(w2 MontageWindow) void {
@@ -516,7 +491,7 @@ fn WindowActionsInstall(w MontageWindow) void {
         const w22 = w2.Clone()
         const c2 = c.Clone()
         Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22, $c2) {
-            const app = unported("ui_window_actions:247", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+            const app = TheApp()
             const frames = app.GetInt("transition-frames", 25)
             const atEnd = w22.Ctl().Playhead() >= c2.Position() + c2.Duration() / 2
             const got = w22.Ctl().Edits().AddTransition(c2.IdValue(), atEnd, "dissolve", montage.FromFrames(i64.From(frames), w22.Ctl().Seq().FpsN(), w22.Ctl().Seq().FpsD()), 0) else fault { return .Err(fault) }
@@ -612,9 +587,9 @@ fn WindowActionsInstall(w MontageWindow) void {
         RippleToPlayhead(w2, false)
     }))
     AddParam(w, "tool", NewParamHandler(fn(w2 MontageWindow, tool String) void {
-        const b = values.ValueOr<sit.ToggleButton>(w2.ToolButtons().Get(tool), unported("", "no empty value for Sit.ToggleButton"))
-        if !b.IsNull() {
-            b.SetActive(true)
+        match w2.ToolButtons().Get(tool) {
+            Some(button): button.SetActive(true)
+            None: {}
         }
     }))
     AddParam(w, "workspace", NewParamHandler(fn(w2 MontageWindow, name String) void {

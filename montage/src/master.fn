@@ -53,109 +53,152 @@ struct Writer implements cells.Handle<Writer> {
 
     fn Encoder(self) String { cells.Read(self.cell, fn(data writerData) String { strings.Copy(data.encoder) }) }
 
+    /// Other handles on the backend, so that waiting for it holds no record.
+    fn reach(self) reachedBackend { cells.Read(self.cell, fn(data writerData) reachedBackend { reachBackend(data.backend) }) }
+
     fn Video(self, rgba Words) Result<bool, values.Fault> {
-        cells.Change<writerData, Result<bool, values.Fault>>(self.cell, fn(&data writerData) Result<bool, values.Fault> capture(rgba) { data.video(rgba) })
+        const shape = self.reach()
+        const frame = cells.Read(self.cell, fn(data writerData) values.Octets capture(rgba, shape) { packFrame(rgba, data.width, data.height, data.layout, shape.whole.IsSome()) })
+        const span = cells.Change<writerData, timeSpan>(self.cell, fn(&data writerData) timeSpan {
+            const unit = values.UlongOfI64(media.MediaSecond()) * values.UlongOfI32(data.fpsD)
+            const from = scaled(values.UlongOfI64(data.frames), unit, values.UlongOfI32(data.fpsN))
+            const to = scaled(values.UlongOfI64(data.frames + 1), unit, values.UlongOfI32(data.fpsN))
+            data.frames += 1
+            timeSpan { from = from to = to }
+        })
+        shape.picture(frame, span)
     }
 
     fn Audio(self, sound samples.Singles, frames i32) Result<bool, values.Fault> {
-        cells.Change<writerData, Result<bool, values.Fault>>(self.cell, fn(&data writerData) Result<bool, values.Fault> capture(sound, frames) { data.audio(sound, frames) })
+        if frames <= 0 || cells.Read(self.cell, fn(data writerData) bool { data.rate <= 0 }) return .Ok(true)
+        const span = cells.Change<writerData, timeSpan>(self.cell, fn(&data writerData) timeSpan capture(frames) {
+            const second = values.UlongOfI64(media.MediaSecond())
+            const from = scaled(values.UlongOfI64(data.sampleCount), second, values.UlongOfI32(data.rate))
+            const to = scaled(values.UlongOfI64(data.sampleCount + i64.From(frames)), second, values.UlongOfI32(data.rate))
+            data.sampleCount += i64.From(frames)
+            timeSpan { from = from to = to }
+        })
+        self.reach().samples(sound.Slice(0, frames * 2), span)
     }
 
-    fn Finish(self) Result<bool, values.Fault> {
-        cells.Change<writerData, Result<bool, values.Fault>>(self.cell, fn(&data writerData) Result<bool, values.Fault> { data.finish() })
-    }
+    fn Finish(self) Result<bool, values.Fault> { self.reach().finish() }
 
-    fn Abort(self) void { self.cell.Edit(fn(&data writerData) void { data.abort() }) }
+    fn Abort(self) void { self.reach().abort() }
 }
 
-methods writerData {
-    fn video(&self, rgba Words) Result<bool, values.Fault> {
-        var padded = true
-        match self.backend {
-            Ffmpeg(_): { padded = false }
-            Gst(_): {}
-        }
-        const frame = packFrame(rgba, self.width, self.height, self.layout, padded)
-        const unit = u64.From(media.MediaSecond()) * values.UlongOfI32(self.fpsD)
-        const start = scaled(values.UlongOfI64(self.frames), unit, values.UlongOfI32(self.fpsN))
-        const end = scaled(values.UlongOfI64(self.frames + 1), unit, values.UlongOfI32(self.fpsN))
-        self.frames += 1
-        match self.backend {
-            Gst(held): {
-                checkMaster(held.run.Pipeline) else fault { return .Err(fault) }
-                if !PushOctets(held.pictures, frame, start, end - start) return checkMaster(held.run.Pipeline)
-                .Ok(true)
+struct timeSpan {
+    from u64
+    to u64
+}
+
+/// What a writer sends its data to: the parts of a pipeline, or a program and its input.
+struct reachedBackend {
+    whole Option<media.Element>
+    pictures Option<media.Element>
+    sound Option<media.Element>
+    program Option<streams.Subprocess>
+    input Option<streams.OutputStream>
+
+    fn picture(self, frame values.Octets, span timeSpan) Result<bool, values.Fault> {
+        match self.whole {
+            Some(whole): {
+                const checked = checkMaster(whole) else fault { return .Err(fault) }
+                if checked && !pushInto(self.pictures, frame, span.from, span.to - span.from) return checkMaster(whole)
+                return .Ok(true)
             }
-            Ffmpeg(held): {
+            None: {}
+        }
+        match self.input {
+            Some(input): {
                 var written i64 = 0
-                match held.input.WriteAll(frame, &written, streams.NoCancellable()) {
+                match input.WriteAll(frame, &written, streams.NoCancellable()) {
                     Ok(_): .Ok(true)
                     Err(fault): {
-                        const words = cells.Strip(ffmpegErrors(held.program))
+                        const words = cells.Strip(self.errors())
                         .Err(ffmpegFault(strings.Copy(fault.Message) if words == "" else words))
                     }
                 }
             }
+            None: .Ok(false)
         }
     }
 
-    fn audio(&self, sound samples.Singles, frames i32) Result<bool, values.Fault> {
-        if frames <= 0 return .Ok(true)
-        if self.rate <= 0 return .Ok(true)
-        const second = u64.From(media.MediaSecond())
-        const start = scaled(values.UlongOfI64(self.sampleCount), second, values.UlongOfI32(self.rate))
-        const end = scaled(values.UlongOfI64(self.sampleCount + i64.From(frames)), second, values.UlongOfI32(self.rate))
-        self.sampleCount += i64.From(frames)
-        match self.backend {
-            Gst(held): {
-                match held.sound {
-                    Some(source): {
-                        if !PushOctets(source, BytesOfFloats(sound.Slice(0, frames * 2)), start, end - start) return checkMaster(held.run.Pipeline)
+    fn samples(self, sound samples.Singles, span timeSpan) Result<bool, values.Fault> {
+        if self.sound.IsNone() return .Ok(true)
+        if pushInto(self.sound, BytesOfFloats(sound), span.from, span.to - span.from) return .Ok(true)
+        match self.whole {
+            Some(whole): checkMaster(whole)
+            None: .Ok(true)
+        }
+    }
+
+    fn errors(self) String {
+        match self.program {
+            Some(program): ffmpegErrors(program)
+            None: ""
+        }
+    }
+
+    fn finish(self) Result<bool, values.Fault> {
+        match self.whole {
+            Some(whole): {
+                endOf(self.pictures)
+                endOf(self.sound)
+                const problem = WaitEnd(whole, -1, "")
+                discard whole.SetState(.Null)
+                const reason = problem else { return .Ok(true) }
+                return .Err(values.NewFault("GLib.IOError.FAILED", reason))
+            }
+            None: {}
+        }
+        match self.program {
+            Some(program): {
+                const words = ffmpegErrors(program)
+                if !program.Successful() return .Err(ffmpegFault(cells.Strip(words)))
+                .Ok(true)
+            }
+            None: .Ok(true)
+        }
+    }
+
+    fn abort(self) void {
+        match self.whole {
+            Some(whole): { discard whole.SetState(.Null) }
+            None: {}
+        }
+        match self.program {
+            Some(program): {
+                program.ForceExit()
+                match self.input {
+                    Some(input): {
+                        match input.Close(streams.NoCancellable()) {
+                            Ok(_): {}
+                            Err(_): {}
+                        }
                     }
                     None: {}
                 }
-                .Ok(true)
-            }
-            _: .Ok(true)
-        }
-    }
-
-    fn finish(&self) Result<bool, values.Fault> {
-        match self.backend {
-            Gst(held): {
-                discard held.pictures.PushEnd()
-                match held.sound {
-                    Some(source): { discard source.PushEnd() }
-                    None: {}
-                }
-                const problem = WaitEnd(held.run.Pipeline, -1, "")
-                discard held.run.Pipeline.SetState(.Null)
-                const reason = problem else { return .Ok(true) }
-                .Err(values.NewFault("GLib.IOError.FAILED", reason))
-            }
-            Ffmpeg(held): {
-                const words = ffmpegErrors(held.program)
-                if !held.program.Successful() return .Err(ffmpegFault(cells.Strip(words)))
-                .Ok(true)
-            }
-        }
-    }
-
-    fn abort(&self) void {
-        match self.backend {
-            Gst(held): { discard held.run.Pipeline.SetState(.Null) }
-            Ffmpeg(held): {
-                held.program.ForceExit()
-                match held.input.Close(streams.NoCancellable()) {
-                    Ok(_): {}
-                    Err(_): {}
-                }
-                match held.program.Wait(streams.NoCancellable()) {
+                match program.Wait(streams.NoCancellable()) {
                     Ok(_): {}
                     Err(_): {}
                 }
             }
+            None: {}
         }
+    }
+}
+
+fn shareElement(element Option<media.Element>) Option<media.Element> {
+    match element {
+        Some(known): .Some(known.Share())
+        None: .None
+    }
+}
+
+fn reachBackend(backend masterBackend) reachedBackend {
+    match backend {
+        Gst(held): reachedBackend { whole = .Some(held.run.Pipeline.Share()) pictures = .Some(held.pictures.Share()) sound = shareElement(held.sound) program = .None input = .None }
+        Ffmpeg(held): reachedBackend { whole = .None pictures = .None sound = .None program = .Some(held.program.Clone()) input = .Some(held.input.Clone()) }
     }
 }
 
@@ -175,15 +218,14 @@ fn checkMaster(whole media.Element) Result<bool, values.Fault> {
     .Err(values.NewFault("GLib.IOError.FAILED", reason))
 }
 
-/// Waits for the end of a pipeline and returns the error it stopped with, if any.
 /// Waits for the end of a pipeline and returns the error it stopped with, if any; a wait of -1 has no limit.
 fn WaitEnd(whole media.Element, limit i64, late String) Option<String> {
     const bus = whole.Bus() else { return .None }
     const deadline = values.MonotonicMicros() + limit
     while limit < 0 || values.MonotonicMicros() < deadline {
         const message = bus.PopOutcome(1000000000) else { continue }
-        if message.Kind() == .Error return .Some(message.Problem().Text)
-        if message.Kind() == .End return .None
+        if message.Name() == "error" return .Some(problemText(message))
+        if message.Name() == "eos" return .None
     }
     .Some(strings.Copy(late))
 }

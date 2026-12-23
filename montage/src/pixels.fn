@@ -122,7 +122,7 @@ fn floatsOfBytes(data values.Octets) samples.Singles {
 /// The packed bytes of a deep picture for an encoder.
 fn packFrame(words Words, width i32, height i32, layout i32, padded bool) values.Octets {
     const result = values.NewOctets(values.IntOfI64(frameSize(width, height, layout, whole(padded))))
-    const source = words.Octets
+    const source = words.Octets.Clone()
     // SAFETY: words holds four words a pixel and the result has the size the layout asks for.
     unsafe { nativePackFrame(pointerCast<*const u8>(source.Data()), width, height, layout, whole(padded), pointerCast<*u8>(result.Data())) }
     result

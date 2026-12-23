@@ -352,13 +352,9 @@ fn NewExportDialog(w MontageWindow) ExportDialog {
         const dialog = sit.NewFileDialog()
         const owner2 = owner3.Clone()
         fibers.Start(fn() void capture(dialog, $owner2, folderRow) {
-            const outcome = dialog.SelectFolder(.Some(owner2.Clone()), .None)
-            var failure Option<values.Fault> = .None
-            while true {
-                owner2.SetFolder(outcome)
-                folderRow.SetSubtitle(cells.Or(owner2.Folder().GetPath(), owner2.Folder().GetUri()))
-                break
-            }
+            const chosen = askFolder(dialog, owner2.base().Window) else { return }
+            owner2.SetFolder(chosen)
+            folderRow.SetSubtitle(cells.Or(owner2.Folder().GetPath(), owner2.Folder().GetUri()))
         })
     })
     folderRow.AddSuffix(choose)

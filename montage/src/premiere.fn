@@ -64,10 +64,10 @@ fn NewIndex() Index {
     made
 }
 
-fn Ticks() i64 { 254016000000 }
+fn TicksOfSecond() i64 { 254016000000 }
 
 fn Ticks(v String) i64 {
-    return values.LongOfF64(values.RealOfI64(numeric.ParseInt64(cells.Strip(v))) / values.RealOfI64(Ticks()) * values.RealOfI64(Second()))
+    return values.LongOfF64(values.RealOfI64(numeric.ParseInt64(cells.Strip(v))) / values.RealOfI64(TicksOfSecond()) * values.RealOfI64(Second()))
 }
 
 fn Gunzip(data values.Octets) Result<values.Octets, values.Fault> {
@@ -150,7 +150,7 @@ fn PremiereRead(raw values.Octets, origin platform.File) Result<Project, values.
             const inner = Child(group, "TrackGroup")
             const rate = Text(inner, "FrameRate", "")
             if !audio && rate != "" {
-                const fps = values.RealOfI64(Ticks()) / numeric.Max(1.0, values.ParseReal(rate))
+                const fps = values.RealOfI64(TicksOfSecond()) / numeric.Max(1.0, values.ParseReal(rate))
                 if numeric.Abs(fps - 29.97) < 0.01 {
                     s.SetFpsN(30000)
                     s.SetFpsD(1001)

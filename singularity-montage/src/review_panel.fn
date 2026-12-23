@@ -1,5 +1,6 @@
 package main
 
+import sinty.services
 import sinty
 import sinty.cells
 import sinty.fibers
@@ -320,10 +321,12 @@ fn ExportPackage(w MontageWindow) void {
     const dialog = sit.NewFileDialog()
     const w2 = w.Clone()
     fibers.Start(fn() void capture(dialog, $w2) {
-        const outcome = dialog.SelectFolder(.Some(w2.Clone()), .None)
         var failure Option<values.Fault> = .None
         while true {
-            const folder = outcome
+            const folder = askFolder(dialog, w2.base().Window) else fault {
+                failure = .Some(fault)
+                break
+            }
             const seq = w2.Ctl().Seq()
             const dir = folder.GetChild(seq.Name() + " Review")
             if !dir.QueryExists() {
@@ -371,29 +374,35 @@ fn ExportPackage(w MontageWindow) void {
 }
 
 fn Share(w MontageWindow, dir platform.File) void {
-    var failure Option<values.Fault> = .None
-    while true {
-        const account = unported("ui_review_panel:39", "function Singularity.Accounts.CloudShare.default_account")
-        if account.IsNone() {
-            w.Say(i18n.TrIn("singularity-montage", "Add an online account with file storage in Settings to share reviews."))
-            return
-        }
-        for name in cells.TextsOf(["review.mp4", "review.webm"]).Items() {
-            const f = dir.GetChild(name)
-            if f.QueryExists() {
-                unported("ui_review_panel:46", "function Singularity.Accounts.CloudShare.share_file")
+    const account = services.DefaultLinkAccount() else {
+        w.Say(i18n.TrIn("singularity-montage", "Add an online account with file storage in Settings to share reviews."))
+        return
+    }
+    for name in cells.TextsOf(["review.mp4", "review.webm"]).Items() {
+        const f = dir.GetChild(name)
+        if !f.QueryExists() continue
+        match shareReviewFile(f, account) {
+            Ok(_): {}
+            Err(problem): {
+                w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Can't share the review: %s"), problem.Message))
+                return
             }
         }
-        const shared = unported("ui_review_panel:48", "function Singularity.Accounts.CloudShare.share_file")
-        const clipboard = w.base().Window.GetClipboard()
-        clipboard.SetText(unported("ui_review_panel:50", "member Singularity.Accounts.SharedLink.url of Singularity.Accounts.SharedLink"))
-        w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Review link copied: %s"), unported("ui_review_panel:51", "member Singularity.Accounts.SharedLink.url of Singularity.Accounts.SharedLink")))
-        break
     }
-    match failure {
-        Some(e): {
-            w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Can't share the review: %s"), e.Message))
+    match shareReviewFile(dir.GetChild("index.html"), account) {
+        Ok(shared): {
+            w.base().Window.GetClipboard().SetText(shared.Link.Url)
+            w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Review link copied: %s"), shared.Link.Url))
         }
-        None: {}
+        Err(problem): w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Can't share the review: %s"), problem.Message))
     }
+}
+
+/// Uploads a file of the review, makes a link people can open, and pauses until it is there.
+fn shareReviewFile(file platform.File, account services.LinkSharing) Result<services.SharedFile, services.CloudError> {
+    const path = cells.OrEmpty(file.GetPath())
+    fibers.Await<Result<services.SharedFile, services.CloudError>>(fn(answer fibers.Answer<Result<services.SharedFile, services.CloudError>>) void capture(path, account) {
+        const reply = answer.Clone()
+        services.ShareFile(path, .Some(account), .View, .None, fn($made Result<services.SharedFile, services.CloudError>) void capture($reply) { reply.Give(made) })
+    })
 }

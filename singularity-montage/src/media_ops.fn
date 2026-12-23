@@ -218,7 +218,7 @@ fn Open(w MontageWindow, c montage.Clip) void {
     SetTimer(sit.AddTimeout(0, 180, fn() bool capture($w3) {
         const clip = w3.Ctl().Primary()
         if clip.IsNull() || clip.Kind() != montage.ClipKind.Multicam {
-            w3.SourceView().ShowGrid(cells.NullList<sit.Texture>(), -1)
+            w3.SourceView().ShowGrid(cells.NullList<Option<sit.Texture>>(), -1)
             SetTimer(0)
             return false
         }
@@ -226,7 +226,7 @@ fn Open(w MontageWindow, c montage.Clip) void {
         if mm.IsNull() return true
         const t = values.ClampI64(w3.Ctl().Playhead(), clip.Position(), clip.End() - 1)
         const src = clip.SourceTime(t)
-        const textures = cells.NewList<sit.Texture>(fn(value sit.Texture) sit.Texture { value }, fn(left sit.Texture, right sit.Texture) bool { false })
+        const textures = TextureList()
         var i = 0
         while i < mm.Angles().Size() {
             const am = w3.Project().FindMedia(mm.Angles().At(i).MediaId())

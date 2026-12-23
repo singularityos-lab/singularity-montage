@@ -285,11 +285,11 @@ struct Edits implements cells.Handle<Edits> {
         const span = last - first
         self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Insert") if insert else i18n.TrIn("singularity-montage", "Overwrite"))
         if insert {
-            const affected = self.RippleTracks(tracks)
+            const affected = self.RippleTracks(tracks.Keys())
             for tid in affected.Keys().Items() {
                 self.SplitTrackAt(tid, at)
             }
-            self.ShiftAfter(affected, at, span, cells.NullList<Clip>())
+            self.ShiftAfter(affected.Keys(), at, span, cells.NullList<Clip>())
         }
         for c2 in clips.Items() {
             c2.SetPosition(c2.Position() + offset)
@@ -442,7 +442,7 @@ struct Edits implements cells.Handle<Edits> {
             discard tracks.Add(c2.Track())
             self.RemoveClip(c2)
         }
-        self.RippleClose(tracks, start, end)
+        self.RippleClose(tracks.Keys(), start, end)
         self.Project().Commit()
         .Ok(true)
     }
@@ -460,7 +460,7 @@ struct Edits implements cells.Handle<Edits> {
                 discard affected.Add(strings.Copy(tid))
             }
         }
-        self.ShiftAfter(affected, end, start - end, cells.NullList<Clip>())
+        self.ShiftAfter(affected.Keys(), end, start - end, cells.NullList<Clip>())
     }
 
     fn DeleteRange(self, start i64, end i64, ripple bool) Result<bool, values.Fault> {
@@ -746,11 +746,11 @@ struct Edits implements cells.Handle<Edits> {
             for c6 in clips.Items() {
                 span = values.MaxLong(span, c6.End() - at)
             }
-            const affected = self.RippleTracks(tracks)
+            const affected = self.RippleTracks(tracks.Keys())
             for tid in affected.Keys().Items() {
                 self.SplitTrackAt(tid, at)
             }
-            self.ShiftAfter(affected, at, span, cells.NullList<Clip>())
+            self.ShiftAfter(affected.Keys(), at, span, cells.NullList<Clip>())
         } else {
             for c5 in clips.Items() {
                 self.ClearRange(c5.Track(), c5.Position(), c5.End(), cells.NullList<Clip>())

@@ -1,6 +1,7 @@
 package montage
 
 import sinty.cells
+import sinty.collections as col
 import sinty.i18n
 import sinty.media
 import sinty.keyframes
@@ -379,11 +380,11 @@ fn CatalogInstalledFilters() cells.List<EffectInfo> {
     const r = cells.Handles<EffectInfo>()
     const factories = media.ElementFactories()
     for at in range(0, factories.Len(), 1) {
-        const factory = factories.At(at)
-        const klass = factory.Class
+        const factory = col.At(factories, at)
+        const klass = strings.Copy(factory.Class)
         if !strings.Contains(klass, "Filter") || !strings.Contains(klass, "Video") || strings.Contains(klass, "Converter") || strings.Contains(klass, "Scaler") continue
         if strings.Contains(klass, "Decoder") || strings.Contains(klass, "Encoder") || strings.Contains(klass, "Parser") || strings.Contains(klass, "Hardware") continue
-        const name = factory.Name
+        const name = strings.Copy(factory.Name)
         if strings.StartsWith(name, "gl") || strings.StartsWith(name, "vulkan") || strings.StartsWith(name, "va") || strings.StartsWith(name, "cuda") continue
         if !media.FactoryTakes(name, "video/x-raw") continue
         const group = i18n.TrIn("singularity-montage", "frei0r Plugins") if strings.StartsWith(name, "frei0r") else i18n.TrIn("singularity-montage", "Installed Filters")

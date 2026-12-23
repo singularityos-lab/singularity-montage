@@ -1,5 +1,8 @@
 package main
 
+import std.collections
+import sinty.collections as col
+import sinty.fibers
 import sinty
 import sinty.cells
 import sinty.i18n
@@ -19,7 +22,7 @@ fn RecentAdd(file platform.File) void {
             break
         }
         const info = got.Clone()
-        discard values.Must(sit.RecentManagerGetDefault()).AddFull(file.GetUri(), sit.RecentData { DisplayName = file.GetBasename() Description = .None MimeType = cells.Or(info.GetContentType(), "application/octet-stream") AppName = "Montage" AppExec = "singularity-montage %u" Groups = unported("", "no empty value for #collections.Vec<String>") IsPrivate = false })
+        discard values.Must(sit.RecentManagerGetDefault()).AddFull(file.GetUri(), sit.RecentData { DisplayName = file.GetBasename() Description = .None MimeType = cells.Or(info.GetContentType(), "application/octet-stream") AppName = "Montage" AppExec = "singularity-montage %u" Groups = col.NewVec<String>() IsPrivate = false })
         break
     }
 }
@@ -33,12 +36,76 @@ fn Filter(name String, patterns cells.List<String>) sit.FileFilter {
     return f
 }
 
-fn Filters(list cells.List<sit.FileFilter>) sit.ListStore {
-    const store = sinty.NewFileFilters()
-    for f in list.Items() {
-        store.Append(f)
+/// Offers file kinds in a dialog.
+fn offerFilters(dialog sit.FileDialog, list cells.List<sit.FileFilter>) void {
+    for f in list.Items() { dialog.AddFilter(f) }
+}
+
+fn dialogFault(problem sit.DialogError) values.Fault {
+    if sit.DialogDismissed(problem) return values.NewFault("Sit.DialogError.DISMISSED", sit.DialogErrorMessage(problem))
+    values.NewFault("Sit.DialogError.FAILED", sit.DialogErrorMessage(problem))
+}
+
+fn pickedFile($outcome Result<String, sit.DialogError>) Result<platform.File, values.Fault> {
+    match outcome {
+        Ok(uri): .Ok(platform.FileForUri(uri))
+        Err(problem): .Err(dialogFault(problem))
     }
-    return store
+}
+
+/// Asks where to save and pauses until the answer.
+fn askSave(dialog sit.FileDialog, parent sit.Window) Result<platform.File, values.Fault> {
+    fibers.Await<Result<platform.File, values.Fault>>(fn(answer fibers.Answer<Result<platform.File, values.Fault>>) void capture(dialog, parent) {
+        const reply = answer.Clone()
+        dialog.SaveAsync(.Some(parent), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($reply) {
+            reply.Give(pickedFile(asked.SaveFinish($result)))
+        })
+    })
+}
+
+/// Asks for a file and pauses until the answer.
+fn askOpen(dialog sit.FileDialog, parent sit.Window) Result<platform.File, values.Fault> {
+    fibers.Await<Result<platform.File, values.Fault>>(fn(answer fibers.Answer<Result<platform.File, values.Fault>>) void capture(dialog, parent) {
+        const reply = answer.Clone()
+        dialog.OpenAsync(.Some(parent), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($reply) {
+            reply.Give(pickedFile(asked.OpenFinish($result)))
+        })
+    })
+}
+
+/// Asks for a folder and pauses until the answer.
+fn askFolder(dialog sit.FileDialog, parent sit.Window) Result<platform.File, values.Fault> {
+    fibers.Await<Result<platform.File, values.Fault>>(fn(answer fibers.Answer<Result<platform.File, values.Fault>>) void capture(dialog, parent) {
+        const reply = answer.Clone()
+        dialog.SelectFolderAsync(.Some(parent), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($reply) {
+            reply.Give(pickedFile(asked.SelectFolderFinish($result)))
+        })
+    })
+}
+
+/// Asks for several files and pauses until the answer.
+fn askFiles(dialog sit.FileDialog, parent sit.Window) Result<cells.List<platform.File>, values.Fault> {
+    fibers.Await<Result<cells.List<platform.File>, values.Fault>>(fn(answer fibers.Answer<Result<cells.List<platform.File>, values.Fault>>) void capture(dialog, parent) {
+        const reply = answer.Clone()
+        dialog.OpenMultipleAsync(.Some(parent), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($reply) {
+            reply.Give(pickedFiles(asked.OpenMultipleFinish($result)))
+        })
+    })
+}
+
+fn pickedFiles($outcome Result<own collections.List<String>, sit.DialogError>) Result<cells.List<platform.File>, values.Fault> {
+    match outcome {
+        Ok(uris): {
+            const files = fileList()
+            var chosen = uris
+            while true {
+                const uri = chosen.PopFront() else { break }
+                files.Add(platform.FileForUri(uri))
+            }
+            .Ok(files)
+        }
+        Err(problem): .Err(dialogFault(problem))
+    }
 }
 
 fn Save(w MontageWindow, choose bool) bool {
@@ -48,20 +115,8 @@ fn Save(w MontageWindow, choose bool) bool {
         dialog.SetInitialName(values.Replaced(cells.Or(file.GetBasename(), ""), ".otio", "") + ("" if strings.EndsWith(cells.OrEmpty(file.GetBasename()), ".montage") else ".montage") if !file.IsNull() else i18n.TrIn("singularity-montage", "Untitled") + ".montage")
         const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
         items.Add(Filter(i18n.TrIn("singularity-montage", "Montage Projects"), cells.TextsOf(["montage"])))
-        const items2 = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
-        items2.Add(Filter(i18n.TrIn("singularity-montage", "Montage Projects"), cells.TextsOf(["montage"])))
-        dialog.SetFilters(Filters(items2))
-        var failure Option<values.Fault> = .None
-        while true {
-            file = dialog.Save(.Some(w.Clone()), .None)
-            break
-        }
-        match failure {
-            Some(e): {
-                return false
-            }
-            None: {}
-        }
+        offerFilters(dialog, items)
+        file = askSave(dialog, w.base().Window) else { return false }
         if !strings.EndsWith(cells.Or(file.GetBasename(), ""), ".montage") {
             file = file.GetParent().GetChild(cells.OrEmpty(file.GetBasename()) + ".montage")
         }
@@ -102,38 +157,16 @@ fn Save(w MontageWindow, choose bool) bool {
 fn SaveDialog(w MontageWindow, name String, list cells.List<sit.FileFilter>) platform.File {
     const dialog = sit.NewFileDialog()
     dialog.SetInitialName(name)
-    if list.Size() > 0 {
-        dialog.SetFilters(Filters(list))
-    }
-    var failure Option<values.Fault> = .None
-    while true {
-        return dialog.Save(.Some(w.Clone()), .None)
-    }
-    match failure {
-        Some(e): {
-            return platform.NoFile()
-        }
-        None: {}
-    }
-    panic("not reached")
+    offerFilters(dialog, list)
+    const file = askSave(dialog, w.base().Window) else { return platform.NoFile() }
+    file.Clone()
 }
 
 fn OpenDialog(w MontageWindow, list cells.List<sit.FileFilter>) platform.File {
     const dialog = sit.NewFileDialog()
-    if list.Size() > 0 {
-        dialog.SetFilters(Filters(list))
-    }
-    var failure Option<values.Fault> = .None
-    while true {
-        return dialog.Open(.Some(w.Clone()), .None)
-    }
-    match failure {
-        Some(e): {
-            return platform.NoFile()
-        }
-        None: {}
-    }
-    panic("not reached")
+    offerFilters(dialog, list)
+    const file = askOpen(dialog, w.base().Window) else { return platform.NoFile() }
+    file.Clone()
 }
 
 fn probing(uri String) fn() Result<montage.MediaItem, values.Fault> {

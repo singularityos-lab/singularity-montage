@@ -1,5 +1,7 @@
 package main
 
+import sit
+import sinty.streams
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -63,7 +65,11 @@ fn WaveRoundTripSend(w MontageWindow) void {
                 w2.Say(i18n.TrIn("singularity-montage", "Wave is not installed. Install it to edit the sound of this sequence."))
                 return
             }
-            unported("ui_wave_roundtrip:32", "function GLib.Process.spawn_async")
+            const wave = streams.NewSubprocess(cells.TextsOf([cells.OrEmpty(exe), "--montage", cells.OrEmpty(file.GetPath())]), 0) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard wave
             w2.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Opened the sound of %s in Wave. Send it back from Wave and the mix appears here."), seq2.Name()))
             break
         }
@@ -77,12 +83,16 @@ fn WaveRoundTripSend(w MontageWindow) void {
 }
 
 fn WaveExecutable() Option<String> {
-    const info = unported("ui_wave_roundtrip:41", "new GLib.DesktopAppInfo (GLib.DesktopAppInfo)")
-    if !info.IsNull() {
-        const exe = unported("ui_wave_roundtrip:43", "call GLib.AppInfo.get_executable on GLib.DesktopAppInfo")
-        if !false && strings.StartsWith(exe, "/") && values.IsExecutable(exe) return .Some(strings.Copy(exe))
+    match gio.NewDesktopAppInfo("dev.sinty.wave.desktop") {
+        Some(info): {
+            const exe = cells.OrEmpty(info.GetExecutable())
+            if strings.StartsWith(exe, "/") && values.IsExecutable(exe) return .Some(exe)
+        }
+        None: {}
     }
-    return unported("ui_wave_roundtrip:46", "function GLib.Environment.find_program_in_path")
+    const found = gio.FindProgramInPath("singularity-wave")
+    if found == "" return .None
+    .Some(found)
 }
 
 fn WaveRoundTripWatch(w MontageWindow, file platform.File, seqId String) void {
@@ -97,7 +107,19 @@ fn WaveRoundTripWatch(w MontageWindow, file platform.File, seqId String) void {
             break
         }
         const monitor = got.Clone()
-        unported("ui_wave_roundtrip:54", "signal GLib.FileMonitor.changed")
+        const owner = w.Clone()
+        const mixed = file.Clone()
+        const wanted = strings.Copy(seqId)
+        discard monitor.OnChanged(fn(_file platform.File, _other platform.File, event platform.FileChange) void capture($owner, $mixed, $wanted) {
+            if event != .ChangesDone && event != .MovedIn && event != .Renamed && event != .Created return
+            const owner2 = owner.Clone()
+            const mixed2 = mixed.Clone()
+            const wanted2 = strings.Copy(wanted)
+            discard sit.AddTimeout(0, 300, fn() bool capture($owner2, $mixed2, $wanted2) {
+                discard Apply(owner2, mixed2, wanted2)
+                false
+            })
+        })
         WaveRoundTripMonitors().Set(file.GetUri(), monitor.Clone())
         break
     }

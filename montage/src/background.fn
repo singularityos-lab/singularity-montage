@@ -185,11 +185,11 @@ struct ProxyManager implements cells.Handle<ProxyManager> {
                 }
             }
             const heard = message else { continue }
-            if heard.Kind() == .Error {
-                failure = .Some(heard.Problem().Text)
+            if heard.Name() == "error" {
+                failure = .Some(problemText(heard))
                 break
             }
-            if heard.Kind() == .End break
+            if heard.Name() == "eos" break
         }
         discard run.Pipeline.SetState(.Null)
         if !failure.IsNone() {

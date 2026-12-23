@@ -5,7 +5,6 @@ import sinty
 import sinty.appcore
 import sinty.cells
 import sinty.i18n
-import sinty.media
 import sinty.platform
 import sinty.values
 import sit

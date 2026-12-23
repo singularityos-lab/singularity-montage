@@ -100,7 +100,7 @@ fn TitlesLayoutFor(cr sit.Canvas, l TitleLayer, text String, scale f64, w i32) d
     layout.SetWrap(sit.WrapMode.WordChar)
     layout.SetAlignment(sit.LayoutAlignment.Left if l.Align() == "left" else (sit.LayoutAlignment.Right if l.Align() == "right" else sit.LayoutAlignment.Center))
     if l.Spacing() != 0.0 {
-        unported("engine_titles:25", "call Pango.Layout.set_spacing on Pango.Layout")
+        layout.SetSpacing(values.IntOfF64(l.Spacing() * scale * f64.From(1024)))
     }
     const attrs = drawing.NewTextAttributes()
     if l.Tracking() != 0.0 {

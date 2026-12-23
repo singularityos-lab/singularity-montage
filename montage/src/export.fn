@@ -457,12 +457,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
     /// Keeps how far the work is and tells the interface.
     fn Report(self, f f64) void {
         self.SetFraction(f)
-        self.cell.With(fn(data exportJobData) void capture(f) {
-            match data.home {
-                Some(home): home.Send(f)
-                None: {}
-            }
-        })
+        self.cell.With(fn(data exportJobData) void capture(f) { tellHome(data.home, f) })
     }
 
     fn RunSync(self) Result<bool, values.Fault> {
@@ -973,7 +968,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
             desc.Append("queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! mux.video_%u ")
         }
         if audio {
-            const aname = .None if p.Acodec() == "pcm" else Audio(p.Acodec())
+            const aname Option<String> = Audio(p.Acodec()) if p.Acodec() != "pcm" else .None
             if p.Acodec() != "pcm" && aname.IsNone() {
                 return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.Fill1(i18n.TrIn("singularity-montage", "No %s audio encoder is installed."), values.Up(p.Acodec()))))
             }
@@ -1017,7 +1012,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
         const vsrc = run.Pipeline.Find("vsrc")
         const asrc = run.Pipeline.Find("asrc")
         const tsrc = run.Pipeline.Find("tsrc")
-        match vsrc {
+        match run.Pipeline.Find("vsrc") {
             Some(source): {
                 const spoken = ",colorimetry=bt2100-pq" if p.Transfer() == "pq" else (",colorimetry=bt2100-hlg" if p.Transfer() == "hlg" else ",colorimetry=sRGB")
                 discard source.Set("caps", "video/x-raw,format=" + ("RGBA64_LE" if p.Depth() > 8 else "RGBA") + ",width=" + format.I32(w) + ",height=" + format.I32(h) + ",framerate=" + format.I32(np) + "/" + format.I32(nd) + ",pixel-aspect-ratio=1/1" + spoken)
@@ -1028,7 +1023,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
             Some(encoder): Configure(encoder, cells.OrEmpty(vencName), p.Vcodec(), p, kbps)
             None: {}
         }
-        match asrc {
+        match run.Pipeline.Find("asrc") {
             Some(source): { discard source.Set("caps", "audio/x-raw,format=F32LE,layout=interleaved,rate=" + format.I32(self.Seq().SampleRate()) + ",channels=2,channel-mask=(bitmask)0x3") }
             None: {}
         }
@@ -1632,6 +1627,13 @@ fn Configure(enc media.Element, name String, codec String, p ExportPreset, kbps 
 }
 
 /// Gives bytes to a source that may not be there; false when it does not take them.
+fn tellHome(home Option<Home>, value f64) void {
+    match home {
+        Some(place): place.Send(value)
+        None: {}
+    }
+}
+
 fn pushInto(source Option<media.Element>, data values.Octets, start u64, length u64) bool {
     match source {
         Some(known): PushOctets(known, data, start, length)

@@ -167,7 +167,7 @@ struct Scopes implements cells.Handle<Scopes> {
         }
         const surface = drawing.NewPicture(w, h)
         const shown = surface.Load()
-        const px = shown.Data()
+        const px = shown.Octets()
         const stride = w * 4
         for y in range(0, h, 1) {
             for x in range(0, w, 1) {
