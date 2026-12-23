@@ -11,6 +11,7 @@ import sinty.samples
 import sinty.sounds
 import sinty.values
 import sit
+import std.shared
 import std.text as strings
 
 struct meterData {
@@ -93,7 +94,7 @@ fn NewMeter() Meter {
 }
 
 struct pickedData {
-    run fn(i32) void
+    run shared.Shared<fn(i32) void>
 }
 
 struct Picked implements cells.Handle<Picked> {
@@ -107,14 +108,15 @@ struct Picked implements cells.Handle<Picked> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, index i32) void { self.cell.With(fn(data pickedData) void capture(index) { runPicked(data.run, index) }) }
+    fn Call(self, index i32) void {
+        const held = cells.Read(self.cell, fn(data pickedData) shared.Shared<fn(i32) void> { data.run.Clone() })
+        held.With(fn(run fn(i32) void) void capture(index) { run(index) })
+    }
 }
 
 fn NoPicked() Picked { Picked { cell = cells.NullCell<pickedData>() } }
 
-fn NewPicked($run fn(i32) void) Picked { Picked { cell = cells.NewCell<pickedData>(pickedData { run = run }) } }
-
-fn runPicked(call fn(i32) void, index i32) void { call(index) }
+fn NewPicked($run fn(i32) void) Picked { Picked { cell = cells.NewCell<pickedData>(pickedData { run = shared.New<fn(i32) void>($run) }) } }
 
 struct channelStripData {
     meter Meter

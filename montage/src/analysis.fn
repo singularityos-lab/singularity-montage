@@ -9,10 +9,11 @@ import sinty.samples
 import sinty.sounds
 import sinty.values
 import std.format
+import std.shared
 import std.text as strings
 
 struct progressData {
-    run fn(f64) bool
+    run shared.Shared<fn(f64) bool>
 }
 
 struct Progress implements cells.Handle<Progress> {
@@ -26,14 +27,18 @@ struct Progress implements cells.Handle<Progress> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, fraction f64) bool { cells.Read(self.cell, fn(data progressData) bool capture(fraction) { runProgress(data.run, fraction) }) }
+    fn Call(self, fraction f64) bool {
+        const held = cells.Read(self.cell, fn(data progressData) shared.Shared<fn(f64) bool> { data.run.Clone() })
+        var given Option<bool> = .None
+        held.With(fn(run fn(f64) bool) void capture(fraction, &given) { given = .Some(run(fraction)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoProgress() Progress { Progress { cell = cells.NullCell<progressData>() } }
 
-fn NewProgress($run fn(f64) bool) Progress { Progress { cell = cells.NewCell<progressData>(progressData { run = run }) } }
-
-fn runProgress(call fn(f64) bool, fraction f64) bool { call(fraction) }
+fn NewProgress($run fn(f64) bool) Progress { Progress { cell = cells.NewCell<progressData>(progressData { run = shared.New<fn(f64) bool>($run) }) } }
 
 struct duckPlanData {
     times cells.List<i64>

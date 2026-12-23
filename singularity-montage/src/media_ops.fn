@@ -476,16 +476,16 @@ fn WaveLinkSend(w MontageWindow) void {
         const reader = montage.NewAudioReader(uri2, 48000)
         const s0 = from * 48000 / montage.Second()
         const s1 = to * 48000 / montage.Second()
-        const pipeline = montage.PipelineFrom("appsrc name=a format=time ! audioconvert ! audio/x-raw,format=S24LE ! wavenc ! filesink location=\"" + cells.OrEmpty(target2.Get().GetPath()) + "\"") else fault { return .Err(fault) }
-        const src = pipeline.Find("a") else { return .Err(values.NewFault("Gst.CoreError", "appsrc")) }
+        const chain = montage.PipelineFrom("appsrc name=a format=time ! audioconvert ! audio/x-raw,format=S24LE ! wavenc ! filesink location=\"" + cells.OrEmpty(target2.Get().GetPath()) + "\"") else fault { return .Err(fault) }
+        const src = chain.Find("a") else { return .Err(values.NewFault("Gst.CoreError", "appsrc")) }
         discard src.Set("caps", "audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2,channel-mask=(bitmask)0x3")
-        discard pipeline.SetState(.Playing)
+        discard chain.SetState(.Playing)
         const buf = samples.NewSingles(48000 * 2)
         var s = s0
         while s < s1 {
             const n = values.IntOfI64(values.MinLong(48000, s1 - s))
             const done = reader.Read(s, n, buf) else fault {
-                discard pipeline.SetState(.Null)
+                discard chain.SetState(.Null)
                 return .Err(fault)
             }
             discard done
@@ -494,8 +494,8 @@ fn WaveLinkSend(w MontageWindow) void {
             s = s + 48000
         }
         discard src.PushEnd()
-        discard montage.WaitEnd(pipeline, 30000000, "")
-        discard pipeline.SetState(.Null)
+        discard montage.WaitEnd(chain, 30000000, "")
+        discard chain.SetState(.Null)
         reader.Close()
         .Ok(true)
     }), NewDone(fn(err Option<String>) void capture($w2, $clipId2, $target3, $c2, from) {

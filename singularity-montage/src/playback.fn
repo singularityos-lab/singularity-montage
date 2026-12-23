@@ -45,7 +45,7 @@ struct RenderedFrame implements cells.Handle<RenderedFrame> {
     /// The picture to show; it is made on the first call, which must come from the interface thread.
     fn Texture(self) sit.Texture {
         match cells.Read(self.cell, fn(data renderedFrameData) Option<sit.Texture> { data.texture }) {
-            Some(made): return made
+            Some(made): { return made }
             None: {}
         }
         const fresh = cells.Read(self.cell, fn(data renderedFrameData) sit.Texture {
@@ -93,7 +93,7 @@ fn NewRenderedFrame() RenderedFrame {
 }
 
 struct audioOutData {
-    pipeline Option<media.Element>
+    chain Option<media.Element>
     rate i32
     available bool
 }
@@ -109,9 +109,9 @@ struct AudioOut implements cells.Handle<AudioOut> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn pipeline(self) Option<media.Element> {
+    fn chain(self) Option<media.Element> {
         cells.Read(self.cell, fn(data audioOutData) Option<media.Element> {
-            match data.pipeline {
+            match data.chain {
                 Some(whole): .Some(whole.Share())
                 None: .None
             }
@@ -126,7 +126,7 @@ struct AudioOut implements cells.Handle<AudioOut> {
 
     fn Start(self) bool {
         if !self.Available() return false
-        const whole = self.pipeline() else { return false }
+        const whole = self.chain() else { return false }
         discard whole.SetState(.Null)
         if !whole.SetState(.Playing) {
             self.setAvailable(false)
@@ -136,24 +136,24 @@ struct AudioOut implements cells.Handle<AudioOut> {
     }
 
     fn Push(self, data samples.Singles, frames i32, pts i64) bool {
-        const whole = self.pipeline() else { return false }
+        const whole = self.chain() else { return false }
         const source = whole.Find("src") else { return false }
         const length = i64.From(frames) * 1000000000 / i64.From(self.Rate())
         montage.PushOctets(source, montage.BytesOfFloats(data).Slice(0, frames * 8), values.UlongOfI64(pts), values.UlongOfI64(length))
     }
 
     fn Position(self) i64 {
-        const whole = self.pipeline() else { return -1 }
+        const whole = self.chain() else { return -1 }
         whole.Position() else { -1 }
     }
 
     fn Stop(self) void {
-        const whole = self.pipeline() else { return }
+        const whole = self.chain() else { return }
         discard whole.SetState(.Null)
     }
 
     fn SetVolume(self, v f64) void {
-        const whole = self.pipeline() else { return }
+        const whole = self.chain() else { return }
         const level = whole.Find("vol") else { return }
         discard level.SetReal("volume", v)
     }
@@ -164,7 +164,7 @@ fn NoAudioOut() AudioOut { AudioOut { cell = cells.NullCell<audioOutData>() } }
 fn NewAudioOut() AudioOut {
     const desc = cells.Or(values.EnvironmentText("MONTAGE_AUDIO_SINK"), "autoaudiosink")
     const rate = 48000
-    const made = AudioOut { cell = cells.NewCell(audioOutData { pipeline = .None rate = rate available = false }) }
+    const made = AudioOut { cell = cells.NewCell(audioOutData { chain = .None rate = rate available = false }) }
     match montage.PipelineFrom("appsrc name=src format=time block=true ! audioconvert ! audioresample ! volume name=vol ! " + desc) {
         Ok(whole): {
             match whole.Find("src") {
@@ -176,7 +176,7 @@ fn NewAudioOut() AudioOut {
             }
             var held Option<media.Element> = .Some(whole)
             made.cell.Edit(fn(&data audioOutData) void capture(&held) {
-                data.pipeline = replace held with .None
+                data.chain = replace held with .None
                 data.available = true
             })
         }

@@ -14,10 +14,11 @@ import sinty.rasters
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct valueSourceData {
-    run fn() keyframes.AnimatedValue
+    run shared.Shared<fn() keyframes.AnimatedValue>
 }
 
 struct ValueSource implements cells.Handle<ValueSource> {
@@ -31,17 +32,21 @@ struct ValueSource implements cells.Handle<ValueSource> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) keyframes.AnimatedValue { cells.Read(self.cell, fn(data valueSourceData) keyframes.AnimatedValue { runValueSource(data.run) }) }
+    fn Call(self) keyframes.AnimatedValue {
+        const held = cells.Read(self.cell, fn(data valueSourceData) shared.Shared<fn() keyframes.AnimatedValue> { data.run.Clone() })
+        var given Option<keyframes.AnimatedValue> = .None
+        held.With(fn(run fn() keyframes.AnimatedValue) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoValueSource() ValueSource { ValueSource { cell = cells.NullCell<valueSourceData>() } }
 
-fn NewValueSource($run fn() keyframes.AnimatedValue) ValueSource { ValueSource { cell = cells.NewCell<valueSourceData>(valueSourceData { run = run }) } }
-
-fn runValueSource(call fn() keyframes.AnimatedValue) keyframes.AnimatedValue { call() }
+fn NewValueSource($run fn() keyframes.AnimatedValue) ValueSource { ValueSource { cell = cells.NewCell<valueSourceData>(valueSourceData { run = shared.New<fn() keyframes.AnimatedValue>($run) }) } }
 
 struct keySourceData {
-    run fn() i64
+    run shared.Shared<fn() i64>
 }
 
 struct KeySource implements cells.Handle<KeySource> {
@@ -55,14 +60,18 @@ struct KeySource implements cells.Handle<KeySource> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) i64 { cells.Read(self.cell, fn(data keySourceData) i64 { runKeySource(data.run) }) }
+    fn Call(self) i64 {
+        const held = cells.Read(self.cell, fn(data keySourceData) shared.Shared<fn() i64> { data.run.Clone() })
+        var given Option<i64> = .None
+        held.With(fn(run fn() i64) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoKeySource() KeySource { KeySource { cell = cells.NullCell<keySourceData>() } }
 
-fn NewKeySource($run fn() i64) KeySource { KeySource { cell = cells.NewCell<keySourceData>(keySourceData { run = run }) } }
-
-fn runKeySource(call fn() i64) i64 { call() }
+fn NewKeySource($run fn() i64) KeySource { KeySource { cell = cells.NewCell<keySourceData>(keySourceData { run = shared.New<fn() i64>($run) }) } }
 
 struct keyButtonData {
     on bool
@@ -313,7 +322,7 @@ fn NewParamRow(ctl Controller, id String, title String, spec montage.ParamSpec, 
 }
 
 struct doubleSetterData {
-    run fn(f64) void
+    run shared.Shared<fn(f64) void>
 }
 
 struct DoubleSetter implements cells.Handle<DoubleSetter> {
@@ -327,17 +336,18 @@ struct DoubleSetter implements cells.Handle<DoubleSetter> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, v f64) void { self.cell.With(fn(data doubleSetterData) void capture(v) { runDoubleSetter(data.run, v) }) }
+    fn Call(self, v f64) void {
+        const held = cells.Read(self.cell, fn(data doubleSetterData) shared.Shared<fn(f64) void> { data.run.Clone() })
+        held.With(fn(run fn(f64) void) void capture(v) { run(v) })
+    }
 }
 
 fn NoDoubleSetter() DoubleSetter { DoubleSetter { cell = cells.NullCell<doubleSetterData>() } }
 
-fn NewDoubleSetter($run fn(f64) void) DoubleSetter { DoubleSetter { cell = cells.NewCell<doubleSetterData>(doubleSetterData { run = run }) } }
-
-fn runDoubleSetter(call fn(f64) void, v f64) void { call(v) }
+fn NewDoubleSetter($run fn(f64) void) DoubleSetter { DoubleSetter { cell = cells.NewCell<doubleSetterData>(doubleSetterData { run = shared.New<fn(f64) void>($run) }) } }
 
 struct textSetterData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct TextSetter implements cells.Handle<TextSetter> {
@@ -351,14 +361,15 @@ struct TextSetter implements cells.Handle<TextSetter> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, v String) void { self.cell.With(fn(data textSetterData) void capture(v) { runTextSetter(data.run, v) }) }
+    fn Call(self, v String) void {
+        const held = cells.Read(self.cell, fn(data textSetterData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(v) { run(v) })
+    }
 }
 
 fn NoTextSetter() TextSetter { TextSetter { cell = cells.NullCell<textSetterData>() } }
 
-fn NewTextSetter($run fn(String) void) TextSetter { TextSetter { cell = cells.NewCell<textSetterData>(textSetterData { run = run }) } }
-
-fn runTextSetter(call fn(String) void, v String) void { call(v) }
+fn NewTextSetter($run fn(String) void) TextSetter { TextSetter { cell = cells.NewCell<textSetterData>(textSetterData { run = shared.New<fn(String) void>($run) }) } }
 
 struct inspectorData {
     ctl Controller
@@ -2019,7 +2030,7 @@ fn NewInspectorPanel(width i32) InspectorPanel {
 }
 
 struct actionData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Action implements cells.Handle<Action> {
@@ -2033,17 +2044,18 @@ struct Action implements cells.Handle<Action> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data actionData) void { runAction(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data actionData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoAction() Action { Action { cell = cells.NullCell<actionData>() } }
 
-fn NewAction($run fn() void) Action { Action { cell = cells.NewCell<actionData>(actionData { run = run }) } }
-
-fn runAction(call fn() void) void { call() }
+fn NewAction($run fn() void) Action { Action { cell = cells.NewCell<actionData>(actionData { run = shared.New<fn() void>($run) }) } }
 
 struct indexChangedData {
-    run fn(i32) void
+    run shared.Shared<fn(i32) void>
 }
 
 struct IndexChanged implements cells.Handle<IndexChanged> {
@@ -2057,14 +2069,15 @@ struct IndexChanged implements cells.Handle<IndexChanged> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, index i32) void { self.cell.With(fn(data indexChangedData) void capture(index) { runIndexChanged(data.run, index) }) }
+    fn Call(self, index i32) void {
+        const held = cells.Read(self.cell, fn(data indexChangedData) shared.Shared<fn(i32) void> { data.run.Clone() })
+        held.With(fn(run fn(i32) void) void capture(index) { run(index) })
+    }
 }
 
 fn NoIndexChanged() IndexChanged { IndexChanged { cell = cells.NullCell<indexChangedData>() } }
 
-fn NewIndexChanged($run fn(i32) void) IndexChanged { IndexChanged { cell = cells.NewCell<indexChangedData>(indexChangedData { run = run }) } }
-
-fn runIndexChanged(call fn(i32) void, index i32) void { call(index) }
+fn NewIndexChanged($run fn(i32) void) IndexChanged { IndexChanged { cell = cells.NewCell<indexChangedData>(indexChangedData { run = shared.New<fn(i32) void>($run) }) } }
 
 fn Choice(title String, subtitle Option<String>, labels cells.List<String>, selected i32, changed IndexChanged) sinty.SelectionRow {
     const current = numeric.ClampInt(selected, 0, labels.Size() - 1) if labels.Size() > 0 else 0

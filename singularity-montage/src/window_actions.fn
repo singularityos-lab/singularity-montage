@@ -12,10 +12,11 @@ import sinty.platform
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct handlerData {
-    run fn(MontageWindow) void
+    run shared.Shared<fn(MontageWindow) void>
 }
 
 struct Handler implements cells.Handle<Handler> {
@@ -29,17 +30,18 @@ struct Handler implements cells.Handle<Handler> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, w MontageWindow) void { self.cell.With(fn(data handlerData) void capture(w) { runHandler(data.run, w) }) }
+    fn Call(self, w MontageWindow) void {
+        const held = cells.Read(self.cell, fn(data handlerData) shared.Shared<fn(MontageWindow) void> { data.run.Clone() })
+        held.With(fn(run fn(MontageWindow) void) void capture(w) { run(w) })
+    }
 }
 
 fn NoHandler() Handler { Handler { cell = cells.NullCell<handlerData>() } }
 
-fn NewHandler($run fn(MontageWindow) void) Handler { Handler { cell = cells.NewCell<handlerData>(handlerData { run = run }) } }
-
-fn runHandler(call fn(MontageWindow) void, w MontageWindow) void { call(w) }
+fn NewHandler($run fn(MontageWindow) void) Handler { Handler { cell = cells.NewCell<handlerData>(handlerData { run = shared.New<fn(MontageWindow) void>($run) }) } }
 
 struct paramHandlerData {
-    run fn(MontageWindow, String) void
+    run shared.Shared<fn(MontageWindow, String) void>
 }
 
 struct ParamHandler implements cells.Handle<ParamHandler> {
@@ -53,17 +55,18 @@ struct ParamHandler implements cells.Handle<ParamHandler> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, w MontageWindow, valueValue String) void { self.cell.With(fn(data paramHandlerData) void capture(w, valueValue) { runParamHandler(data.run, w, valueValue) }) }
+    fn Call(self, w MontageWindow, valueValue String) void {
+        const held = cells.Read(self.cell, fn(data paramHandlerData) shared.Shared<fn(MontageWindow, String) void> { data.run.Clone() })
+        held.With(fn(run fn(MontageWindow, String) void) void capture(w, valueValue) { run(w, valueValue) })
+    }
 }
 
 fn NoParamHandler() ParamHandler { ParamHandler { cell = cells.NullCell<paramHandlerData>() } }
 
-fn NewParamHandler($run fn(MontageWindow, String) void) ParamHandler { ParamHandler { cell = cells.NewCell<paramHandlerData>(paramHandlerData { run = run }) } }
-
-fn runParamHandler(call fn(MontageWindow, String) void, w MontageWindow, valueValue String) void { call(w, valueValue) }
+fn NewParamHandler($run fn(MontageWindow, String) void) ParamHandler { ParamHandler { cell = cells.NewCell<paramHandlerData>(paramHandlerData { run = shared.New<fn(MontageWindow, String) void>($run) }) } }
 
 struct riskyData {
-    run fn() Result<bool, values.Fault>
+    run shared.Shared<fn() Result<bool, values.Fault>>
 }
 
 struct Risky implements cells.Handle<Risky> {
@@ -77,14 +80,18 @@ struct Risky implements cells.Handle<Risky> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) Result<bool, values.Fault> { cells.Read(self.cell, fn(data riskyData) Result<bool, values.Fault> { runRisky(data.run) }) }
+    fn Call(self) Result<bool, values.Fault> {
+        const held = cells.Read(self.cell, fn(data riskyData) shared.Shared<fn() Result<bool, values.Fault>> { data.run.Clone() })
+        var given Option<Result<bool, values.Fault>> = .None
+        held.With(fn(run fn() Result<bool, values.Fault>) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoRisky() Risky { Risky { cell = cells.NullCell<riskyData>() } }
 
-fn NewRisky($run fn() Result<bool, values.Fault>) Risky { Risky { cell = cells.NewCell<riskyData>(riskyData { run = run }) } }
-
-fn runRisky(call fn() Result<bool, values.Fault>) Result<bool, values.Fault> { call() }
+fn NewRisky($run fn() Result<bool, values.Fault>) Risky { Risky { cell = cells.NewCell<riskyData>(riskyData { run = shared.New<fn() Result<bool, values.Fault>>($run) }) } }
 
 fn WindowActionsAdd(w MontageWindow, name String, handler Handler) void {
     const a = sit.NewSimpleAction(name, .None)
@@ -675,7 +682,7 @@ fn Shuttle(w MontageWindow, direction i32) void {
         rate = -1.0 if rate >= 0.0 else numeric.Max(-8.0, rate * 2.0)
     }
     pb.Play(rate)
-    w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Playing at %gx"), values.General(rate, 6)))
+    w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Playing at %gx"), i18n.FormatGeneral(rate, 6)))
 }
 
 fn RippleToPlayhead(w MontageWindow, previous bool) void {

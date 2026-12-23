@@ -116,7 +116,8 @@ fn Save(w MontageWindow, choose bool) bool {
         const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
         items.Add(Filter(i18n.TrIn("singularity-montage", "Montage Projects"), cells.TextsOf(["montage"])))
         offerFilters(dialog, items)
-        file = askSave(dialog, w.base().Window) else { return false }
+        const asked = askSave(dialog, w.base().Window) else { return false }
+        file = asked
         if !strings.EndsWith(cells.Or(file.GetBasename(), ""), ".montage") {
             file = file.GetParent().GetChild(cells.OrEmpty(file.GetBasename()) + ".montage")
         }

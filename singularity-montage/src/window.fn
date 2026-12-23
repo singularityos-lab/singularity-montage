@@ -283,7 +283,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
             }
             self.Welcome().SetExtraWidget(self.RecoveryBox())
         }
-        return self.Welcome().AsWidget()
+        return self.Welcome().Root.AsWidget()
     }
 
     fn Monitor(self, title String, viewValue Viewer, pb Playback, source bool) sit.WidgetRef {
@@ -507,8 +507,8 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("edit-redo-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Redo"), "win.redo"), fn() void capture($owner5) {
             values.Must(owner5.base().Window.AsApplicationWindow()).ActivateAction("redo", .None)
         }).AsWidget())
-        self.Ribbon().base().Attach(self.Clone())
-        self.WorkspaceBubbles().Add(self.Ribbon().base().Tabs())
+        self.Ribbon().base().Attach(self.base())
+        self.WorkspaceBubbles().Add(self.Ribbon().base().Tabs().Root)
         const owner6 = self.Clone()
         self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("sidebar-show-right-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Inspector"), "win.toggle-inspector"), fn() void capture($owner6) {
             owner6.InspectorRevealer().SetRevealChild(!owner6.InspectorRevealer().GetRevealChild())
@@ -752,7 +752,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         self.Project().ReplaceWith(p)
         self.Session().Opened(platform.NoFile())
         self.ShowWorkspace()
-        self.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "New project with a %dx%d sequence at %.3g frames per second."), format.I32(s.Width()), format.I32(s.Height()), values.General(f64.From(s.FpsN()) / f64.From(s.FpsD()), 3)))
+        self.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "New project with a %dx%d sequence at %.3g frames per second."), format.I32(s.Width()), format.I32(s.Height()), i18n.FormatGeneral(f64.From(s.FpsN()) / f64.From(s.FpsD()), 3)))
     }
 
     fn OpenFile(self, file platform.File) void {
