@@ -1200,7 +1200,7 @@ struct AudioMixer implements cells.Handle<AudioMixer> {
             const lead = self.ToSample(values.MaxLong(t0, c.Position())) - start
             const tmp = samples.NewSingles(frames * 2)
             v.Nested().Render(src - lead, frames, tmp)
-            unported("engine_mixer:438", "function GLib.Memory.copy")
+            output.Write(0, tmp, 0, frames * 2)
             return
         }
         var offset i64 = 0

@@ -2,6 +2,7 @@ package montage
 
 import sinty.cells
 import sinty.i18n
+import sinty.media
 import sinty.keyframes
 import sinty.values
 import std.text as strings
@@ -376,17 +377,17 @@ fn CatalogBuild() void {
 
 fn CatalogInstalledFilters() cells.List<EffectInfo> {
     const r = cells.Handles<EffectInfo>()
-    const registry = unported("engine_catalog:198", "function Gst.Registry.get")
-    const features = unported("engine_catalog:199", "call Gst.Registry.get_feature_list on Gst.Registry")
-    for feature in features.Items() {
-        const f = unported("engine_catalog:201", "cast from Gst.PluginFeature to Gst.ElementFactory")
-        const klass = cells.Or(unported("engine_catalog:202", "call Gst.ElementFactory.get_metadata on Gst.ElementFactory"), "")
+    const factories = media.ElementFactories()
+    for at in range(0, factories.Len(), 1) {
+        const factory = factories.At(at)
+        const klass = factory.Class
         if !strings.Contains(klass, "Filter") || !strings.Contains(klass, "Video") || strings.Contains(klass, "Converter") || strings.Contains(klass, "Scaler") continue
         if strings.Contains(klass, "Decoder") || strings.Contains(klass, "Encoder") || strings.Contains(klass, "Parser") || strings.Contains(klass, "Hardware") continue
-        const name = unported("engine_catalog:205", "call Gst.Object.get_name on Gst.ElementFactory")
-        if strings.StartsWith(cells.OrEmpty(name), "gl") || strings.StartsWith(cells.OrEmpty(name), "vulkan") || strings.StartsWith(cells.OrEmpty(name), "va") || strings.StartsWith(cells.OrEmpty(name), "cuda") continue
-        if !CatalogSinkAcceptsRaw(f) continue
-        const info = NewEffectInfo("gst:" + cells.OrEmpty(name), cells.OrEmpty(values.EitherText(unported("engine_catalog:208", "call Gst.ElementFactory.get_metadata on Gst.ElementFactory"), cells.CopyOption(name))), i18n.TrIn("singularity-montage", "frei0r Plugins") if strings.StartsWith(cells.OrEmpty(name), "frei0r") else i18n.TrIn("singularity-montage", "Installed Filters"), false)
+        const name = factory.Name
+        if strings.StartsWith(name, "gl") || strings.StartsWith(name, "vulkan") || strings.StartsWith(name, "va") || strings.StartsWith(name, "cuda") continue
+        if !media.FactoryTakes(name, "video/x-raw") continue
+        const group = i18n.TrIn("singularity-montage", "frei0r Plugins") if strings.StartsWith(name, "frei0r") else i18n.TrIn("singularity-montage", "Installed Filters")
+        const info = NewEffectInfo("gst:" + name, factory.Title if factory.Title != "" else name, group, false)
         discard info.T("props", i18n.TrIn("singularity-montage", "Properties"), "text", "", cells.Texts())
         r.Add(info.Clone())
     }
@@ -394,20 +395,6 @@ fn CatalogInstalledFilters() cells.List<EffectInfo> {
         strings.Compare(a.Label(), b.Label())
     })
     return r
-}
-
-fn CatalogSinkAcceptsRaw(f Unported_Gst_ElementFactory) bool {
-    for tpl in unported("engine_catalog:218", "call Gst.ElementFactory.get_static_pad_templates on Gst.ElementFactory").Items() {
-        if !unported("engine_catalog:219", "member Gst.StaticPadTemplate.direction of Gst.StaticPadTemplate?").Same(unported("engine_catalog:219", "enum value Gst.PadDirection.SINK")) continue
-        const caps = unported("engine_catalog:220", "call Gst.StaticPadTemplate.get_caps on Gst.StaticPadTemplate?")
-        if unported("engine_catalog:221", "call Gst.Caps.is_any on Gst.Caps") return true
-        var i u32 = 0
-        while i < unported("engine_catalog:222", "call Gst.Caps.get_size on Gst.Caps") {
-            if unported("engine_catalog:223", "call Gst.Structure.get_name on Gst.Structure") == "video/x-raw" && unported("engine_catalog:223", "call Gst.CapsFeatures.contains on Gst.CapsFeatures?") return true
-            i = values.AddU32(i, 1)
-        }
-    }
-    return false
 }
 
 fn CatalogClipParams() cells.List<ParamSpec> {

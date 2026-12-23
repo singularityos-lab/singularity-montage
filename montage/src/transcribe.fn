@@ -1,11 +1,14 @@
 package montage
 
+import sinty
 import sinty.cells
 import sinty.i18n
 import sinty.jsondoc
 import sinty.numeric
 import sinty.samples
+import sinty.streams
 import sinty.values
+import sit.gio
 import std.format
 import std.text as strings
 
@@ -154,7 +157,7 @@ fn speechBackendFields() speechBackendData {
 }
 
 struct dictationBackendData {
-    bus Option<Unported_GLib_DBusConnection>
+    made bool
 }
 
 struct DictationBackend implements cells.Handle<DictationBackend> {
@@ -169,19 +172,17 @@ struct DictationBackend implements cells.Handle<DictationBackend> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Bus(self) Unported_GLib_DBusConnection { cells.Read(self.cell, fn(data dictationBackendData) Unported_GLib_DBusConnection { values.Must(data.bus) }) }
-
-    fn SetBus(self, value Unported_GLib_DBusConnection) void { self.cell.Edit(fn(&data dictationBackendData) void capture(value) { data.bus = .Some(value) }) }
-
     fn Name(self) String {
         return i18n.TrIn("singularity-montage", "Desktop dictation")
     }
 
     fn Recognize(self, wavPath String, language String) Result<String, values.Fault> {
-        const reply = unported("engine_transcribe:110", "call GLib.DBusConnection.call_sync on GLib.DBusConnection")
-        var text Option<String> = .None
-        text = .Some(reply.GetChildValue(0).GetString())
-        return .Ok(cells.Strip(cells.OrEmpty(text)))
+        const bus = sinty.SessionBusResult() else problem { return .Err(values.NewFault("GLib.IOError.FAILED", problem)) }
+        const name = DictationBackendBusName()
+        const reply = bus.CallSync(name, "/dev/sinty/Dictation", name, "TranscribeFile", sinty.VariantTuple2(sinty.VariantText(wavPath), sinty.VariantText(language)), 1800000) else problem {
+            return .Err(values.NewFault("GLib.IOError.FAILED", problem))
+        }
+        .Ok(cells.Strip(reply.At(0).Text()))
     }
 }
 
@@ -190,7 +191,7 @@ fn NoDictationBackend() DictationBackend { DictationBackend { base = NoSpeechBac
 fn dictationBackendFields() dictationBackendData {
 
     dictationBackendData {
-        bus = .None
+        made = true
     }
 }
 
@@ -199,31 +200,22 @@ fn freshDictationBackend() DictationBackend {
     DictationBackend { base = SpeechBackend { cell = cells.NewCell(speechBackendFields()) sort = .DictationBackend(cell0.Clone()) } cell = cell0 }
 }
 
-fn NewDictationBackend(bus Unported_GLib_DBusConnection) DictationBackend {
-    const made = freshDictationBackend()
-    made.SetBus(bus)
-    made
-}
+fn NewDictationBackend() DictationBackend { freshDictationBackend() }
 
 fn DictationBackendBusName() String { "dev.sinty.Dictation" }
 
-fn DictationBackendPresent(bus Unported_GLib_DBusConnection) bool {
-    var failure Option<values.Fault> = .None
-    while true {
-        var reply = unported("engine_transcribe:95", "call GLib.DBusConnection.call_sync on GLib.DBusConnection")
-        var owned = false
-        owned = reply.GetChildValue(0).GetBoolean()
-        if owned return true
-        reply = unported("engine_transcribe:100", "call GLib.DBusConnection.call_sync on GLib.DBusConnection")
-        const names = reply.GetChildValue(0)
-        var i u64 = 0
-        while i < values.UlongOfI32(names.NChildren()) {
-            if names.GetChildValue(values.IntOfU64(i)).GetString() == DictationBackendBusName() return true
-            i = values.AddU64(i, 1)
-        }
-        break
+/// Tells whether the dictation service runs or can be started.
+fn DictationBackendPresent(bus sinty.Bus) bool {
+    const driver = "org.freedesktop.DBus"
+    const name = DictationBackendBusName()
+    const owner = bus.CallSync(driver, "/org/freedesktop/DBus", driver, "NameHasOwner", sinty.VariantTuple1(sinty.VariantText(name)), 2000) else { return false }
+    if owner.At(0).Bool() return true
+    const reply = bus.CallSync(driver, "/org/freedesktop/DBus", driver, "ListActivatableNames", sinty.VariantTuple0(), 2000) else { return false }
+    const names = reply.At(0)
+    for at in range(0, names.Len(), 1) {
+        if strings.Equal(names.At(at).Text(), name) return true
     }
-    return false
+    false
 }
 
 struct commandSpeechBackendData {
@@ -251,19 +243,20 @@ struct CommandSpeechBackend implements cells.Handle<CommandSpeechBackend> {
     }
 
     fn Recognize(self, wavPath String, language String) Result<String, values.Fault> {
-        var argv = cells.NullList<String>()
-        unported("engine_transcribe:129", "function GLib.Shell.parse_argv")
-        for i in range(0, argv.Size(), 1) {
-            argv.Set(i, values.Replaced(values.Replaced(argv.At(i), "{file}", wavPath), "{language}", language))
+        const words = gio.ShellParseArgv(self.Template()) else {
+            return .Err(values.NewFault("GLib.ShellError.FAILED", i18n.Fill1(i18n.TrIn("singularity-montage", "The speech command failed: %s"), self.Template())))
         }
-        var outText Option<String> = .None
-        var errText Option<String> = .None
-        var status = 0
-        unported("engine_transcribe:133", "function GLib.Process.spawn_sync")
-        if status != 0 {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.TrIn("singularity-montage", "The speech command failed: %s"), cells.Strip(cells.OrEmpty(errText)))))
+        const argv = cells.Texts()
+        words.Each(fn(index i32, word String) void capture(argv, wavPath, language) {
+            discard index
+            argv.Add(values.Replaced(values.Replaced(word, "{file}", wavPath), "{language}", language))
+        })
+        const program = streams.NewSubprocess(argv, streams.StdoutPipe() | streams.StderrPipe()) else fault { return .Err(fault) }
+        const outputs = program.Communicate(values.NoOctets(), streams.NoCancellable()) else fault { return .Err(fault) }
+        if !program.Successful() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.TrIn("singularity-montage", "The speech command failed: %s"), cells.Strip(outputs.Errors.Text()))))
         }
-        return .Ok(cells.Strip(cells.OrEmpty(outText)))
+        .Ok(cells.Strip(outputs.Output.Text()))
     }
 }
 
@@ -360,13 +353,9 @@ fn ToCues(words cells.List<Word>, maxChars i32, maxDuration i64) cells.List<Cue>
 
 fn SpeechFind(command String) SpeechBackend {
     if command != "" return NewCommandSpeechBackend(command).base.Clone()
-    var failure Option<values.Fault> = .None
-    while true {
-        const bus = unported("engine_transcribe:143", "function GLib.Bus.get_sync")
-        if DictationBackendPresent(bus) return NewDictationBackend(bus).base.Clone()
-        break
-    }
-    return NoSpeechBackend()
+    const bus = sinty.SessionBusResult() else { return NoSpeechBackend() }
+    if DictationBackendPresent(bus) return NewDictationBackend().base.Clone()
+    NoSpeechBackend()
 }
 
 fn WriteWav(path String, samplesValue cells.List<i16>, rate i32) Result<bool, values.Fault> {
@@ -385,7 +374,11 @@ fn WriteWav(path String, samplesValue cells.List<i16>, rate i32) Result<bool, va
     b.AddAll(values.OctetsOfText("data"))
     SpeechPut32(b, dataLen)
     const bytes = values.NewOctets(values.IntOfU32(dataLen))
-    unported("engine_transcribe:166", "function GLib.Memory.copy")
+    for at in range(0, samplesValue.Size(), 1) {
+        const value = i32.From(samplesValue.At(at))
+        bytes.Set(at * 2, values.ByteOfI32(value & 255))
+        bytes.Set(at * 2 + 1, values.ByteOfI32(value >> 8 & 255))
+    }
     b.AddAll(bytes)
     const done = values.WriteFile(path, b) else fault { return .Err(fault) }
     discard done

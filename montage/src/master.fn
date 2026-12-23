@@ -2,11 +2,29 @@ package montage
 
 import sinty.cells
 import sinty.i18n
+import sinty.media
 import sinty.samples
 import sinty.streams
 import sinty.values
+import sit.gio
 import std.format
 import std.text as strings
+
+struct gstMaster {
+    run runningPipeline
+    pictures media.Element
+    sound Option<media.Element>
+}
+
+struct ffmpegMaster {
+    program streams.Subprocess
+    input streams.OutputStream
+}
+
+enum masterBackend {
+    Gst(gstMaster)
+    Ffmpeg(ffmpegMaster)
+}
 
 struct writerData {
     encoder String
@@ -16,57 +34,16 @@ struct writerData {
     fpsD i32
     rate i32
     layout i32
+    frames i64
+    sampleCount i64
+    backend masterBackend
 }
 
-enum writerSort {
-    Plain
-    GstWriter(cells.Cell<gstWriterData>)
-    FfmpegWriter(cells.Cell<ffmpegWriterData>)
-}
-
-methods writerSort {
-    fn Clone(self) writerSort {
-        match self {
-            Plain: .Plain
-            GstWriter(held): .GstWriter(held.Clone())
-            FfmpegWriter(held): .FfmpegWriter(held.Clone())
-        }
-    }
-
-    fn asGstWriter(self, node Writer) GstWriter {
-        match self {
-            GstWriter(held): GstWriter { base = node.Clone() cell = held.Clone() }
-            _: NoGstWriter()
-        }
-    }
-
-    fn isGstWriter(self) bool {
-        match self {
-            GstWriter(_held): true
-            _: false
-        }
-    }
-
-    fn asFfmpegWriter(self, node Writer) FfmpegWriter {
-        match self {
-            FfmpegWriter(held): FfmpegWriter { base = node.Clone() cell = held.Clone() }
-            _: NoFfmpegWriter()
-        }
-    }
-
-    fn isFfmpegWriter(self) bool {
-        match self {
-            FfmpegWriter(_held): true
-            _: false
-        }
-    }
-}
-
+/// Writes the pictures and the sound of a master, one after the other, with whatever encoder the system has.
 struct Writer implements cells.Handle<Writer> {
     cell cells.Cell<writerData>
-    sort writerSort
 
-    fn Clone(self) Writer { Writer { cell = self.cell.Clone() sort = self.sort.Clone() } }
+    fn Clone(self) Writer { Writer { cell = self.cell.Clone() } }
 
     fn Same(self, other Writer) bool { self.cell.Same(other.cell) }
 
@@ -76,477 +53,231 @@ struct Writer implements cells.Handle<Writer> {
 
     fn Encoder(self) String { cells.Read(self.cell, fn(data writerData) String { strings.Copy(data.encoder) }) }
 
-    fn SetEncoder(self, value String) void { self.cell.Edit(fn(&data writerData) void capture(value) { data.encoder = strings.Copy(value) }) }
-
-    fn Width(self) i32 { cells.Read(self.cell, fn(data writerData) i32 { data.width }) }
-
-    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data writerData) void capture(value) { data.width = value }) }
-
-    fn Height(self) i32 { cells.Read(self.cell, fn(data writerData) i32 { data.height }) }
-
-    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data writerData) void capture(value) { data.height = value }) }
-
-    fn FpsN(self) i32 { cells.Read(self.cell, fn(data writerData) i32 { data.fpsN }) }
-
-    fn SetFpsN(self, value i32) void { self.cell.Edit(fn(&data writerData) void capture(value) { data.fpsN = value }) }
-
-    fn FpsD(self) i32 { cells.Read(self.cell, fn(data writerData) i32 { data.fpsD }) }
-
-    fn SetFpsD(self, value i32) void { self.cell.Edit(fn(&data writerData) void capture(value) { data.fpsD = value }) }
-
-    fn Rate(self) i32 { cells.Read(self.cell, fn(data writerData) i32 { data.rate }) }
-
-    fn SetRate(self, value i32) void { self.cell.Edit(fn(&data writerData) void capture(value) { data.rate = value }) }
-
-    fn Layout(self) i32 { cells.Read(self.cell, fn(data writerData) i32 { data.layout }) }
-
-    fn SetLayout(self, value i32) void { self.cell.Edit(fn(&data writerData) void capture(value) { data.layout = value }) }
-
-    fn Video(self, rgba cells.List<u16>) Result<bool, values.Fault> {
-        if self.IsFfmpegWriter() return self.AsFfmpegWriter().Video(rgba)
-        if self.IsGstWriter() return self.AsGstWriter().Video(rgba)
-        panic("abstract")
+    fn Video(self, rgba Words) Result<bool, values.Fault> {
+        cells.Change<writerData, Result<bool, values.Fault>>(self.cell, fn(&data writerData) Result<bool, values.Fault> capture(rgba) { data.video(rgba) })
     }
 
-    fn Audio(self, samplesValue samples.Singles, frames i32) Result<bool, values.Fault> {
-        if self.IsFfmpegWriter() return self.AsFfmpegWriter().Audio(samplesValue, frames)
-        if self.IsGstWriter() return self.AsGstWriter().Audio(samplesValue, frames)
-        panic("abstract")
+    fn Audio(self, sound samples.Singles, frames i32) Result<bool, values.Fault> {
+        cells.Change<writerData, Result<bool, values.Fault>>(self.cell, fn(&data writerData) Result<bool, values.Fault> capture(sound, frames) { data.audio(sound, frames) })
     }
 
     fn Finish(self) Result<bool, values.Fault> {
-        if self.IsFfmpegWriter() return self.AsFfmpegWriter().Finish()
-        if self.IsGstWriter() return self.AsGstWriter().Finish()
-        panic("abstract")
+        cells.Change<writerData, Result<bool, values.Fault>>(self.cell, fn(&data writerData) Result<bool, values.Fault> { data.finish() })
     }
 
-    fn Abort(self) void {
-        if self.IsFfmpegWriter() {
-            self.AsFfmpegWriter().Abort()
-            return
+    fn Abort(self) void { self.cell.Edit(fn(&data writerData) void { data.abort() }) }
+}
+
+methods writerData {
+    fn video(&self, rgba Words) Result<bool, values.Fault> {
+        var padded = true
+        match self.backend {
+            Ffmpeg(_): { padded = false }
+            Gst(_): {}
         }
-        if self.IsGstWriter() {
-            self.AsGstWriter().Abort()
-            return
-        }
-        panic("abstract")
-    }
-
-    fn AsGstWriter(self) GstWriter { self.sort.asGstWriter(self) }
-
-    fn IsGstWriter(self) bool { self.sort.isGstWriter() }
-
-    fn AsFfmpegWriter(self) FfmpegWriter { self.sort.asFfmpegWriter(self) }
-
-    fn IsFfmpegWriter(self) bool { self.sort.isFfmpegWriter() }
-}
-
-fn NoWriter() Writer { Writer { cell = cells.NullCell<writerData>() sort = .Plain } }
-
-fn writerFields() writerData {
-
-    writerData {
-        encoder = ""
-        width = 0
-        height = 0
-        fpsN = 0
-        fpsD = 0
-        rate = 0
-        layout = 0
-    }
-}
-
-struct gstWriterData {
-    pipeline Option<Unported_Gst_Pipeline>
-    vsrc Option<Unported_Gst_App_Src>
-    asrc Unported_Gst_App_Src_
-    info Option<Unported_Gst_Video_Info>
-    frameIndex i64
-    sampleIndex i64
-}
-
-struct GstWriter implements cells.Handle<GstWriter> {
-    base Writer
-    cell cells.Cell<gstWriterData>
-
-    fn Clone(self) GstWriter { GstWriter { base = self.base.Clone() cell = self.cell.Clone() } }
-
-    fn Same(self, other GstWriter) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Pipeline(self) Unported_Gst_Pipeline { cells.Read(self.cell, fn(data gstWriterData) Unported_Gst_Pipeline { values.Must(data.pipeline) }) }
-
-    fn SetPipeline(self, value Unported_Gst_Pipeline) void { self.cell.Edit(fn(&data gstWriterData) void capture(value) { data.pipeline = .Some(value) }) }
-
-    fn Vsrc(self) Unported_Gst_App_Src { cells.Read(self.cell, fn(data gstWriterData) Unported_Gst_App_Src { values.Must(data.vsrc) }) }
-
-    fn SetVsrc(self, value Unported_Gst_App_Src) void { self.cell.Edit(fn(&data gstWriterData) void capture(value) { data.vsrc = .Some(value) }) }
-
-    fn Asrc(self) Unported_Gst_App_Src_ { cells.Read(self.cell, fn(data gstWriterData) Unported_Gst_App_Src_ { data.asrc }) }
-
-    fn SetAsrc(self, value Unported_Gst_App_Src_) void { self.cell.Edit(fn(&data gstWriterData) void capture(value) { data.asrc = value }) }
-
-    fn Info(self) Unported_Gst_Video_Info { cells.Read(self.cell, fn(data gstWriterData) Unported_Gst_Video_Info { values.Must(data.info) }) }
-
-    fn SetInfo(self, value Unported_Gst_Video_Info) void { self.cell.Edit(fn(&data gstWriterData) void capture(value) { data.info = .Some(value) }) }
-
-    fn FrameIndex(self) i64 { cells.Read(self.cell, fn(data gstWriterData) i64 { data.frameIndex }) }
-
-    fn SetFrameIndex(self, value i64) void { self.cell.Edit(fn(&data gstWriterData) void capture(value) { data.frameIndex = value }) }
-
-    fn SampleIndex(self) i64 { cells.Read(self.cell, fn(data gstWriterData) i64 { data.sampleIndex }) }
-
-    fn SetSampleIndex(self, value i64) void { self.cell.Edit(fn(&data gstWriterData) void capture(value) { data.sampleIndex = value }) }
-
-    fn CheckBus(self) Result<bool, values.Fault> {
-        const msg = unported("engine_master:177", "call Gst.Bus.pop_filtered on Gst.Bus")
-        if msg.IsNone() return .Ok(true)
-        var err = values.NoFault()
-        var debug Option<String> = .None
-        unported("engine_master:181", "call Gst.Message.parse_error on Gst.Message?")
-        return .Err(values.NewFault("GLib.IOError.FAILED", err.Message))
-    }
-
-    fn Video(self, rgba cells.List<u16>) Result<bool, values.Fault> {
-        const done = self.CheckBus() else fault { return .Err(fault) }
-        discard done
-        const data = values.NewOctets(values.IntOfU64(unported("engine_master:187", "member Gst.Video.Info.size of Gst.Video.Info")))
-        const items = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
-        items.Add(unported("engine_master:188", "index on size_t"))
-        items.Add(unported("engine_master:188", "index on size_t"))
-        items.Add(unported("engine_master:188", "index on size_t"))
-        items.Add(unported("engine_master:188", "index on size_t"))
-        const offsets = items.Clone()
-        const strides = cells.IntsOf([unported("engine_master:189", "index on int"), unported("engine_master:189", "index on int"), unported("engine_master:189", "index on int"), unported("engine_master:189", "index on int")])
-        unported("engine_master:190", "function MasterPack.pack")
-        const buf = unported("engine_master:191", "new Gst.Buffer (Gst.Buffer.wrapped)")
-        const unit = values.MulU64(unported("engine_master:192", "cast from Gst.ClockTimeDiff to uint64"), values.UlongOfI32(self.base.FpsD()))
-        unported("engine_master:193", "assignment to Gst.Buffer.pts")
-        unported("engine_master:194", "assignment to Gst.Buffer.duration")
-        self.SetFrameIndex(self.FrameIndex() + 1)
-        if !unported("engine_master:196", "call Gst.App.Src.push_buffer on Gst.App.Src").Same(unported("engine_master:196", "enum value Gst.FlowReturn.OK")) {
-            const done2 = self.CheckBus() else fault { return .Err(fault) }
-            discard done2
-        }
-        .Ok(true)
-    }
-
-    fn Audio(self, samplesValue samples.Singles, frames i32) Result<bool, values.Fault> {
-        if self.Asrc().IsNone() || frames <= 0 return .Ok(true)
-        const bytes = values.NewOctets(frames * 8)
-        unported("engine_master:202", "function GLib.Memory.copy")
-        const buf = unported("engine_master:203", "new Gst.Buffer (Gst.Buffer.wrapped)")
-        unported("engine_master:204", "assignment to Gst.Buffer.pts")
-        unported("engine_master:205", "assignment to Gst.Buffer.duration")
-        self.SetSampleIndex(self.SampleIndex() + i64.From(frames))
-        if !unported("engine_master:207", "call Gst.App.Src.push_buffer on Gst.App.Src?").Same(unported("engine_master:207", "enum value Gst.FlowReturn.OK")) {
-            const done = self.CheckBus() else fault { return .Err(fault) }
-            discard done
-        }
-        .Ok(true)
-    }
-
-    fn Finish(self) Result<bool, values.Fault> {
-        unported("engine_master:211", "emission of Gst.App.Src.end_of_stream")
-        if !self.Asrc().IsNone() {
-            unported("engine_master:212", "emission of Gst.App.Src.end_of_stream")
-        }
-        const msg = unported("engine_master:213", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-        var failure Option<String> = .None
-        if !msg.IsNone() && unported("engine_master:215", "member Gst.Message.type of Gst.Message?").Same(unported("engine_master:215", "enum value Gst.MessageType.ERROR")) {
-            var err = values.NoFault()
-            var debug Option<String> = .None
-            unported("engine_master:218", "call Gst.Message.parse_error on Gst.Message?")
-            failure = .Some(strings.Copy(err.Message))
-        }
-        unported("engine_master:221", "call Gst.Element.set_state on Gst.Pipeline")
-        if !failure.IsNone() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", cells.OrEmpty(failure)))
-        }
-        .Ok(true)
-    }
-
-    fn Abort(self) void {
-        unported("engine_master:226", "call Gst.Element.set_state on Gst.Pipeline")
-    }
-}
-
-fn NoGstWriter() GstWriter { GstWriter { base = NoWriter() cell = cells.NullCell<gstWriterData>() } }
-
-fn gstWriterFields() gstWriterData {
-
-    gstWriterData {
-        pipeline = .None
-        vsrc = .None
-        asrc = .None
-        info = .None
-        frameIndex = 0
-        sampleIndex = 0
-    }
-}
-
-fn freshGstWriter() GstWriter {
-    const cell0 = cells.NewCell(gstWriterFields())
-    GstWriter { base = Writer { cell = cells.NewCell(writerFields()) sort = .GstWriter(cell0.Clone()) } cell = cell0 }
-}
-
-fn NewGstWriter(path String, codec String, width i32, height i32, fpsN i32, fpsD i32, rate i32) Result<GstWriter, values.Fault> {
-    const made = freshGstWriter()
-    made.base.SetWidth(width)
-    made.base.SetHeight(height)
-    made.base.SetFpsN(fpsN)
-    made.base.SetFpsD(fpsD)
-    made.base.SetRate(rate)
-    made.base.SetLayout(MasterLayoutFor(codec))
-    const element = GstElement(codec)
-    made.base.SetEncoder("GStreamer " + element)
-    const formatValue = unported("engine_master:140", "enum value Gst.Video.Format.A444_10LE") if made.base.Layout() == 2 else unported("engine_master:140", "enum value Gst.Video.Format.Y444_10LE") if made.base.Layout() == 1 else unported("engine_master:140", "enum value Gst.Video.Format.I422_10LE")
-    made.SetInfo(unported("engine_master:141", "new Gst.Video.Info (Gst.Video.Info)"))
-    unported("engine_master:142", "call Gst.Video.Info.set_format on Gst.Video.Info")
-    const fmtName = unported("engine_master:143", "call Gst.Video.Format.to_string on Gst.Video.Format")
-    const desc = cells.NewWriter()
-    desc.Append("appsrc name=vsrc format=time block=true max-bytes=" + format.U32(values.UintOfU64(values.MulU64(unported("engine_master:146", "member Gst.Video.Info.size of Gst.Video.Info"), 4))) + " caps=\"video/x-raw,format=" + fmtName + ",width=" + format.I32(width) + ",height=" + format.I32(height) + ",framerate=" + format.I32(fpsN) + "/" + format.I32(fpsD) + ",pixel-aspect-ratio=1/1,interlace-mode=progressive,colorimetry=bt709\" ! " + element + " name=venc ! queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! mux.video_%u ")
-    if rate > 0 {
-        desc.Append("appsrc name=asrc format=time block=true caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate=" + format.I32(rate) + ",channels=2,channel-mask=(bitmask)0x3\" ! audioconvert ! audio/x-raw,format=S24LE ! queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! mux.audio_%u ")
-    }
-    desc.Append(Muxer(codec) + " name=mux ! filesink name=output")
-    made.SetPipeline(unported("engine_master:152", "cast from Gst.Element? to Gst.Pipeline"))
-    unported("engine_master:153", "call GLib.Object.set on Gst.Element?")
-    made.SetVsrc(unported("engine_master:154", "cast from Gst.Element? to Gst.App.Src"))
-    made.SetAsrc(.Some(unported("engine_master:155", "cast from Gst.Element? to Gst.App.Src")) if rate > 0 else .None)
-    const venc = unported("engine_master:156", "call Gst.Bin.get_by_name on Gst.Pipeline")
-    if codec == "prores" {
-        GstWriterOption(values.Must(venc), "profile", "hq")
-    }
-    if codec == "prores4444" {
-        GstWriterOption(values.Must(venc), "profile", "4444")
-    }
-    if codec == "dnxhr" {
-        GstWriterOption(values.Must(venc), "profile", "dnxhr_hqx")
-    }
-    if codec == "ffv1" {
-        GstWriterOption(values.Must(venc), "level", "3")
-        GstWriterOption(values.Must(venc), "slicecrc", "1")
-    }
-    if unported("engine_master:166", "call Gst.Element.set_state on Gst.Pipeline").Same(unported("engine_master:166", "enum value Gst.StateChangeReturn.FAILURE")) {
-        unported("engine_master:167", "call Gst.Element.set_state on Gst.Pipeline")
-        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "The master encoder could not start.")))
-    }
-    .Ok(made)
-}
-
-fn GstWriterOption(e Unported_Gst_Element, name String, valueValue String) void {
-    if !unported("engine_master:173", "call GLib.ObjectClass.find_property on GLib.ObjectClass").IsNone() {
-        unported("engine_master:173", "function Gst.Util.set_object_arg")
-    }
-}
-
-struct ffmpegWriterData {
-    proc streams.Subprocess
-    input streams.OutputStream
-    offsets cells.List<u64>
-    strides cells.List<i32>
-    frameSize u64
-}
-
-struct FfmpegWriter implements cells.Handle<FfmpegWriter> {
-    base Writer
-    cell cells.Cell<ffmpegWriterData>
-
-    fn Clone(self) FfmpegWriter { FfmpegWriter { base = self.base.Clone() cell = self.cell.Clone() } }
-
-    fn Same(self, other FfmpegWriter) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Proc(self) streams.Subprocess { cells.Read(self.cell, fn(data ffmpegWriterData) streams.Subprocess { data.proc.Clone() }) }
-
-    fn SetProc(self, value streams.Subprocess) void { self.cell.Edit(fn(&data ffmpegWriterData) void capture(value) { data.proc = value.Clone() }) }
-
-    fn Input(self) streams.OutputStream { cells.Read(self.cell, fn(data ffmpegWriterData) streams.OutputStream { data.input.Clone() }) }
-
-    fn SetInput(self, value streams.OutputStream) void { self.cell.Edit(fn(&data ffmpegWriterData) void capture(value) { data.input = value.Clone() }) }
-
-    fn Offsets(self) cells.List<u64> { cells.Read(self.cell, fn(data ffmpegWriterData) cells.List<u64> { data.offsets.Clone() }) }
-
-    fn SetOffsets(self, value cells.List<u64>) void { self.cell.Edit(fn(&data ffmpegWriterData) void capture(value) { data.offsets = value.Clone() }) }
-
-    fn Strides(self) cells.List<i32> { cells.Read(self.cell, fn(data ffmpegWriterData) cells.List<i32> { data.strides.Clone() }) }
-
-    fn SetStrides(self, value cells.List<i32>) void { self.cell.Edit(fn(&data ffmpegWriterData) void capture(value) { data.strides = value.Clone() }) }
-
-    fn FrameSize(self) u64 { cells.Read(self.cell, fn(data ffmpegWriterData) u64 { data.frameSize }) }
-
-    fn SetFrameSize(self, value u64) void { self.cell.Edit(fn(&data ffmpegWriterData) void capture(value) { data.frameSize = value }) }
-
-    fn Video(self, rgba cells.List<u16>) Result<bool, values.Fault> {
-        const data = values.NewOctets(values.IntOfU64(self.FrameSize()))
-        unported("engine_master:289", "function MasterPack.pack")
-        var failure Option<values.Fault> = .None
-        while true {
-            var written u64 = 0
-            var count i64 = 0
-            const got = self.Input().WriteAll(data, &count, streams.NoCancellable()) else fault {
-                failure = .Some(fault)
-                break
+        const frame = packFrame(rgba, self.width, self.height, self.layout, padded)
+        const unit = u64.From(media.MediaSecond()) * values.UlongOfI32(self.fpsD)
+        const start = scaled(values.UlongOfI64(self.frames), unit, values.UlongOfI32(self.fpsN))
+        const end = scaled(values.UlongOfI64(self.frames + 1), unit, values.UlongOfI32(self.fpsN))
+        self.frames += 1
+        match self.backend {
+            Gst(held): {
+                checkMaster(held.run.Pipeline) else fault { return .Err(fault) }
+                if !pushOctets(held.pictures, frame, start, end - start) return checkMaster(held.run.Pipeline)
+                .Ok(true)
             }
-            written = values.UlongOfI64(count)
-            break
-        }
-        match failure {
-            Some(e): {
-                var text Option<String> = .None
-                var failure2 Option<values.Fault> = .None
-                while true {
-                    var output Option<String> = .None
-                    var errors Option<String> = .None
-                    const got = self.Proc().CommunicateUtf8(.None, &output, &errors, streams.NoCancellable()) else fault {
-                        failure2 = .Some(fault)
-                        break
+            Ffmpeg(held): {
+                var written i64 = 0
+                match held.input.WriteAll(frame, &written, streams.NoCancellable()) {
+                    Ok(_): .Ok(true)
+                    Err(fault): {
+                        const words = cells.Strip(ffmpegErrors(held.program))
+                        .Err(ffmpegFault(strings.Copy(fault.Message) if words == "" else words))
                     }
-                    text = errors
-                    break
                 }
-                match failure2 {
-                    Some(ignored): {
-                        self.Proc().ForceExit()
+            }
+        }
+    }
+
+    fn audio(&self, sound samples.Singles, frames i32) Result<bool, values.Fault> {
+        if frames <= 0 return .Ok(true)
+        if self.rate <= 0 return .Ok(true)
+        const second = u64.From(media.MediaSecond())
+        const start = scaled(values.UlongOfI64(self.sampleCount), second, values.UlongOfI32(self.rate))
+        const end = scaled(values.UlongOfI64(self.sampleCount + i64.From(frames)), second, values.UlongOfI32(self.rate))
+        self.sampleCount += i64.From(frames)
+        match self.backend {
+            Gst(held): {
+                match held.sound {
+                    Some(source): {
+                        if !pushOctets(source, bytesOfFloats(sound.Slice(0, frames * 2)), start, end - start) return checkMaster(held.run.Pipeline)
                     }
                     None: {}
                 }
-                text = .Some(cells.Strip(cells.Or(text, "")))
-                return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.TrIn("singularity-montage", "FFmpeg failed: %s"), cells.OrEmpty(cells.CopyOption(text) if !cells.IsText(text, "") else .Some(strings.Copy(e.Message))))))
+                .Ok(true)
             }
-            None: {}
+            _: .Ok(true)
         }
-        .Ok(true)
     }
 
-    fn Audio(self, samplesValue samples.Singles, frames i32) Result<bool, values.Fault> {
-        .Ok(true)
-    }
-
-    fn Finish(self) Result<bool, values.Fault> {
-        var errText Option<String> = .None
-        var output Option<String> = .None
-        var errors Option<String> = .None
-        const got = self.Proc().CommunicateUtf8(.None, &output, &errors, streams.NoCancellable()) else fault { return .Err(fault) }
-        errText = errors
-        if !self.Proc().Successful() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.TrIn("singularity-montage", "FFmpeg failed: %s"), cells.Strip(cells.Or(errText, "")))))
+    fn finish(&self) Result<bool, values.Fault> {
+        match self.backend {
+            Gst(held): {
+                discard held.pictures.PushEnd()
+                match held.sound {
+                    Some(source): { discard source.PushEnd() }
+                    None: {}
+                }
+                const problem = waitEnd(held.run.Pipeline, -1, "")
+                discard held.run.Pipeline.SetState(.Null)
+                const reason = problem else { return .Ok(true) }
+                .Err(values.NewFault("GLib.IOError.FAILED", reason))
+            }
+            Ffmpeg(held): {
+                const words = ffmpegErrors(held.program)
+                if !held.program.Successful() return .Err(ffmpegFault(cells.Strip(words)))
+                .Ok(true)
+            }
         }
-        .Ok(true)
     }
 
-    fn Abort(self) void {
-        self.Proc().ForceExit()
-        var failure Option<values.Fault> = .None
-        while true {
-            const got = self.Input().Close(streams.NoCancellable()) else fault {
-                failure = .Some(fault)
-                break
+    fn abort(&self) void {
+        match self.backend {
+            Gst(held): { discard held.run.Pipeline.SetState(.Null) }
+            Ffmpeg(held): {
+                held.program.ForceExit()
+                match held.input.Close(streams.NoCancellable()) {
+                    Ok(_): {}
+                    Err(_): {}
+                }
+                match held.program.Wait(streams.NoCancellable()) {
+                    Ok(_): {}
+                    Err(_): {}
+                }
             }
-            const got2 = self.Proc().Wait(streams.NoCancellable()) else fault {
-                failure = .Some(fault)
-                break
-            }
-            break
         }
     }
 }
 
-fn NoFfmpegWriter() FfmpegWriter { FfmpegWriter { base = NoWriter() cell = cells.NullCell<ffmpegWriterData>() } }
+fn NoWriter() Writer { Writer { cell = cells.NullCell<writerData>() } }
 
-fn ffmpegWriterFields() ffmpegWriterData {
+/// A number of steps of a unit each, divided, without losing the high part.
+fn scaled(count u64, unit u64, by u64) u64 { count / by * unit + count % by * unit / by }
 
-    ffmpegWriterData {
-        proc = streams.NoSubprocess()
-        input = streams.NoOutputStream()
-        offsets = cells.NullList<u64>()
-        strides = cells.NullList<i32>()
-        frameSize = 0
-    }
+/// Gives bytes to an appsrc; false when it does not take them.
+fn pushOctets(source media.Element, data values.Octets, start u64, length u64) bool {
+    // SAFETY: data lives through the call, which copies its bytes.
+    unsafe { return source.PushMemory(u64.From(pointerAddress(data.Data())), values.UlongOfI32(data.Size()), start, length) }
 }
 
-fn freshFfmpegWriter() FfmpegWriter {
-    const cell0 = cells.NewCell(ffmpegWriterFields())
-    FfmpegWriter { base = Writer { cell = cells.NewCell(writerFields()) sort = .FfmpegWriter(cell0.Clone()) } cell = cell0 }
+fn checkMaster(whole media.Element) Result<bool, values.Fault> {
+    const reason = reportedProblem(whole) else { return .Ok(true) }
+    .Err(values.NewFault("GLib.IOError.FAILED", reason))
 }
 
-fn NewFfmpegWriter(path String, codec String, width i32, height i32, fpsN i32, fpsD i32, rate i32, audioFile Option<String>) Result<FfmpegWriter, values.Fault> {
-    const made = freshFfmpegWriter()
-    made.base.SetWidth(width)
-    made.base.SetHeight(height)
-    made.base.SetFpsN(fpsN)
-    made.base.SetFpsD(fpsD)
-    made.base.SetRate(rate)
-    made.base.SetLayout(MasterLayoutFor(codec))
-    const ff = FfmpegPath()
-    made.base.SetEncoder("FFmpeg " + FfmpegEncoder(codec))
-    const pix = "yuva444p10le" if made.base.Layout() == 2 else ("yuv444p10le" if made.base.Layout() == 1 else "yuv422p10le")
-    const cw = (width + 1) / 2 if made.base.Layout() == 0 else width
-    const luma = values.MulU64(values.MulU64(values.UlongOfI32(width), values.UlongOfI32(height)), 2)
-    const chroma = values.MulU64(values.MulU64(values.UlongOfI32(cw), values.UlongOfI32(height)), 2)
-    const items = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
-    items.Add(0)
-    items.Add(luma)
-    items.Add(values.AddU64(luma, chroma))
-    items.Add(values.AddU64(luma, values.MulU64(chroma, 2)))
-    made.SetOffsets(items.Clone())
-    made.SetStrides(cells.IntsOf([width * 2, cw * 2, cw * 2, width * 2]))
-    made.SetFrameSize(values.AddU64(values.AddU64(luma, values.MulU64(chroma, 2)), luma if made.base.Layout() == 2 else 0))
-    const colour = cells.TextsOf(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"])
-    var args = cells.TextsOf([cells.OrEmpty(ff), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", strings.Copy(pix), "-s", format.I32(width) + "x" + format.I32(height), "-framerate", format.I32(fpsN) + "/" + format.I32(fpsD)])
-    for a in colour.Items() {
-        args.Add(strings.Copy(a))
+/// Waits for the end of a pipeline and returns the error it stopped with, if any.
+/// Waits for the end of a pipeline and returns the error it stopped with, if any; a wait of -1 has no limit.
+fn waitEnd(whole media.Element, limit i64, late String) Option<String> {
+    const bus = whole.Bus() else { return .None }
+    const deadline = values.MonotonicMicros() + limit
+    while limit < 0 || values.MonotonicMicros() < deadline {
+        const message = bus.PopOutcome(1000000000) else { continue }
+        if message.Kind() == .Error return .Some(message.Problem().Text)
+        if message.Kind() == .End return .None
     }
-    for a2 in cells.TextsOf(["-i", "pipe:0"]).Items() {
-        args.Add(strings.Copy(a2))
+    .Some(strings.Copy(late))
+}
+
+fn ffmpegFault(reason String) values.Fault {
+    values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.TrIn("singularity-montage", "FFmpeg failed: %s"), reason))
+}
+
+/// What the program wrote about its errors, once it ended.
+fn ffmpegErrors(program streams.Subprocess) String {
+    const outputs = program.Communicate(values.NoOctets(), streams.NoCancellable()) else {
+        program.ForceExit()
+        return ""
     }
-    if !audioFile.IsNone() && rate > 0 {
-        for a3 in cells.TextsOf(["-f", "f32le", "-ar", format.I32(rate), "-ac", "2", "-i", cells.OrEmpty(audioFile), "-map", "0:v", "-map", "1:a", "-c:a", "pcm_s24le"]).Items() {
-            args.Add(strings.Copy(a3))
-        }
+    outputs.Errors.Text()
+}
+
+fn option(element media.Element, name String, value String) void {
+    if element.HasProperty(name) { discard element.Set(name, value) }
+}
+
+fn newWriter(encoder String, codec String, width i32, height i32, fpsN i32, fpsD i32, rate i32, $backend masterBackend) Writer {
+    Writer { cell = cells.NewCell(writerData {
+        encoder = strings.Copy(encoder)
+        width = width
+        height = height
+        fpsN = fpsN
+        fpsD = fpsD
+        rate = rate
+        layout = MasterLayoutFor(codec)
+        frames = 0
+        sampleCount = 0
+        backend = backend
+    }) }
+}
+
+fn openGst(path String, codec String, width i32, height i32, fpsN i32, fpsD i32, rate i32) Result<Writer, values.Fault> {
+    const element = GstElement(codec)
+    const layout = MasterLayoutFor(codec)
+    const pixels = "A444_10LE" if layout == 2 else ("Y444_10LE" if layout == 1 else "I422_10LE")
+    const room = frameSize(width, height, layout, 1) * 4
+    const text = cells.NewWriter()
+    text.Append("appsrc name=vsrc format=time block=true max-bytes=" + format.I64(room) + " caps=\"video/x-raw,format=" + pixels + ",width=" + format.I32(width) + ",height=" + format.I32(height) + ",framerate=" + format.I32(fpsN) + "/" + format.I32(fpsD) + ",pixel-aspect-ratio=1/1,interlace-mode=progressive,colorimetry=bt709\" ! " + element + " name=venc ! queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! mux.video_%u ")
+    if rate > 0 {
+        text.Append("appsrc name=asrc format=time block=true caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate=" + format.I32(rate) + ",channels=2,channel-mask=(bitmask)0x3\" ! audioconvert ! audio/x-raw,format=S24LE ! queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! mux.audio_%u ")
     }
-    args.Add("-c:v")
-    args.Add(FfmpegEncoder(codec))
-    if codec == "prores" {
-        for a3 in cells.TextsOf(["-profile:v", "3", "-vendor", "apl0"]).Items() {
-            args.Add(strings.Copy(a3))
-        }
-    }
-    if codec == "prores4444" {
-        for a3 in cells.TextsOf(["-profile:v", "4", "-vendor", "apl0"]).Items() {
-            args.Add(strings.Copy(a3))
-        }
-    }
-    if codec == "dnxhr" {
-        for a3 in cells.TextsOf(["-profile:v", "dnxhr_hqx"]).Items() {
-            args.Add(strings.Copy(a3))
-        }
-    }
+    text.Append(Muxer(codec) + " name=mux ! filesink name=output")
+    const made = pipelineFrom(text.Text()) else fault { return .Err(fault) }
+    const run = runPipeline($made)
+    const output = partOf(run.Pipeline, "output") else fault { return .Err(fault) }
+    discard output.SetText("location", path)
+    const pictures = partOf(run.Pipeline, "vsrc") else fault { return .Err(fault) }
+    const encoder = partOf(run.Pipeline, "venc") else fault { return .Err(fault) }
+    const sound = run.Pipeline.Find("asrc")
+    if codec == "prores" { option(encoder, "profile", "hq") }
+    if codec == "prores4444" { option(encoder, "profile", "4444") }
+    if codec == "dnxhr" { option(encoder, "profile", "dnxhr_hqx") }
     if codec == "ffv1" {
-        for a3 in cells.TextsOf(["-level", "3", "-slicecrc", "1"]).Items() {
-            args.Add(strings.Copy(a3))
-        }
+        option(encoder, "level", "3")
+        option(encoder, "slicecrc", "1")
     }
-    args.Add("-pix_fmt")
-    args.Add(strings.Copy(pix))
-    for a3 in colour.Items() {
-        args.Add(strings.Copy(a3))
+    if !run.Pipeline.SetState(.Playing) {
+        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "The master encoder could not start.")))
     }
-    args.Add("-f")
-    args.Add("matroska" if codec == "ffv1" else "mov")
-    args.Add(strings.Copy(path))
-    unported("engine_master:282", "function Posix.signal")
-    const got = streams.NewSubprocess(args, (1 | 8) | 16) else fault { return .Err(fault) }
-    made.SetProc(got.Clone())
-    made.SetInput(made.Proc().StdinPipe())
-    .Ok(made)
+    .Ok(newWriter("GStreamer " + element, codec, width, height, fpsN, fpsD, rate, .Gst(gstMaster { run = run pictures = pictures sound = sound })))
+}
+
+fn addAll(list cells.List<String>, words [String]) void {
+    for word in words { list.Add(strings.Copy(word)) }
+}
+
+fn openFfmpeg(path String, codec String, width i32, height i32, fpsN i32, fpsD i32, rate i32, audioFile Option<String>) Result<Writer, values.Fault> {
+    const layout = MasterLayoutFor(codec)
+    const pixels = "yuva444p10le" if layout == 2 else ("yuv444p10le" if layout == 1 else "yuv422p10le")
+    const colour = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+    const args = cells.Texts()
+    addAll(args, [cells.OrEmpty(FfmpegPath()), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", strings.Copy(pixels), "-s", format.I32(width) + "x" + format.I32(height), "-framerate", format.I32(fpsN) + "/" + format.I32(fpsD)])
+    addAll(args, colour)
+    addAll(args, ["-i", "pipe:0"])
+    if audioFile.IsSome() && rate > 0 {
+        addAll(args, ["-f", "f32le", "-ar", format.I32(rate), "-ac", "2", "-i", cells.OrEmpty(audioFile), "-map", "0:v", "-map", "1:a", "-c:a", "pcm_s24le"])
+    }
+    addAll(args, ["-c:v", FfmpegEncoder(codec)])
+    if codec == "prores" { addAll(args, ["-profile:v", "3", "-vendor", "apl0"]) }
+    if codec == "prores4444" { addAll(args, ["-profile:v", "4", "-vendor", "apl0"]) }
+    if codec == "dnxhr" { addAll(args, ["-profile:v", "dnxhr_hqx"]) }
+    if codec == "ffv1" { addAll(args, ["-level", "3", "-slicecrc", "1"]) }
+    addAll(args, ["-pix_fmt", strings.Copy(pixels)])
+    addAll(args, colour)
+    addAll(args, ["-f", "matroska" if codec == "ffv1" else "mov", strings.Copy(path)])
+    ignoreClosedPipes()
+    const program = streams.NewSubprocess(args, streams.StdinPipe() | streams.StdoutSilence() | streams.StderrPipe()) else fault { return .Err(fault) }
+    const input = program.StdinPipe()
+    .Ok(newWriter("FFmpeg " + FfmpegEncoder(codec), codec, width, height, fpsN, fpsD, rate, .Ffmpeg(ffmpegMaster { program = program input = input })))
 }
 
 @threadlocal
@@ -563,7 +294,9 @@ fn FfmpegPath() Option<String> {
     if !forced.IsNone() && !cells.IsText(forced, "") {
         return cells.CopyOption(forced) if values.IsExecutable(cells.OrEmpty(forced)) else .None
     }
-    return unported("engine_master:8", "function GLib.Environment.find_program_in_path")
+    const found = gio.FindProgramInPath("ffmpeg")
+    if found == "" return .None
+    .Some(found)
 }
 
 fn ForcedBackend() String {
@@ -586,36 +319,24 @@ fn Muxer(codec String) String {
     return "matroskamux" if codec == "ffv1" else "qtmux"
 }
 
-fn GstReady(codec String) bool {
-    const enc = unported("engine_master:36", "function Gst.ElementFactory.find")
-    const mux = unported("engine_master:37", "function Gst.ElementFactory.find")
-    if enc.IsNone() || mux.IsNone() || unported("engine_master:38", "function Gst.ElementFactory.find").IsNone() return false
-    for t in unported("engine_master:39", "call Gst.ElementFactory.get_static_pad_templates on Gst.ElementFactory?").Items() {
-        if unported("engine_master:40", "member Gst.StaticPadTemplate.direction of Gst.StaticPadTemplate?").Same(unported("engine_master:40", "enum value Gst.PadDirection.SRC")) && !unported("engine_master:40", "call Gst.ElementFactory.can_sink_any_caps on Gst.ElementFactory?") return false
-    }
-    return true
-}
+fn GstReady(codec String) bool { media.HasElement("audioconvert") && media.ElementFeeds(GstElement(codec), Muxer(codec)) }
 
 fn FfmpegReady(codec String) bool {
-    const ff = FfmpegPath()
-    if ff.IsNone() return false
+    const program = FfmpegPath() else { return false }
     if EncodersCache().IsNone() {
-        var listing Option<String> = .Some("")
-        var failure Option<values.Fault> = .None
-        while true {
-            const argv = cells.TextsOf([cells.OrEmpty(ff), "-hide_banner", "-encoders"])
-            unported("engine_master:52", "function GLib.Process.spawn_sync")
-            break
-        }
-        match failure {
-            Some(e): {
-                listing = .Some("")
+        var listing = ""
+        match streams.NewSubprocess(cells.TextsOf([program, "-hide_banner", "-encoders"]), streams.StdoutPipe() | streams.StderrSilence()) {
+            Ok(run): {
+                match run.Communicate(values.NoOctets(), streams.NoCancellable()) {
+                    Ok(outputs): { listing = outputs.Output.Text() }
+                    Err(_): {}
+                }
             }
-            None: {}
+            Err(_): {}
         }
-        SetEncodersCache(cells.CopyOption(listing))
+        SetEncodersCache(.Some(listing))
     }
-    return strings.Contains(cells.OrEmpty(EncodersCache()), " " + FfmpegEncoder(codec) + " ")
+    strings.Contains(cells.OrEmpty(EncodersCache()), " " + FfmpegEncoder(codec) + " ")
 }
 
 fn Reset() void {
@@ -658,15 +379,10 @@ fn MasterLayoutFor(codec String) i32 {
     return 0
 }
 
-fn Open(path String, codec String, width i32, height i32, fpsN i32, fpsD i32, rate i32, audioFile Option<String>) Result<Writer, values.Fault> {
-    const subject = Backend(codec)
-    if subject == "gstreamer" {
-        const got = NewGstWriter(path, codec, width, height, fpsN, fpsD, rate) else fault { return .Err(fault) }
-        return .Ok(got.base.Clone())
-    }
-    if subject == "ffmpeg" {
-        const got = NewFfmpegWriter(path, codec, width, height, fpsN, fpsD, rate, audioFile) else fault { return .Err(fault) }
-        return .Ok(got.base.Clone())
-    }
-    return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", InstallHint()))
+/// Opens a master file with the encoder the system offers for a codec.
+fn OpenMaster(path String, codec String, width i32, height i32, fpsN i32, fpsD i32, rate i32, audioFile Option<String>) Result<Writer, values.Fault> {
+    const backend = Backend(codec)
+    if backend == "gstreamer" return openGst(path, codec, width, height, fpsN, fpsD, rate)
+    if backend == "ffmpeg" return openFfmpeg(path, codec, width, height, fpsN, fpsD, rate, audioFile)
+    .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", InstallHint()))
 }

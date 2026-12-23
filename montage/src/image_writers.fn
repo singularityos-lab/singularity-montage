@@ -148,31 +148,7 @@ fn Tag(b values.Octets, id u32, typeValue u32, count u32, valueValue u32) void {
     }
 }
 
-fn Half(valueValue f64) u16 {
-    const f = unported("io_image_writers:130", "pointer")
-    const sign = (f >> 16) & 0x8000
-    const exponent = values.IntOfU32((f >> 23) & 0xFF) - 127 + 15
-    var mantissa = f & 0x7FFFFF
-    if ((f >> 23) & 0xFF) == 0xFF {
-        return values.UshortOfU32((sign | 0x7C00) | values.UintOfI32(0x200 if mantissa != 0 else 0))
-    }
-    if exponent >= 31 return values.UshortOfU32(sign | 0x7C00)
-    if exponent <= 0 {
-        if exponent < -10 return values.UshortOfU32(sign)
-        mantissa = mantissa | 0x800000
-        const shift = values.UintOfI32(14 - exponent)
-        var halfM = mantissa >> shift
-        if ((mantissa >> values.SubU32(shift, 1)) & 1) != 0 {
-            halfM = values.AddU32(halfM, 1)
-        }
-        return values.UshortOfU32(sign | halfM)
-    }
-    var hv = (sign | values.ShlU32(values.UintOfI32(exponent), 10)) | (mantissa >> 13)
-    if (mantissa & 0x1000) != 0 {
-        hv = values.AddU32(hv, 1)
-    }
-    return values.UshortOfU32(hv)
-}
+fn Half(value f64) u16 { nativeHalf(value) }
 
 fn Cstr(b values.Octets, s String) void {
     b.AddAll(values.OctetsOfText(s))
@@ -217,7 +193,7 @@ fn Exr(img rasters.FloatImage, path String, primaries String) Result<bool, value
     Attribute(header, "lineOrder", "lineOrder", values.OctetsOfInts([0]))
     const one = values.NewOctets(0)
     const f1 = 1.0
-    Le32(one, unported("io_image_writers:191", "pointer"))
+    Le32(one, floatBits(f1))
     Attribute(header, "pixelAspectRatio", "float", one)
     const center = values.NewOctets(0)
     Le32(center, 0)
@@ -228,8 +204,7 @@ fn Exr(img rasters.FloatImage, path String, primaries String) Result<bool, value
     const chroma = values.NewOctets(0)
     const cv = samples.DoublesOf([p.Rx, p.Ry, p.Gx, p.Gy, p.Bx, p.By, p.Wx, p.Wy])
     for d in cv.Items() {
-        const fv = values.Single(d)
-        Le32(chroma, unported("io_image_writers:203", "pointer"))
+        Le32(chroma, floatBits(d))
     }
     Attribute(header, "chromaticities", "chromaticities", chroma)
     header.AddAll(z)

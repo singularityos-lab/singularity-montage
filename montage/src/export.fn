@@ -1,9 +1,12 @@
 package montage
 
+import sinty
 import sinty.cells
+import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
 import sinty.jsondoc
+import sinty.media
 import sinty.numeric
 import sinty.platform
 import sinty.rasters
@@ -362,6 +365,7 @@ struct exportJobData {
     started i64
     elapsed i64
     cancelled i32
+    home Option<Home>
     progressEvent cells.Signal<f64>
     finishedEvent cells.Signal<exportJobFinished>
 }
@@ -443,19 +447,21 @@ struct ExportJob implements cells.Handle<ExportJob> {
     }
 
     fn IsCancelled(self) bool {
-        return unported("engine_export:400", "function GLib.AtomicInt.get") != 0
+        self.Cancelled() != 0
     }
 
     fn Cancel(self) void {
-        unported("engine_export:396", "function GLib.AtomicInt.set")
+        self.SetCancelled(1)
     }
 
+    /// Keeps how far the work is and tells the interface.
     fn Report(self, f f64) void {
         self.SetFraction(f)
-        const owner = self.Clone()
-        discard sit.AddIdle(200, fn() bool capture($owner) {
-            owner.EmitProgress(owner.Fraction())
-            return false
+        self.cell.With(fn(data exportJobData) void capture(f) {
+            match data.home {
+                Some(home): home.Send(f)
+                None: {}
+            }
         })
     }
 
@@ -495,20 +501,25 @@ struct ExportJob implements cells.Handle<ExportJob> {
         .Ok(true)
     }
 
+    /// Exports on another thread and tells the interface how it ended.
     fn Run(self) void {
-        const failure = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
-        var failure2 Option<values.Fault> = .None
-        while true {
-            unported("engine_export:429", "function Singularity.Async.run")
-            break
-        }
-        match failure2 {
-            Some(e): {
-                values.Warn(e.Message)
+        const told = self.Clone()
+        var home Option<Home> = .Some(NewHome(fn(fraction f64) void capture($told) { told.EmitProgress(fraction) }))
+        self.cell.Edit(fn(&data exportJobData) void capture(&home) { data.home = replace home with .None })
+        const failure = cells.NewCell<Option<String>>(.None)
+        const found = failure.Clone()
+        const worker = self.Clone()
+        const owner = self.Clone()
+        discard sinty.RunInThread(fn() void capture($worker, $found) {
+            match worker.RunSync() {
+                Ok(_): {}
+                Err(fault): { found.Edit(fn(&kept Option<String>) void capture(fault) { kept = .Some(strings.Copy(fault.Message)) }) }
             }
-            None: {}
-        }
-        self.EmitFinished(failure.Get().IsNone(), failure.Get())
+        }, fn() void capture($owner, $failure) {
+            const problem = cells.Read(failure, fn(kept Option<String>) Option<String> { cells.CopyOption(kept) })
+            owner.cell.Edit(fn(&data exportJobData) void { data.home = .None })
+            owner.EmitFinished(problem.IsNone(), problem)
+        })
     }
 
     fn RangeStart(self) i64 {
@@ -737,7 +748,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
         var writer = NoWriter()
         var failure Option<values.Fault> = .None
         while true {
-            const got = Open(cells.OrEmpty(tmp.GetPath()), self.Settings().Preset().Vcodec(), w, h, self.FpsN(), self.FpsD(), self.Seq().SampleRate(), audioFile) else fault {
+            const got = OpenMaster(cells.OrEmpty(tmp.GetPath()), self.Settings().Preset().Vcodec(), w, h, self.FpsN(), self.FpsD(), self.Seq().SampleRate(), audioFile) else fault {
                 failure = .Some(fault)
                 break
             }
@@ -768,9 +779,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
                     const img = self.Frame(r, t, w, h)
                     const words = ColorPipelineEncodeRgba16(img, "sdr")
                     if self.Settings().Preset().Vcodec() == "prores4444" {
-                        for k in range(0, w * h, 1) {
-                            words.Set(k * 4 + 3, values.UshortOfF64(values.Single(numeric.Clamp(img.Data().At(k * 4 + 3), 0.0, 1.0) * 65535.0)))
-                        }
+                        alphaWords(words, img, 0.0)
                     }
                     const done = writer.Video(words) else fault {
                         failure2 = .Some(fault)
@@ -865,8 +874,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
                 const audio = samples.NewSingles(count * 2)
                 mixer.Render(sample, count, audio)
                 sample = next
-                const bytes = values.NewOctets(count * 8)
-                unported("engine_export:668", "function GLib.Memory.copy")
+                const bytes = bytesOfFloats(audio)
                 var written u64 = 0
                 var count2 i64 = 0
                 const got2 = stream.WriteAll(bytes, &count2, streams.NoCancellable()) else fault {
@@ -908,6 +916,20 @@ struct ExportJob implements cells.Handle<ExportJob> {
         if container == "mp3" return ""
         if container == "ogg" return "oggmux"
         return "mp4mux"
+    }
+
+    /// Writes the chapter marks into a container that holds them.
+    fn nameChapters(self, muxer media.Element, length i64) void {
+        const marks = self.Chapters()
+        if marks.Size() == 0 return
+        var chapters = col.NewVec<media.MediaChapter>()
+        for i in range(0, marks.Size(), 1) {
+            const mark = marks.At(i)
+            const title = mark.Name() if mark.Name() != "" else i18n.Fill1(i18n.TrIn("singularity-montage", "Chapter %d"), format.I32(i + 1))
+            const stop i64 = marks.At(i + 1).Time() if i + 1 < marks.Size() else length
+            chapters.Push(media.MediaChapter { Start = mark.Time() Stop = stop Title = title })
+        }
+        discard muxer.SetChapters(chapters)
     }
 
     fn ExportGst(self, gain f64) Result<bool, values.Fault> {
@@ -984,72 +1006,53 @@ struct ExportJob implements cells.Handle<ExportJob> {
         } else {
             desc.Append("filesink name=output")
         }
-        const pipeline = unported("engine_export:744", "cast from Gst.Element? to Gst.Pipeline")
+        const built = pipelineFrom(desc.Text()) else fault { return .Err(fault) }
+        const run = runPipeline($built)
         const tmp = self.Staging()
-        unported("engine_export:746", "call GLib.Object.set on Gst.Element?")
+        const output = partOf(run.Pipeline, "output") else fault { return .Err(fault) }
+        discard output.SetText("location", cells.OrEmpty(tmp.GetPath()))
         self.SetEncoderUsed(cells.OrEmpty(cells.CopyOption(vencName) if !cells.IsText(vencName, "") else .Some(p.Acodec())))
-        var vsrc Unported_Gst_App_Src_ = .None
-        var asrc Unported_Gst_App_Src_ = .None
-        var tsrc Unported_Gst_App_Src_ = .None
         const np = self.FpsN()
         const nd = self.FpsD()
-        if video {
-            vsrc = .Some(unported("engine_export:751", "cast from Gst.Element? to Gst.App.Src"))
-            unported("engine_export:752", "assignment to Gst.App.Src.caps")
-            const venc = unported("engine_export:755", "call Gst.Bin.get_by_name on Gst.Pipeline")
-            Configure(values.Must(venc), p.Vcodec(), p, kbps)
+        const vsrc = run.Pipeline.Find("vsrc")
+        const asrc = run.Pipeline.Find("asrc")
+        const tsrc = run.Pipeline.Find("tsrc")
+        match vsrc {
+            Some(source): {
+                const spoken = ",colorimetry=bt2100-pq" if p.Transfer() == "pq" else (",colorimetry=bt2100-hlg" if p.Transfer() == "hlg" else ",colorimetry=sRGB")
+                discard source.Set("caps", "video/x-raw,format=" + ("RGBA64_LE" if p.Depth() > 8 else "RGBA") + ",width=" + format.I32(w) + ",height=" + format.I32(h) + ",framerate=" + format.I32(np) + "/" + format.I32(nd) + ",pixel-aspect-ratio=1/1" + spoken)
+            }
+            None: {}
         }
-        if audio {
-            asrc = .Some(unported("engine_export:759", "cast from Gst.Element? to Gst.App.Src"))
-            unported("engine_export:760", "assignment to Gst.App.Src.caps")
-            const aenc = unported("engine_export:761", "call Gst.Bin.get_by_name on Gst.Pipeline")
-            if !aenc.IsNone() {
-                const spec = unported("engine_export:763", "call GLib.ObjectClass.find_property on GLib.ObjectClass")
-                if !spec.IsNone() && p.Acodec() != "flac" {
-                    const bps = p.Abitrate() if p.Acodec() == "mp3" else p.Abitrate() * 1000
-                    if unported("engine_export:766", "member GLib.ParamSpec.value_type of GLib.ParamSpec?").Same(jsondoc.ValueKind.Int) {
-                        unported("engine_export:766", "call GLib.Object.set on Gst.Element?")
-                    } else {
-                        if unported("engine_export:767", "member GLib.ParamSpec.value_type of GLib.ParamSpec?") == unported("engine_export:767", "typeof") {
-                            unported("engine_export:767", "call GLib.Object.set on Gst.Element?")
-                        }
-                    }
+        match run.Pipeline.Find("venc") {
+            Some(encoder): Configure(encoder, cells.OrEmpty(vencName), p.Vcodec(), p, kbps)
+            None: {}
+        }
+        match asrc {
+            Some(source): { discard source.Set("caps", "audio/x-raw,format=F32LE,layout=interleaved,rate=" + format.I32(self.Seq().SampleRate()) + ",channels=2,channel-mask=(bitmask)0x3") }
+            None: {}
+        }
+        match run.Pipeline.Find("aenc") {
+            Some(encoder): {
+                if p.Acodec() != "flac" && encoder.IsWhole("bitrate") {
+                    discard encoder.Set("bitrate", format.I32(p.Abitrate() if p.Acodec() == "mp3" else p.Abitrate() * 1000))
                 }
             }
+            None: {}
         }
-        if embed {
-            tsrc = .Some(unported("engine_export:771", "cast from Gst.Element? to Gst.App.Src"))
-        }
-        const muxElement = unported("engine_export:772", "call Gst.Bin.get_by_name on Gst.Pipeline")
-        if self.Settings().Chapters() && unported("engine_export:773", "type test Gst.TocSetter") {
-            const marks = self.Chapters()
-            if marks.Size() > 0 {
-                const toc = unported("engine_export:776", "new Gst.Toc (Gst.Toc)")
-                const edition = unported("engine_export:777", "new Gst.TocEntry (Gst.TocEntry)")
-                for i in range(0, marks.Size(), 1) {
-                    const chapter = unported("engine_export:779", "new Gst.TocEntry (Gst.TocEntry)")
-                    const cend i64 = marks.At(i + 1).Time() if i + 1 < marks.Size() else e - s
-                    unported("engine_export:781", "call Gst.TocEntry.set_start_stop_times on Gst.TocEntry")
-                    const tags = unported("engine_export:782", "new Gst.TagList (Gst.TagList.empty)")
-                    unported("engine_export:783", "call Gst.TagList.add on Gst.TagList")
-                    unported("engine_export:784", "call Gst.TocEntry.set_tags on Gst.TocEntry")
-                    unported("engine_export:785", "call Gst.TocEntry.append_sub_entry on Gst.TocEntry")
+        match run.Pipeline.Find("mux") {
+            Some(muxer): {
+                if self.Settings().Chapters() { self.nameChapters(muxer, e - s) }
+                if muxer.TakesTags() {
+                    discard muxer.AddTag("title", self.Seq().Name(), false)
+                    discard muxer.AddTag("encoder", "Montage", false)
                 }
-                unported("engine_export:787", "call Gst.Toc.append_entry on Gst.Toc")
-                unported("engine_export:788", "call Gst.TocSetter.set_toc on Gst.TocSetter")
             }
+            None: {}
         }
-        if unported("engine_export:791", "type test Gst.TagSetter") {
-            const tags = unported("engine_export:792", "new Gst.TagList (Gst.TagList.empty)")
-            unported("engine_export:793", "call Gst.TagList.add on Gst.TagList")
-            unported("engine_export:794", "call Gst.TagList.add on Gst.TagList")
-            unported("engine_export:795", "call Gst.TagSetter.merge_tags on Gst.TagSetter")
-        }
-        if unported("engine_export:797", "call Gst.Element.set_state on Gst.Pipeline").Same(unported("engine_export:797", "enum value Gst.StateChangeReturn.FAILURE")) {
-            unported("engine_export:798", "call Gst.Element.set_state on Gst.Pipeline")
+        if !run.Pipeline.SetState(.Playing) {
             return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "The encoder pipeline could not start.")))
         }
-        const bus = unported("engine_export:801", "call Gst.Pipeline.get_bus on Gst.Pipeline")
         const r = self.MakeRenderer(w, h) if video else NoRenderer()
         const mixer = NewAudioMixer(self.Project(), self.Seq(), self.Seq().SampleRate(), false)
         mixer.SetMasterGainDb(gain)
@@ -1058,102 +1061,65 @@ struct ExportJob implements cells.Handle<ExportJob> {
         const lastSample = mixer.ToSample(e)
         var failure Option<String> = .None
         var cancelledNow = false
-        var left Option<values.Fault> = .None
-        while true {
-            if !tsrc.IsNone() {
+        match tsrc {
+            Some(source): {
                 for c in SubtitlesAll(self.Seq()).Items() {
                     if c.End() <= s || c.Start() >= e continue
-                    const buf = unported("engine_export:814", "new Gst.Buffer (Gst.Buffer.wrapped)")
-                    unported("engine_export:815", "assignment to Gst.Buffer.pts")
-                    unported("engine_export:816", "assignment to Gst.Buffer.duration")
-                    unported("engine_export:817", "call Gst.App.Src.push_buffer on Gst.App.Src?")
+                    discard pushOctets(source, values.OctetsOfText(c.Text()), values.UlongOfI64(values.MaxLong(0, c.Start() - s)), values.UlongOfI64(values.MinLong(e, c.End()) - values.MaxLong(s, c.Start())))
                 }
-                unported("engine_export:819", "emission of Gst.App.Src.end_of_stream")
+                discard source.PushEnd()
             }
-            var i i64 = 0
-            while !self.IsCancelled() {
-                const msg = unported("engine_export:823", "call Gst.Bus.pop_filtered on Gst.Bus")
-                if !msg.IsNone() {
-                    var err = values.NoFault()
-                    var debug Option<String> = .None
-                    unported("engine_export:827", "call Gst.Message.parse_error on Gst.Message?")
-                    failure = .Some(strings.Copy(err.Message))
-                    break
-                }
-                const moreVideo = video && i < frames
-                const moreAudio = audio && sample < lastSample
-                if !moreVideo && !moreAudio break
-                const t = s + FromFrames(i, np, nd)
-                if moreVideo {
-                    const img = self.Frame(r, t, w, h)
-                    var buf Unported_Gst_Buffer_ = .None
-                    if p.Depth() > 8 {
-                        const words = ColorPipelineEncodeRgba16(img, p.Transfer())
-                        const bytes = values.NewOctets(words.Size() * 2)
-                        unported("engine_export:841", "function GLib.Memory.copy")
-                        buf = .Some(unported("engine_export:842", "new Gst.Buffer (Gst.Buffer.wrapped)"))
-                    } else {
-                        buf = .Some(unported("engine_export:844", "new Gst.Buffer (Gst.Buffer.wrapped)"))
-                    }
-                    unported("engine_export:846", "assignment to Gst.Buffer.pts")
-                    unported("engine_export:847", "assignment to Gst.Buffer.duration")
-                    if !unported("engine_export:848", "call Gst.App.Src.push_buffer on Gst.App.Src?").Same(unported("engine_export:848", "enum value Gst.FlowReturn.OK")) break
-                }
-                if moreAudio {
-                    var next i64 = mixer.ToSample(s + FromFrames(i + 1, np, nd)) if video else sample + 4096
-                    next = values.MinLong(next, lastSample)
-                    const count = values.IntOfI64(next - sample)
-                    if count > 0 {
-                        const data = samples.NewSingles(count * 2)
-                        mixer.Render(sample, count, data)
-                        const bytes = values.NewOctets(count * 8)
-                        unported("engine_export:858", "function GLib.Memory.copy")
-                        const buf = unported("engine_export:859", "new Gst.Buffer (Gst.Buffer.wrapped)")
-                        unported("engine_export:860", "assignment to Gst.Buffer.pts")
-                        unported("engine_export:861", "assignment to Gst.Buffer.duration")
-                        if !unported("engine_export:862", "call Gst.App.Src.push_buffer on Gst.App.Src?").Same(unported("engine_export:862", "enum value Gst.FlowReturn.OK")) break
-                    }
-                    sample = next
-                }
-                i = i + 1
-                const done = values.RealOfI64(i) / values.RealOfI64(frames) if video else values.RealOfI64(sample - mixer.ToSample(s)) / numeric.Max(1.0, values.RealOfI64(lastSample - mixer.ToSample(s)))
-                self.Report(0.15 + 0.85 * numeric.Clamp(done, 0.0, 1.0))
-            }
-            cancelledNow = self.IsCancelled()
-            if failure.IsNone() && !cancelledNow {
-                if !vsrc.IsNone() {
-                    unported("engine_export:872", "emission of Gst.App.Src.end_of_stream")
-                }
-                if !asrc.IsNone() {
-                    unported("engine_export:873", "emission of Gst.App.Src.end_of_stream")
-                }
-                const msg = unported("engine_export:874", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-                if msg.IsNone() {
-                    failure = .Some(i18n.TrIn("singularity-montage", "The encoder did not finish in time."))
-                } else {
-                    if unported("engine_export:876", "member Gst.Message.type of Gst.Message?").Same(unported("engine_export:876", "enum value Gst.MessageType.ERROR")) {
-                        var err = values.NoFault()
-                        var debug Option<String> = .None
-                        unported("engine_export:879", "call Gst.Message.parse_error on Gst.Message?")
-                        failure = .Some(strings.Copy(err.Message))
-                    }
-                }
-            }
-            break
+            None: {}
         }
-        unported("engine_export:884", "call Gst.Element.set_state on Gst.Pipeline")
+        var i i64 = 0
+        while !self.IsCancelled() {
+            failure = reportedProblem(run.Pipeline)
+            if failure.IsSome() break
+            const moreVideo = video && i < frames
+            const moreAudio = audio && sample < lastSample
+            if !moreVideo && !moreAudio break
+            const t = s + FromFrames(i, np, nd)
+            if moreVideo {
+                const img = self.Frame(r, t, w, h)
+                const start = values.UlongOfI64(t - s)
+                const length = values.UlongOfI64(FromFrames(i + 1, np, nd) - FromFrames(i, np, nd))
+                if p.Depth() > 8 {
+                    const words = ColorPipelineEncodeRgba16(img, p.Transfer())
+                    if !pushInto(vsrc, words.Octets, start, length) break
+                } else {
+                    if !pushInto(vsrc, ColorPipelineEncodeRgba8(img, true), start, length) break
+                }
+            }
+            if moreAudio {
+                var next i64 = mixer.ToSample(s + FromFrames(i + 1, np, nd)) if video else sample + 4096
+                next = values.MinLong(next, lastSample)
+                const count = values.IntOfI64(next - sample)
+                if count > 0 {
+                    const data = samples.NewSingles(count * 2)
+                    mixer.Render(sample, count, data)
+                    if !pushInto(asrc, bytesOfFloats(data), values.UlongOfI64(mixer.ToTime(sample) - s), values.UlongOfI64(mixer.ToTime(next) - mixer.ToTime(sample))) break
+                }
+                sample = next
+            }
+            i = i + 1
+            const done = values.RealOfI64(i) / values.RealOfI64(frames) if video else values.RealOfI64(sample - mixer.ToSample(s)) / numeric.Max(1.0, values.RealOfI64(lastSample - mixer.ToSample(s)))
+            self.Report(0.15 + 0.85 * numeric.Clamp(done, 0.0, 1.0))
+        }
+        cancelledNow = self.IsCancelled()
+        if failure.IsNone() && !cancelledNow {
+            endOf(vsrc)
+            endOf(asrc)
+            failure = waitEnd(run.Pipeline, 300000000, i18n.TrIn("singularity-montage", "The encoder did not finish in time."))
+        }
+        discard run.Pipeline.SetState(.Null)
         if !r.IsNull() {
             r.Close()
         }
         mixer.Close()
         if !failure.IsNone() || cancelledNow {
-            var failure2 Option<values.Fault> = .None
-            while true {
-                const got = tmp.Delete() else fault {
-                    failure2 = .Some(fault)
-                    break
-                }
-                break
+            match tmp.Delete() {
+                Ok(_): {}
+                Err(_): {}
             }
             if cancelledNow {
                 return .Err(values.NewFault("GLib.IOError.CANCELLED", i18n.TrIn("singularity-montage", "Export cancelled.")))
@@ -1181,6 +1147,7 @@ fn exportJobFields() exportJobData {
         started = 0
         elapsed = 0
         cancelled = 0
+        home = .None
         progressEvent = cells.NewSignal<f64>()
         finishedEvent = cells.NewSignal<exportJobFinished>()
     }
@@ -1500,26 +1467,20 @@ fn HardwareDisabled() bool {
 }
 
 fn SetHardwareDecoding(enabled bool) void {
-    const registry = unported("engine_export:205", "function Gst.Registry.get")
-    for feature in unported("engine_export:206", "call Gst.Registry.get_feature_list on Gst.Registry").Items() {
-        const f = unported("engine_export:207", "cast from Gst.PluginFeature to Gst.ElementFactory")
-        const klass = cells.Or(unported("engine_export:208", "call Gst.ElementFactory.get_metadata on Gst.ElementFactory"), "")
-        if !strings.Contains(klass, "Decoder") || !strings.Contains(klass, "Video") continue
-        if !IsHardware(cells.OrEmpty(unported("engine_export:210", "call Gst.Object.get_name on Gst.ElementFactory"))) continue
+    const factories = media.ElementFactories()
+    for at in range(0, factories.Len(), 1) {
+        const factory = col.At(factories, at)
+        if !strings.Contains(factory.Class, "Decoder") || !strings.Contains(factory.Class, "Video") continue
+        if !IsHardware(factory.Name) continue
         if !enabled {
-            unported("engine_export:211", "call Gst.PluginFeature.set_rank on Gst.ElementFactory")
-        } else {
-            if unported("engine_export:212", "call Gst.PluginFeature.get_rank on Gst.ElementFactory").Same(unported("engine_export:212", "enum value Gst.Rank.NONE")) {
-                unported("engine_export:212", "call Gst.PluginFeature.set_rank on Gst.ElementFactory")
-            }
+            discard media.SetElementRank(factory.Name, 0)
+            continue
         }
+        if media.ElementRank(factory.Name) == 0 { discard media.SetElementRank(factory.Name, 257) }
     }
 }
 
-fn Exists(name String) bool {
-    const f = unported("engine_export:217", "function Gst.ElementFactory.find")
-    return !f.IsNone()
-}
+fn Exists(name String) bool { media.HasElement(name) }
 
 fn Candidates(codec String, hardware bool) cells.List<String> {
     var hw = cells.Texts()
@@ -1602,72 +1563,86 @@ fn Audio(codec String) Option<String> {
     return .None
 }
 
-fn Configure(enc Unported_Gst_Element, codec String, p ExportPreset, kbps i32) void {
-    const name = unported("engine_export:289", "call Gst.Object.get_name on Gst.ElementFactory?")
-    const qualityMode = kbps <= 0
-    if cells.IsText(name, "x264enc") {
-        unported("engine_export:293", "call GLib.Object.set on Gst.Element")
+/// The quantizer for a quality of 0 to 100, between two bounds.
+fn quantizer(top f64, step f64, quality i32, least f64) i32 {
+    values.IntOfF64(numeric.Clamp(top - f64.From(quality) * step, least, top))
+}
+
+/// Gives an encoder its speed and its rate or quality.
+fn Configure(enc media.Element, name String, codec String, p ExportPreset, kbps i32) void {
+    const quality = kbps <= 0
+    const threads = numeric.MinInt(8, numeric.ProcessorCount())
+    if name == "x264enc" {
+        option(enc, "speed-preset", "4")
+        option(enc, "key-int-max", "120")
         if codec == "h264-lossless" {
-            unported("engine_export:294", "call GLib.Object.set on Gst.Element")
-        } else {
-            if qualityMode {
-                unported("engine_export:295", "call GLib.Object.set on Gst.Element")
-            } else {
-                unported("engine_export:296", "call GLib.Object.set on Gst.Element")
-            }
+            option(enc, "pass", "4")
+            option(enc, "quantizer", "0")
+            return
         }
-    }
-    if cells.IsText(name, "x265enc") {
-        unported("engine_export:299", "call GLib.Object.set on Gst.Element")
-        if !qualityMode {
-            unported("engine_export:300", "call GLib.Object.set on Gst.Element")
-        } else {
-            unported("engine_export:301", "call GLib.Object.set on Gst.Element")
+        if quality {
+            option(enc, "pass", "4")
+            option(enc, "quantizer", format.I32(quantizer(51.0, 0.4, p.Quality(), 0.0)))
+            return
         }
+        option(enc, "bitrate", format.I32(kbps))
+        return
     }
-    if cells.IsText(name, "openh264enc") {
-        unported("engine_export:304", "call GLib.Object.set on Gst.Element")
-    }
-    if cells.IsText(name, "vp9enc") || cells.IsText(name, "vp8enc") {
-        unported("engine_export:308", "call GLib.Object.set on Gst.Element")
-        if !qualityMode {
-            unported("engine_export:309", "call GLib.Object.set on Gst.Element")
-        } else {
-            unported("engine_export:310", "call GLib.Object.set on Gst.Element")
+    if name == "x265enc" {
+        option(enc, "speed-preset", "4")
+        if !quality {
+            option(enc, "bitrate", format.I32(kbps))
+            return
         }
+        option(enc, "qp", format.I32(quantizer(51.0, 0.4, p.Quality(), 0.0)))
+        return
     }
-    if cells.IsText(name, "svtav1enc") {
-        unported("engine_export:313", "call GLib.Object.set on Gst.Element")
-        if !qualityMode {
-            unported("engine_export:314", "call GLib.Object.set on Gst.Element")
-        } else {
-            unported("engine_export:315", "call GLib.Object.set on Gst.Element")
-        }
+    if name == "openh264enc" {
+        option(enc, "bitrate", format.I32(numeric.MaxInt(kbps, 2000) * 1000))
+        return
     }
-    if cells.IsText(name, "av1enc") {
-        unported("engine_export:318", "call GLib.Object.set on Gst.Element")
-        if !qualityMode {
-            unported("engine_export:319", "call GLib.Object.set on Gst.Element")
+    if name == "vp9enc" || name == "vp8enc" {
+        option(enc, "deadline", "1")
+        option(enc, "cpu-used", "4")
+        option(enc, "threads", format.I32(threads))
+        if !quality {
+            option(enc, "target-bitrate", format.I32(kbps * 1000))
+            return
         }
+        option(enc, "end-usage", "2")
+        option(enc, "cq-level", format.I32(quantizer(63.0, 0.55, p.Quality(), 0.0)))
+        return
     }
-    if !cells.IsText(name, "x264enc") && !cells.IsText(name, "x265enc") && !cells.IsText(name, "openh264enc") && !cells.IsText(name, "vp9enc") && !cells.IsText(name, "vp8enc") && !cells.IsText(name, "svtav1enc") && !cells.IsText(name, "av1enc") {
-        while true {
-            const spec = unported("engine_export:322", "call GLib.ObjectClass.find_property on GLib.ObjectClass")
-            if !spec.IsNone() && !qualityMode {
-                const v = unported("engine_export:324", "new void (GLib.Value)")
-                if unported("engine_export:325", "member GLib.ParamSpec.value_type of GLib.ParamSpec?") == unported("engine_export:325", "typeof") {
-                    unported("engine_export:325", "call GLib.Value.set_uint on GLib.Value")
-                } else {
-                    if unported("engine_export:326", "member GLib.ParamSpec.value_type of GLib.ParamSpec?").Same(jsondoc.ValueKind.Int) {
-                        unported("engine_export:326", "call GLib.Value.set_int on GLib.Value")
-                    } else {
-                        break
-                    }
-                }
-                unported("engine_export:328", "call GLib.Object.set_property on Gst.Element")
-            }
-            break
+    if name == "svtav1enc" {
+        option(enc, "preset", "10")
+        if !quality {
+            option(enc, "target-bitrate", format.I32(kbps))
+            return
         }
+        option(enc, "crf", format.I32(quantizer(63.0, 0.5, p.Quality(), 1.0)))
+        return
+    }
+    if name == "av1enc" {
+        option(enc, "cpu-used", "8")
+        option(enc, "threads", format.I32(threads))
+        if !quality { option(enc, "target-bitrate", format.I32(kbps)) }
+        return
+    }
+    if !quality && enc.IsWhole("bitrate") { option(enc, "bitrate", format.I32(kbps)) }
+}
+
+/// Gives bytes to a source that may not be there; false when it does not take them.
+fn pushInto(source Option<media.Element>, data values.Octets, start u64, length u64) bool {
+    match source {
+        Some(known): pushOctets(known, data, start, length)
+        None: false
+    }
+}
+
+fn endOf(source Option<media.Element>) void {
+    match source {
+        Some(known): { discard known.PushEnd() }
+        None: {}
     }
 }
 

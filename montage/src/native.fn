@@ -369,7 +369,7 @@ fn NewSession(project Project) Session {
     made.SetLockFile(dir.GetChild(made.IdValue() + ".lock"))
     var failure Option<values.Fault> = .None
     while true {
-        const done = values.WriteFile(cells.OrEmpty(made.LockFile().GetPath()), values.OctetsOfText(format.I32(unported("io_native:64", "cast from Posix.pid_t to int")))) else fault {
+        const done = values.WriteFile(cells.OrEmpty(made.LockFile().GetPath()), values.OctetsOfText(format.I32(processNumber()))) else fault {
             failure = .Some(fault)
             break
         }
@@ -386,7 +386,7 @@ fn NewSession(project Project) Session {
 }
 
 fn SessionRecoveryDir() platform.File {
-    return platform.FileForPath(values.JoinPath([unported("io_native:74", "function GLib.Environment.get_user_state_dir"), "singularity-montage", "recovery"]))
+    return platform.FileForPath(values.JoinPath([userStateDirectory(), "singularity-montage", "recovery"]))
 }
 
 fn SessionOrphans() cells.List<Recoverable> {
@@ -522,4 +522,10 @@ fn Load(file platform.File) Result<Project, values.Fault> {
     }
     const got6 = ProjectParse(data.Text()) else fault { return .Err(fault) }
     return .Ok(got6.Clone())
+}
+
+fn userStateDirectory() String {
+    const named = cells.OrEmpty(values.EnvironmentText("XDG_STATE_HOME"))
+    if strings.StartsWith(named, "/") return named
+    values.HomeDirectory() + "/.local/state"
 }

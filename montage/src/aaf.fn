@@ -60,7 +60,7 @@ struct Out implements cells.Handle<Out> {
         if n <= 0 return
         const b = values.NewOctets(n)
         if i32.From(v) != 0 {
-            unported("io_aaf:93", "function GLib.Memory.set")
+            for at in range(0, n, 1) { b.Set(at, v) }
         }
         self.Bytes().AddAll(b)
     }

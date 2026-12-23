@@ -554,7 +554,7 @@ fn PlanDuck(snapshot Project, sequenceId String, amountDb f64, progress Progress
     while i < total {
         const n = values.IntOfI64(values.MinLong(i64.From(block), total - i))
         mixer.Render(i, n, buf)
-        unported("engine_analysis:376", "function GLib.Memory.copy")
+        all.Write(values.IntOfI64(i) * 2, buf, 0, n * 2)
         if !progress.IsNull() {
             discard progress.Call(values.RealOfI64(i) / values.RealOfI64(total))
         }

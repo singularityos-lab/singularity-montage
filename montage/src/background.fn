@@ -180,7 +180,7 @@ struct ProxyManager implements cells.Handle<ProxyManager> {
             const message = bus.PopOutcome(200000000)
             if duration > 0 {
                 match run.Pipeline.Position() {
-                    Some(at): home.Send(numeric.Clamp(values.RealOfI64(at) / values.RealOfI64(duration), 0.0, 1.0))
+                    Some(at): { home.Send(numeric.Clamp(values.RealOfI64(at) / values.RealOfI64(duration), 0.0, 1.0)) }
                     None: {}
                 }
             }

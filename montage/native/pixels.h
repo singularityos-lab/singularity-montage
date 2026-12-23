@@ -47,3 +47,4 @@ void montage_floats_of_bytes (float *result, const uint8_t *source, int count);
 uint32_t montage_float_bits (double value);
 void montage_pack_frame (const uint8_t *words, int width, int height, int layout, int padded, uint8_t *result);
 int64_t montage_frame_size (int width, int height, int layout, int padded);
+void montage_straight (uint8_t *result, const uint8_t *source, int count);

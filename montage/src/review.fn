@@ -74,7 +74,7 @@ fn Html(s Sequence, videoName String) String {
 }
 
 fn Me() String {
-    return values.UserName() + "@" + unported("io_review:107", "function GLib.Environment.get_host_name")
+    return values.UserName() + "@" + machineName()
 }
 
 fn LockDir(project platform.File) platform.File {
@@ -209,4 +209,10 @@ fn MergeFromDisk(mine Project, project platform.File) Result<i32, values.Fault> 
         }
     }
     return .Ok(taken)
+}
+
+/// The name of the machine on the network.
+fn machineName() String {
+    const name = values.ReadFile("/proc/sys/kernel/hostname") else { return "localhost" }
+    cells.Strip(name.Text())
 }

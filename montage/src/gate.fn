@@ -15,6 +15,7 @@ extern c fn gateWait(gate u64, microseconds i64) void as montage_gate_wait
 extern c fn gateWake(gate u64) void as montage_gate_wake
 extern c fn openReaders(change i32) i32 as montage_open_readers
 extern c fn lowerPriority(nice i32) void as montage_lower_priority
+extern c fn processNumber() i32 as getpid
 extern c fn rest(microseconds i64) void as montage_rest
 extern c fn ignoreClosedPipes() void as montage_ignore_closed_pipes
 

@@ -1207,3 +1207,18 @@ void montage_pack_frame (const uint8_t *words, int width, int height, int layout
     planes (width, height, layout, padded, offsets, strides);
     montage_master_pack ((const uint16_t *) (const void *) words, width, height, layout, result, offsets, strides);
 }
+
+/* Turns premultiplied ARGB pixels into straight RGBA bytes. */
+void montage_straight (uint8_t *result, const uint8_t *source, int count) {
+    for (int i = 0; i < count; i++) {
+        const uint8_t *from = source + (size_t) i * 4;
+        uint8_t *to = result + (size_t) i * 4;
+        int alpha = from[3];
+        for (int c = 0; c < 3; c++) {
+            int value = from[2 - c];
+            if (alpha != 0 && alpha != 255) value = (value * 255 + alpha / 2) / alpha;
+            to[c] = (uint8_t) (value > 255 ? 255 : value);
+        }
+        to[3] = (uint8_t) alpha;
+    }
+}

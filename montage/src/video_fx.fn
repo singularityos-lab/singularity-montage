@@ -416,7 +416,7 @@ fn GstFilterApply(e Effect, img rasters.FloatImage, ctx FxContext) void {
     }
     match kept.filter.Process(img, ctx.SourceTime()) {
         Ok(_): {}
-        Err(fault): values.Warn("filter " + element + ": " + fault.Message)
+        Err(fault): { values.Warn("filter " + element + ": " + fault.Message) }
     }
 }
 

@@ -1,5 +1,6 @@
 package montage
 
+import sinty.drawing
 import sinty.rasters
 import sinty.samples
 import sinty.values
@@ -22,6 +23,7 @@ extern c fn nativeFloatsOfBytes(result *f32, source *const u8, count i32) void a
 extern c fn floatBits(value f64) u32 as montage_float_bits
 extern c fn nativePackFrame(words *const u8, width i32, height i32, layout i32, padded i32, result *u8) void as montage_pack_frame
 extern c fn frameSize(width i32, height i32, layout i32, padded i32) i64 as montage_frame_size
+extern c fn nativeStraight(result *u8, source *const u8, count i32) void as montage_straight
 extern c fn nativePlane(plane *f32, data *const u8, count i32) void as montage_plane
 extern c fn nativeRows(result *u8, source *const u8, row i32, stride i32, rows i32) void as montage_rows
 extern c fn nativeStabilize(pixels *f32, source *const f32, width i32, height i32, x f64, y f64, angle f64, zoom f64) void as montage_stabilize
@@ -123,5 +125,15 @@ fn packFrame(words Words, width i32, height i32, layout i32, padded bool) values
     const source = words.Octets
     // SAFETY: words holds four words a pixel and the result has the size the layout asks for.
     unsafe { nativePackFrame(pointerCast<*const u8>(source.Data()), width, height, layout, whole(padded), pointerCast<*u8>(result.Data())) }
+    result
+}
+
+/// The pixels of a picture as red, green, blue and alpha bytes, the colors not multiplied by the alpha.
+fn straightBytes(picture drawing.Picture) values.Octets {
+    const count = picture.Width() * picture.Height()
+    const drawn = picture.Load().Octets()
+    const result = values.NewOctets(count * 4)
+    // SAFETY: both lists hold four bytes for every pixel.
+    unsafe { nativeStraight(pointerCast<*u8>(result.Data()), pointerCast<*const u8>(drawn.Data()), count) }
     result
 }

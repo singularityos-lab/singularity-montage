@@ -89,7 +89,7 @@ struct videoReaderData {
 
     fn drop(&self) void {
         match self.decoder {
-            Some(_): discard openReaders(-1)
+            Some(_): { discard openReaders(-1) }
             None: {}
         }
     }
@@ -139,7 +139,7 @@ struct VideoReader implements cells.Handle<VideoReader> {
 
     fn isOpen(self) bool { cells.Read(self.cell, fn(data videoReaderData) bool { data.decoder.IsSome() }) }
 
-    fn pipeline(self) Option<media.Element> { cells.Read(self.cell, fn(data videoReaderData) Option<media.Element> { decoderPipeline(data.decoder) }) }
+    fn whole(self) Option<media.Element> { cells.Read(self.cell, fn(data videoReaderData) Option<media.Element> { decoderPipeline(data.decoder) }) }
 
     fn sink(self) Option<media.Element> { cells.Read(self.cell, fn(data videoReaderData) Option<media.Element> { decoderSink(data.decoder) }) }
 
@@ -157,7 +157,7 @@ struct VideoReader implements cells.Handle<VideoReader> {
         const ready = waitReady(whole, 20000000) else fault { return .Err(fault) }
         if !ready return .Err(values.NewFault("GLib.IOError.TIMED_OUT", i18n.TrIn("singularity-montage", "The video decoder did not answer in time.")))
         match whole.Duration() {
-            Some(length): self.SetMediaDuration(length)
+            Some(length): { self.SetMediaDuration(length) }
             None: {}
         }
         discard whole.SetState(.Playing)
@@ -165,7 +165,7 @@ struct VideoReader implements cells.Handle<VideoReader> {
     }
 
     fn checkBus(self) Result<bool, values.Fault> {
-        const whole = self.pipeline() else { return .Ok(true) }
+        const whole = self.whole() else { return .Ok(true) }
         const problem = reportedProblem(whole) else { return .Ok(true) }
         .Err(values.NewFault("Gst.StreamError", problem))
     }
@@ -187,9 +187,11 @@ struct VideoReader implements cells.Handle<VideoReader> {
         const stream = values.LongOfU64(sample.StreamTime(sample.Pts()))
         f.SetPts(stream if stream >= 0 else pts)
         match sample.Picture() {
-            Some(shape): if shape.RateNum > 0 && shape.RateDen > 0 {
-                const length = values.LongOfF64(1000000000.0 * f64.From(shape.RateDen) / f64.From(shape.RateNum))
-                self.cell.Edit(fn(&data videoReaderData) void capture(length) { data.frameLength = length })
+            Some(shape): {
+                if shape.RateNum > 0 && shape.RateDen > 0 {
+                    const length = values.LongOfF64(1000000000.0 * f64.From(shape.RateDen) / f64.From(shape.RateNum))
+                    self.cell.Edit(fn(&data videoReaderData) void capture(length) { data.frameLength = length })
+                }
             }
             None: {}
         }
@@ -215,7 +217,7 @@ struct VideoReader implements cells.Handle<VideoReader> {
         self.setEos(false)
         self.setCurrent(NoFrame())
         self.setUpcoming(NoFrame())
-        const whole = self.pipeline() else { return .Ok(true) }
+        const whole = self.whole() else { return .Ok(true) }
         if !whole.Seek(1.0, flushingSeek() | keyframeSeek(), values.MaxLong(0, t), -1) {
             return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "Couldn't position the video.")))
         }
@@ -340,8 +342,8 @@ fn decoderFor(uri String, branch String, audio bool, overrides String) Result<op
     if overrides != "" { discard source.SetInner("keyframedec", "overrides", overrides) }
     var made Option<media.Element> = .None
     match media.ParseBin(branch) {
-        Ok(bin): made = .Some($bin)
-        Err(reason): return .Err(values.NewFault("Gst.ParseError", reason))
+        Ok(bin): { made = .Some($bin) }
+        Err(reason): { return .Err(values.NewFault("Gst.ParseError", reason)) }
     }
     const bin = made else { return .Err(missingDecoder()) }
     const sink = bin.Find("sink") else { return .Err(missingDecoder()) }
@@ -389,7 +391,7 @@ struct AudioReader implements cells.Handle<AudioReader> {
 
     fn bufferEnd(self) i64 { cells.Read(self.cell, fn(data audioReaderData) i64 { data.bufferStart + i64.From(data.buffered) }) }
 
-    fn pipeline(self) Option<media.Element> { cells.Read(self.cell, fn(data audioReaderData) Option<media.Element> { decoderPipeline(data.decoder) }) }
+    fn whole(self) Option<media.Element> { cells.Read(self.cell, fn(data audioReaderData) Option<media.Element> { decoderPipeline(data.decoder) }) }
 
     fn open(self) Result<bool, values.Fault> {
         const branch = "audioconvert ! audioresample ! audio/x-raw,format=F32LE,layout=interleaved,rate=" + format.I32(self.Rate()) + ",channels=2 ! appsink name=sink sync=false max-buffers=8 enable-last-sample=false"
@@ -414,7 +416,7 @@ struct AudioReader implements cells.Handle<AudioReader> {
             data.buffered = 0
             data.bufferStart = frame
         })
-        const whole = self.pipeline() else { return .Ok(true) }
+        const whole = self.whole() else { return .Ok(true) }
         const t = values.LongOfF64(values.RealOfI64(frame) * 1000000000.0 / f64.From(rate))
         if !whole.Seek(1.0, flushingSeek() | accurateSeek(), t, -1) {
             return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "Couldn't position the audio.")))
@@ -462,7 +464,7 @@ struct AudioReader implements cells.Handle<AudioReader> {
             output.Write(skip * 2, rest, 0, rest.Size())
             return .Ok(true)
         }
-        if self.pipeline().IsNone() {
+        if self.whole().IsNone() {
             const opened = self.open() else fault { return .Err(fault) }
             discard opened
             if self.silent() return .Ok(true)

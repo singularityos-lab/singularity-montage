@@ -532,20 +532,15 @@ struct Renderer implements cells.Handle<Renderer> {
         var failure Option<values.Fault> = .None
         while true {
             const file = platform.FileForUri(m.Uri())
-            var pixbuf = unported("engine_renderer:368", "new Gdk.Pixbuf (Gdk.Pixbuf.from_file_at_scale)")
-            if !true {
-                pixbuf = unported("engine_renderer:369", "call Gdk.Pixbuf.add_alpha on Gdk.Pixbuf")
+            const opened = drawing.OpenPicture(cells.OrEmpty(file.GetPath())) else fault {
+                failure = .Some(fault)
+                break
             }
+            const picture = opened.Scaled(w, h)
             const f = NewFrame()
-            f.SetWidth(pixbuf.Width())
-            f.SetHeight(pixbuf.Height())
-            f.SetBytes(values.NewOctets(f.Width() * f.Height() * 4))
-            const px = unported("engine_renderer:374", "call Gdk.Pixbuf.get_pixels_with_length on Gdk.Pixbuf")
-            var y = 0
-            while y < f.Height() {
-                f.Bytes().Write(y * f.Width() * 4, px, y * unported("engine_renderer:375", "member Gdk.Pixbuf.rowstride of Gdk.Pixbuf"), f.Width() * 4)
-                y += 1
-            }
+            f.SetWidth(picture.Width())
+            f.SetHeight(picture.Height())
+            f.SetBytes(straightBytes(picture))
             const img = ColorPipelineToWorking(f, "sdr", primaries, self.Working())
             self.Stills().Set(strings.Copy(key), img.Clone())
             return img.Copy()

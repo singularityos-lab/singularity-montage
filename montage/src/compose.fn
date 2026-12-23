@@ -89,28 +89,21 @@ fn mixColors(target rasters.FloatImage, other rasters.FloatImage, amount f64) vo
 }
 
 fn transitionCode(kind String) i32 {
-    match kind {
-        "wipe": 1
-        "push": 2
-        "slide": 3
-        "iris": 4
-        "clock": 5
-        "barn": 6
-        "zoom": 7
-        "dip": 8
-        "additive": 9
-        _: 0
+    const kinds = ["wipe", "push", "slide", "iris", "clock", "barn", "zoom", "dip", "additive"]
+    var code = 1
+    for known in kinds {
+        if kind == known return code
+        code += 1
     }
+    0
 }
 
 fn directionCode(kind String, direction String) i32 {
-    match direction {
-        "right": 1
-        "up": 2
-        "down": 3
-        "left": 0
-        _: 0 if kind == "wipe" else 3
-    }
+    if direction == "left" return 0
+    if direction == "right" return 1
+    if direction == "up" return 2
+    if direction == "down" return 3
+    0 if kind == "wipe" else 3
 }
 
 /// The picture of a transition between two others at some progress; a missing one is empty.

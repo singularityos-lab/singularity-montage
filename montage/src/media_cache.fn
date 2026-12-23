@@ -1,8 +1,8 @@
 package montage
 
+import sinty
 import sinty.cells
 import sinty.drawing
-import sinty.fibers
 import sinty.numeric
 import sinty.platform
 import sinty.rasters
@@ -159,11 +159,29 @@ struct MediaCache implements cells.Handle<MediaCache> {
         cells.Read(self.cell, fn(data mediaCacheData) cells.Signal<bool> { data.readyEvent.Clone() }).Disconnect(id)
     }
 
+    /// Does a job on another thread and keeps what it found.
     fn Submit(self, job CacheJob) void {
         const owner = self.Clone()
-        const job2 = job.Clone()
-        fibers.Start(fn() void capture($owner, $job2) {
-            discard owner.Run(job2)
+        const work = job.Clone()
+        const peaks = cells.NewCell(NoPeaks())
+        const thumb = cells.NewCell(drawing.NoPicture())
+        const foundPeaks = peaks.Clone()
+        const foundThumb = thumb.Clone()
+        const done = job.Clone()
+        discard sinty.RunInThread(fn() void capture($work, $peaks, $thumb) {
+            if work.Kind() == "peaks" {
+                const made = MediaCacheComputePeaks(work.Uri())
+                peaks.Edit(fn(&value Peaks) void capture(made) { value = made.Clone() })
+                return
+            }
+            const made = MediaCacheComputeThumb(work.Uri(), work.Time())
+            thumb.Edit(fn(&value drawing.Picture) void capture(made) { value = made.Clone() })
+        }, fn() void capture($owner, $foundPeaks, $foundThumb, $done) {
+            const madePeaks = cells.Read(foundPeaks, fn(value Peaks) Peaks { value.Clone() })
+            const madeThumb = cells.Read(foundThumb, fn(value drawing.Picture) drawing.Picture { value.Clone() })
+            if !madePeaks.IsNull() { owner.Peaks().Set(done.Uri(), madePeaks) }
+            if !madeThumb.IsNull() { owner.Thumbs().Set(done.Key(), madeThumb) }
+            owner.EmitReady()
         })
     }
 
@@ -193,15 +211,6 @@ struct MediaCache implements cells.Handle<MediaCache> {
             self.Submit(job)
         }
         return drawing.NoPicture()
-    }
-
-    fn Run(self, job CacheJob) Unported_Singularity_Async_Apply {
-        if job.Kind() == "peaks" {
-            const p = MediaCacheComputePeaks(job.Uri())
-            return unported("engine_media_cache:76", "lambda for Singularity.Async.Apply")
-        }
-        const t = MediaCacheComputeThumb(job.Uri(), job.Time())
-        return unported("engine_media_cache:82", "lambda for Singularity.Async.Apply")
     }
 }
 
@@ -262,8 +271,7 @@ fn MediaCacheComputePeaks(uri String) Peaks {
         }
         data = got.Clone()
         if true && data.Size() % 4 == 0 {
-            p.SetValues(samples.NewSingles(data.Size() / 4))
-            unported("engine_media_cache:95", "function GLib.Memory.copy")
+            p.SetValues(floatsOfBytes(data))
             return p
         }
         break
@@ -311,8 +319,7 @@ fn MediaCacheComputePeaks(uri String) Peaks {
             p.Values().Set(i, valuesValue.At(i))
         }
         discard values.MakeDirectories(MediaCacheDir("peaks"))
-        const bytes = values.NewOctets(p.Values().Size() * 4)
-        unported("engine_media_cache:128", "function GLib.Memory.copy")
+        const bytes = bytesOfFloats(p.Values())
         const done = values.WriteFile(file, bytes) else fault {
             failure2 = .Some(fault)
             break
@@ -354,7 +361,13 @@ fn MediaCacheComputeThumb(uri String, time i64) drawing.Picture {
         const h = 72
         const w = numeric.MaxInt(2, values.IntOfF64(f64.From(h) * f64.From(m.Width()) / f64.From(numeric.MaxInt(1, m.Height())))) & (~1)
         var img = rasters.NoFloatImage()
-        if m.Still() return unported("engine_media_cache:151", "new Gdk.Pixbuf (Gdk.Pixbuf.from_file_at_scale)")
+        if m.Still() {
+            const opened = drawing.OpenPicture(cells.OrEmpty(platform.FileForUri(uri).GetPath())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return opened.Scaled(w, h)
+        }
         const reader = NewVideoReader(uri, w, h, false)
         const got2 = reader.FrameAt(values.MinLong(time, values.MaxLong(0, m.Duration() - 50000000))) else fault {
             failure = .Some(fault)

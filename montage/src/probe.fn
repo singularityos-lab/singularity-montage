@@ -61,7 +61,7 @@ fn Probe(uri String) Result<MediaItem, values.Fault> {
         }
     }
     match info.Tags() {
-        Some(tags): readTags(m, tags)
+        Some(tags): { readTags(m, tags) }
         None: {}
     }
     var failure Option<values.Fault> = .None
@@ -109,12 +109,12 @@ fn readVideo(m MediaItem, v media.VideoStreamInfo) void {
         m.SetFpsD(1)
     }
     match capsField(v.Caps, "colorimetry") {
-        Some(found): m.SetColorimetry(found)
+        Some(found): { m.SetColorimetry(found) }
         None: {}
     }
     const pixels = cells.OrEmpty(capsField(v.Caps, "format"))
     if strings.Contains(pixels, "10") || strings.Contains(pixels, "12") || strings.Contains(pixels, "16") { m.SetDepth(10) }
-    const depth = values.ParseInt(cells.OrEmpty(capsField(v.Caps, "bit-depth-luma")))
+    const depth = numeric.ParseInt(cells.OrEmpty(capsField(v.Caps, "bit-depth-luma")))
     if depth > 8 { m.SetDepth(depth) }
     m.SetTransfer(TransferOf(m.Colorimetry()))
 }
@@ -145,7 +145,7 @@ fn capsField(caps String, name String) Option<String> {
 
 fn readTag(m MediaItem, tags media.TagList, tag String, key String) void {
     match tags.Text(tag) {
-        Some(found): m.Metadata().Set(key, found)
+        Some(found): { m.Metadata().Set(key, found) }
         None: {}
     }
 }
