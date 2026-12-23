@@ -71,7 +71,7 @@ struct frameCacheData {
     diskLimit i64
     disk platform.File
     clock i64
-    mutex i32
+    gate Gate
     hits i32
     diskHits i32
     misses i32
@@ -112,9 +112,7 @@ struct FrameCache implements cells.Handle<FrameCache> {
 
     fn SetClock(self, value i64) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.clock = value }) }
 
-    fn Mutex(self) i32 { cells.Read(self.cell, fn(data frameCacheData) i32 { data.mutex }) }
-
-    fn SetMutex(self, value i32) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.mutex = value }) }
+    fn gate(self) Gate { cells.Read(self.cell, fn(data frameCacheData) Gate { data.gate.Clone() }) }
 
     fn Hits(self) i32 { cells.Read(self.cell, fn(data frameCacheData) i32 { data.hits }) }
 
@@ -133,22 +131,22 @@ struct FrameCache implements cells.Handle<FrameCache> {
     }
 
     fn Contains(self, key String) bool {
-        discard 0
+        self.gate().Enter()
         const r = self.Memory().Has(key)
-        discard 0
+        self.gate().Leave()
         if r return true
         return !self.Disk().IsNull() && self.Entry(key).QueryExists()
     }
 
     fn Lookup(self, key String, width i32, height i32) rasters.FloatImage {
-        discard 0
+        self.gate().Enter()
         var f = values.ValueOr<CachedFrame>(self.Memory().Get(key), NoCachedFrame())
         if !f.IsNull() {
             self.SetClock(self.Clock() + 1)
             f.SetUsed(self.Clock())
             self.SetHits(self.Hits() + 1)
         }
-        discard 0
+        self.gate().Leave()
         if f.IsNull() && !self.Disk().IsNull() {
             f = self.ReadDisk(key)
             if !f.IsNull() {
@@ -163,11 +161,10 @@ struct FrameCache implements cells.Handle<FrameCache> {
             return rasters.NoFloatImage()
         }
         const img = rasters.NewFloatImage(f.Width(), f.Height())
-        const lut = Table8()
-        const n = f.Width() * f.Height() * 4
-        for i in range(0, n, 1) {
-            img.Data().Set(i, values.Single(f64.From(f.Pixels().At(i)) / 255.0) if (i & 3) == 3 else lut.At(i32.From(f.Pixels().At(i))))
-        }
+        const pixels = img.Data()
+        const kept = f.Pixels()
+        // SAFETY: both lists live through the call and hold a picture of the same size.
+        unsafe { nativeFromBytes(pixels.Data(0), pointerCast<*const u8>(kept.Data()), pixelsOf(img)) }
         return img
     }
 
@@ -183,7 +180,7 @@ struct FrameCache implements cells.Handle<FrameCache> {
     }
 
     fn Remember(self, key String, f CachedFrame) void {
-        discard 0
+        self.gate().Enter()
         self.SetClock(self.Clock() + 1)
         f.SetUsed(self.Clock())
         if !self.Memory().Has(key) {
@@ -202,7 +199,7 @@ struct FrameCache implements cells.Handle<FrameCache> {
                 discard self.Memory().Unset(k)
             }
         }
-        discard 0
+        self.gate().Leave()
     }
 
     fn WriteDisk(self, key String, f CachedFrame) void {
@@ -295,10 +292,10 @@ struct FrameCache implements cells.Handle<FrameCache> {
     }
 
     fn ClearMemory(self) void {
-        discard 0
+        self.gate().Enter()
         self.Memory().Clear()
         self.SetMemoryBytes(0)
-        discard 0
+        self.gate().Leave()
     }
 
     fn DiskUsage(self) i64 {
@@ -406,7 +403,7 @@ fn frameCacheFields() frameCacheData {
         diskLimit = i64.From(4 * 1024 * 1024 * 1024)
         disk = platform.NoFile()
         clock = 0
-        mutex = 0
+        gate = NewGate()
         hits = 0
         diskHits = 0
         misses = 0

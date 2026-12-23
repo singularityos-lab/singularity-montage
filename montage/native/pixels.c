@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 
 #include "pixels.h"
+#include "master_pack.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -1167,4 +1168,42 @@ void montage_plane (float *plane, const uint8_t *data, int count) {
 /* Packs rows of a picture whose lines may be longer than they need to be. */
 void montage_rows (uint8_t *result, const uint8_t *source, int row, int stride, int rows) {
     for (int y = 0; y < rows; y++) memcpy (result + (size_t) y * row, source + (size_t) y * stride, (size_t) row);
+}
+
+void montage_bytes_of_floats (uint8_t *result, const float *source, int count) { memcpy (result, source, (size_t) count * 4); }
+
+void montage_floats_of_bytes (float *result, const uint8_t *source, int count) { memcpy (result, source, (size_t) count * 4); }
+
+uint32_t montage_float_bits (double value) {
+    float single = (float) value;
+    uint32_t bits;
+    memcpy (&bits, &single, 4);
+    return bits;
+}
+
+static int row_bytes (int bytes, int padded) { return padded ? (bytes + 3) & ~3 : bytes; }
+
+static size_t planes (int width, int height, int layout, int padded, size_t offsets[4], int strides[4]) {
+    int chroma = layout == 0 ? (width + 1) / 2 : width;
+    strides[0] = strides[3] = row_bytes (width * 2, padded);
+    strides[1] = strides[2] = layout == 0 && padded ? row_bytes (width, 1) : row_bytes (chroma * 2, padded);
+    offsets[0] = 0;
+    offsets[1] = (size_t) strides[0] * height;
+    offsets[2] = offsets[1] + (size_t) strides[1] * height;
+    offsets[3] = offsets[2] + (size_t) strides[2] * height;
+    return offsets[3] + (layout == 2 ? (size_t) strides[3] * height : 0);
+}
+
+/* The bytes of a ten bit frame: 4:2:2, 4:4:4 or 4:4:4 with alpha, its rows padded to four bytes or not. */
+int64_t montage_frame_size (int width, int height, int layout, int padded) {
+    size_t offsets[4];
+    int strides[4];
+    return (int64_t) planes (width, height, layout, padded, offsets, strides);
+}
+
+void montage_pack_frame (const uint8_t *words, int width, int height, int layout, int padded, uint8_t *result) {
+    size_t offsets[4];
+    int strides[4];
+    planes (width, height, layout, padded, offsets, strides);
+    montage_master_pack ((const uint16_t *) (const void *) words, width, height, layout, result, offsets, strides);
 }

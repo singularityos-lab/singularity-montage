@@ -42,3 +42,8 @@ uint16_t montage_half (double value);
 void montage_half_rows (uint8_t *result, const float *pixels, int width, const int *channels);
 void montage_plane (float *plane, const uint8_t *data, int count);
 void montage_rows (uint8_t *result, const uint8_t *source, int row, int stride, int rows);
+void montage_bytes_of_floats (uint8_t *result, const float *source, int count);
+void montage_floats_of_bytes (float *result, const uint8_t *source, int count);
+uint32_t montage_float_bits (double value);
+void montage_pack_frame (const uint8_t *words, int width, int height, int layout, int padded, uint8_t *result);
+int64_t montage_frame_size (int width, int height, int layout, int padded);

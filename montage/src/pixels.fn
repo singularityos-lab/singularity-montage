@@ -17,6 +17,11 @@ extern c fn nativeMatte(pixels *f32, count i32) void as montage_matte
 extern c fn nativeLumaKey(pixels *f32, count i32, low f64, high f64, soft f64, invert i32) void as montage_luma_key
 extern c fn nativeMorphAlpha(pixels *f32, width i32, height i32, radius i32) void as montage_morph_alpha
 extern c fn nativeMask(pixels *f32, plane *const f32, width i32, height i32, opacity f64, invert i32, subtract i32) void as montage_mask
+extern c fn nativeBytesOfFloats(result *u8, source *const f32, count i32) void as montage_bytes_of_floats
+extern c fn nativeFloatsOfBytes(result *f32, source *const u8, count i32) void as montage_floats_of_bytes
+extern c fn floatBits(value f64) u32 as montage_float_bits
+extern c fn nativePackFrame(words *const u8, width i32, height i32, layout i32, padded i32, result *u8) void as montage_pack_frame
+extern c fn frameSize(width i32, height i32, layout i32, padded i32) i64 as montage_frame_size
 extern c fn nativePlane(plane *f32, data *const u8, count i32) void as montage_plane
 extern c fn nativeRows(result *u8, source *const u8, row i32, stride i32, rows i32) void as montage_rows
 extern c fn nativeStabilize(pixels *f32, source *const f32, width i32, height i32, x f64, y f64, angle f64, zoom f64) void as montage_stabilize
@@ -95,3 +100,28 @@ struct Words {
 fn NewWords(length i32) Words { Words { Octets = values.NewOctets(length * 2) } }
 
 fn NoWords() Words { Words { Octets = values.NoOctets() } }
+
+/// The numbers as they lie in memory.
+fn bytesOfFloats(list samples.Singles) values.Octets {
+    const result = values.NewOctets(list.Size() * 4)
+    // SAFETY: the result has room for every number of the list.
+    unsafe { nativeBytesOfFloats(pointerCast<*u8>(result.Data()), floatsOf(list), list.Size()) }
+    result
+}
+
+fn floatsOfBytes(data values.Octets) samples.Singles {
+    const result = samples.NewSingles(data.Size() / 4)
+    if result.IsEmpty() return result
+    // SAFETY: the data holds four bytes for every number of the result.
+    unsafe { nativeFloatsOfBytes(result.Data(0), pointerCast<*const u8>(data.Data()), result.Size()) }
+    result
+}
+
+/// The packed bytes of a deep picture for an encoder.
+fn packFrame(words Words, width i32, height i32, layout i32, padded bool) values.Octets {
+    const result = values.NewOctets(values.IntOfI64(frameSize(width, height, layout, whole(padded))))
+    const source = words.Octets
+    // SAFETY: words holds four words a pixel and the result has the size the layout asks for.
+    unsafe { nativePackFrame(pointerCast<*const u8>(source.Data()), width, height, layout, whole(padded), pointerCast<*u8>(result.Data())) }
+    result
+}

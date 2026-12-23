@@ -1,8 +1,9 @@
 package montage
 
+import sinty
 import sinty.cells
-import sinty.fibers
 import sinty.i18n
+import sinty.media
 import sinty.numeric
 import sinty.platform
 import sinty.values
@@ -94,9 +95,7 @@ struct ProxyManager implements cells.Handle<ProxyManager> {
         self.Next()
     }
 
-    fn Stop(self) void {
-        unported("engine_background:35", "function GLib.AtomicInt.set")
-    }
+    fn Stop(self) void { self.SetStopFlag(1) }
 
     fn Next(self) void {
         if self.Running() || self.Waiting().Size() == 0 return
@@ -121,43 +120,44 @@ struct ProxyManager implements cells.Handle<ProxyManager> {
         const uri2 = strings.Copy(uri)
         const outPath2 = strings.Copy(outPath)
         const id2 = strings.Copy(id)
-        fibers.Start(fn() void capture($owner, $uri2, $outPath2, w, h, fpsN, fpsD, audio, duration, $id2) {
-            unported("engine_background:57", "function Posix.setpriority")
-            var error Option<String> = .None
-            var failure Option<values.Fault> = .None
-            while true {
-                const done = owner.Generate(uri2, outPath2, w, h, fpsN, fpsD, audio, duration, id2) else fault {
-                    failure = .Some(fault)
-                    break
+        const told = self.Clone()
+        const toldId = strings.Copy(id)
+        const home = NewHome(fn(fraction f64) void capture($told, $toldId) { told.EmitProgress(toldId, fraction) })
+        const failed = cells.NewCell<Option<String>>(.None)
+        const outcome = failed.Clone()
+        const finishing = self.Clone()
+        discard sinty.RunInThread(fn() void capture($owner, $uri2, $outPath2, w, h, fpsN, fpsD, audio, duration, $home, $failed) {
+            GiveWay(10)
+            match owner.generateFor(uri2, outPath2, w, h, fpsN, fpsD, audio, duration, home) {
+                Ok(_): {}
+                Err(fault): {
+                    const reason = strings.Copy(fault.Message)
+                    failed.Edit(fn(&value Option<String>) void capture(reason) { value = .Some(strings.Copy(reason)) })
                 }
-                discard done
-                break
             }
-            match failure {
-                Some(e): {
-                    error = .Some(strings.Copy(e.Message))
-                }
-                None: {}
+        }, fn() void capture($finishing, $outPath, $id2, $outcome) {
+            const error = cells.Read(outcome, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+            finishing.SetRunning(false)
+            const item = finishing.Project().FindMedia(id2)
+            if !item.IsNull() {
+                item.SetProxyState("ready" if error.IsNone() else "failed")
+                if error.IsNone() { item.SetProxyUri(platform.FileForPath(outPath).GetUri()) }
+                finishing.Project().EmitMediaChanged()
+                finishing.Project().Commit()
             }
-            if true {
-                owner.SetRunning(false)
-                const item = owner.Project().FindMedia(id2)
-                if !item.IsNull() {
-                    item.SetProxyState("ready" if error.IsNone() else "failed")
-                    if error.IsNone() {
-                        item.SetProxyUri(platform.FileForPath(outPath2).GetUri())
-                    }
-                    owner.Project().EmitMediaChanged()
-                    owner.Project().Commit()
-                }
-                owner.EmitFinished(id2, error.IsNone(), error)
-                owner.Next()
-            }
-            return
+            finishing.EmitFinished(id2, error.IsNone(), error)
+            finishing.Next()
         })
     }
 
+    /// Writes a small copy of a file that is quick to decode; it blocks until done and tells its progress.
     fn Generate(self, uri String, outPath String, w i32, h i32, fpsN i32, fpsD i32, audio bool, duration i64, id String) Result<bool, values.Fault> {
+        const told = self.Clone()
+        const toldId = strings.Copy(id)
+        self.generateFor(uri, outPath, w, h, fpsN, fpsD, audio, duration, NewHome(fn(fraction f64) void capture($told, $toldId) { told.EmitProgress(toldId, fraction) }))
+    }
+
+    fn generateFor(self, uri String, outPath String, w i32, h i32, fpsN i32, fpsD i32, audio bool, duration i64, home Home) Result<bool, values.Fault> {
         discard values.MakeDirectories(values.DirectoryName(outPath))
         const tmp = outPath + ".part"
         const desc = cells.NewWriter()
@@ -167,36 +167,31 @@ struct ProxyManager implements cells.Handle<ProxyManager> {
             desc.Append("d. ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=2 ! queue ! mux.audio_%u ")
         }
         desc.Append("matroskamux name=mux ! filesink location=\"" + tmp + "\"")
-        const pipeline = unported("engine_background:88", "cast from Gst.Element? to Gst.Pipeline")
-        unported("engine_background:89", "call Gst.Element.set_state on Gst.Pipeline")
-        const bus = unported("engine_background:90", "call Gst.Pipeline.get_bus on Gst.Pipeline")
+        const made = pipelineFrom(desc.Text()) else fault { return .Err(fault) }
+        const run = runPipeline($made)
+        discard run.Pipeline.SetState(.Playing)
+        const bus = run.Pipeline.Bus() else { return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "Couldn't store the proxy file."))) }
         var failure Option<String> = .None
         while true {
-            if unported("engine_background:93", "function GLib.AtomicInt.get") != 0 {
+            if self.StopFlag() != 0 {
                 failure = .Some(i18n.TrIn("singularity-montage", "Proxy generation stopped."))
                 break
             }
-            const msg = unported("engine_background:97", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-            var pos i64 = 0
-            if duration > 0 && unported("engine_background:99", "call Gst.Element.query_position on Gst.Pipeline") {
-                const f = values.RealOfI64(pos) / values.RealOfI64(duration)
-                const owner = self.Clone()
-                const id2 = strings.Copy(id)
-                discard sit.AddIdle(200, fn() bool capture($owner, $id2, f) {
-                    owner.EmitProgress(id2, numeric.Clamp(f, 0.0, 1.0))
-                    return false
-                })
+            const message = bus.PopOutcome(200000000)
+            if duration > 0 {
+                match run.Pipeline.Position() {
+                    Some(at): home.Send(numeric.Clamp(values.RealOfI64(at) / values.RealOfI64(duration), 0.0, 1.0))
+                    None: {}
+                }
             }
-            if msg.IsNone() continue
-            if unported("engine_background:107", "member Gst.Message.type of Gst.Message?").Same(unported("engine_background:107", "enum value Gst.MessageType.ERROR")) {
-                var e = values.NoFault()
-                var debug Option<String> = .None
-                unported("engine_background:110", "call Gst.Message.parse_error on Gst.Message?")
-                failure = .Some(strings.Copy(e.Message))
+            const heard = message else { continue }
+            if heard.Kind() == .Error {
+                failure = .Some(heard.Problem().Text)
+                break
             }
-            break
+            if heard.Kind() == .End break
         }
-        unported("engine_background:115", "call Gst.Element.set_state on Gst.Pipeline")
+        discard run.Pipeline.SetState(.Null)
         if !failure.IsNone() {
             discard values.RemoveFile(tmp)
             return .Err(values.NewFault("GLib.IOError.FAILED", cells.OrEmpty(failure)))
@@ -248,8 +243,7 @@ struct prerenderData {
     done cells.Set<i64>
     timer u32
     generation i32
-    worker Unported_GLib_Thread_void___
-    mutex i32
+    gate Gate
     heldUntil i64
     updatedEvent cells.Signal<bool>
 }
@@ -301,13 +295,11 @@ struct Prerender implements cells.Handle<Prerender> {
 
     fn SetGeneration(self, value i32) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.generation = value }) }
 
-    fn Worker(self) Unported_GLib_Thread_void___ { cells.Read(self.cell, fn(data prerenderData) Unported_GLib_Thread_void___ { data.worker }) }
 
-    fn SetWorker(self, value Unported_GLib_Thread_void___) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.worker = value }) }
+    fn gate(self) Gate { cells.Read(self.cell, fn(data prerenderData) Gate { data.gate.Clone() }) }
 
-    fn Mutex(self) i32 { cells.Read(self.cell, fn(data prerenderData) i32 { data.mutex }) }
-
-    fn SetMutex(self, value i32) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.mutex = value }) }
+    /// Makes the worker that runs, if any, end.
+    fn turn(self) void { self.cell.Edit(fn(&data prerenderData) void { data.generation += 1 }) }
 
     fn HeldUntil(self) i64 { cells.Read(self.cell, fn(data prerenderData) i64 { data.heldUntil }) }
 
@@ -325,7 +317,7 @@ struct Prerender implements cells.Handle<Prerender> {
 
     fn Schedule(self) void {
         if !self.Enabled() return
-        unported("engine_background:166", "function GLib.AtomicInt.inc")
+        self.turn()
         if self.Timer() != 0 {
             discard sit.RemoveSource(self.Timer())
         }
@@ -338,60 +330,33 @@ struct Prerender implements cells.Handle<Prerender> {
     }
 
     fn Stop(self) void {
-        unported("engine_background:176", "function GLib.AtomicInt.inc")
+        self.turn()
         if self.Timer() != 0 {
             discard sit.RemoveSource(self.Timer())
         }
         self.SetTimer(0)
-        self.Release()
     }
 
-    fn Release(self) void {
-        if self.Worker().IsNone() return
-        const old = self.Worker()
-        self.SetWorker(.None)
-        fibers.Start(fn() void capture(old) {
-            unported("engine_background:187", "call GLib.Thread.join on GLib.Thread<void*>?")
-            return
-        })
-    }
+    /// Lets the worker rest for a moment while the interface needs the machine.
+    fn Hold(self) void { self.SetHeldUntil(values.MonotonicMicros() + 400000) }
 
-    fn Hold(self) void {
-        discard 0
-        self.SetHeldUntil(values.MonotonicMicros() + 400000)
-        discard 0
-    }
+    fn held(self) bool { values.MonotonicMicros() < self.HeldUntil() }
 
-    fn Held(self) bool {
-        discard 0
-        const r = values.MonotonicMicros() < self.HeldUntil()
-        discard 0
-        return r
-    }
-
+    /// Tells for every frame between two times whether it is rendered.
     fn DoneMask(self, start i64, end i64, frame i64) cells.List<bool> {
         const n = values.IntOfI64(values.MaxLong(0, (end - start + frame - 1) / frame))
         const mask = values.FlagsFilled(n, false)
-        discard 0
-        for i in range(0, n, 1) {
-            mask.Set(i, self.Done().Has(start + i64.From(i) * frame))
-        }
-        discard 0
-        return mask.Copy()
+        const done = self.Done()
+        for i in range(0, n, 1) { mask.Set(i, done.Has(start + i64.From(i) * frame)) }
+        mask
     }
 
-    fn IsDone(self, frameTime i64) bool {
-        discard 0
-        const r = self.Done().Has(frameTime)
-        discard 0
-        return r
-    }
+    fn IsDone(self, frameTime i64) bool { self.Done().Has(frameTime) }
 
     fn Start(self) void {
-        self.Release()
         const snap = self.Project().Duplicate()
         const seq = snap.Sequence()
-        const gen = unported("engine_background:225", "function GLib.AtomicInt.get")
+        const gen = self.Generation()
         const starts = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
         const ends = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
         const frame = seq.Frame()
@@ -415,13 +380,52 @@ struct Prerender implements cells.Handle<Prerender> {
         }
         self.SetHeavyStarts(starts.Clone())
         self.SetHeavyEnds(ends.Clone())
-        discard 0
+        const gate = self.gate()
+        gate.Enter()
         self.Done().Clear()
-        discard 0
+        gate.Leave()
         self.EmitUpdated()
         if starts.Size() == 0 return
         const proxies = snap.UseProxies()
-        self.SetWorker(.Some(unported("engine_background:251", "new GLib.Thread<void*> (GLib.Thread)")))
+        const owner = self.Clone()
+        const told = self.Clone()
+        const finished = self.Clone()
+        const home = NewHome(fn(_count f64) void capture($told) { told.EmitUpdated() })
+        const ended = cells.NewCell(false)
+        const complete = ended.Clone()
+        discard sinty.RunInThread(fn() void capture($owner, $snap, $seq, $starts, $ends, frame, gen, proxies, $home, $ended) {
+            GiveWay(10)
+            const renderer = NewRenderer(snap, seq, owner.Scale(), proxies)
+            renderer.SetCache(NoFrameCache())
+            const whole = owner.renderRuns(renderer, starts, ends, frame, gen, home)
+            renderer.Close()
+            ended.Edit(fn(&value bool) void capture(whole) { value = whole })
+        }, fn() void capture($finished, $complete) { if cells.Read(complete, fn(value bool) bool { value }) { finished.EmitUpdated() } })
+    }
+
+    /// Renders the heavy frames into the cache; false when a newer run took over.
+    fn renderRuns(self, renderer Renderer, starts cells.List<i64>, ends cells.List<i64>, frame i64, gen i32, home Home) bool {
+        const cache = self.Cache()
+        const gate = self.gate()
+        const done = self.Done()
+        var count = 0
+        for i in range(0, starts.Size(), 1) {
+            var t = starts.At(i)
+            const stop = ends.At(i)
+            while t < stop {
+                while self.held() && self.Generation() == gen { rest(30000) }
+                if self.Generation() != gen return false
+                const key = renderer.Signature(t)
+                if !cache.Contains(key) { cache.Store(key, renderer.RenderUncached(t), true) }
+                gate.Enter()
+                if self.Generation() == gen { discard done.Add(t) }
+                gate.Leave()
+                count += 1
+                if count % 10 == 0 { home.Send(f64.From(count)) }
+                t += frame
+            }
+        }
+        true
     }
 }
 
@@ -439,8 +443,7 @@ fn prerenderFields() prerenderData {
         done = cells.LongSet()
         timer = 0
         generation = 0
-        worker = .None
-        mutex = 0
+        gate = NewGate()
         heldUntil = 0
         updatedEvent = cells.NewSignal<bool>()
     }

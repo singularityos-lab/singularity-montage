@@ -1,5 +1,10 @@
 package montage
 
+import sinty.collections as col
+import sit
+import std.format
+import std.text as strings
+
 
 extern c fn gateNew() u64 as montage_gate_new
 extern c fn gateRetain(gate u64) u64 as montage_gate_retain
@@ -10,6 +15,8 @@ extern c fn gateWait(gate u64, microseconds i64) void as montage_gate_wait
 extern c fn gateWake(gate u64) void as montage_gate_wake
 extern c fn openReaders(change i32) i32 as montage_open_readers
 extern c fn lowerPriority(nice i32) void as montage_lower_priority
+extern c fn rest(microseconds i64) void as montage_rest
+extern c fn ignoreClosedPipes() void as montage_ignore_closed_pipes
 
 /// Lets one thread at a time through, for work on several shared records at once. Clones are the same gate.
 struct Gate {
@@ -36,3 +43,53 @@ fn NewGate() Gate { Gate { handle = gateNew() } }
 
 /// Lets the running thread give way to the others.
 fn GiveWay(nice i32) void { lowerPriority(nice) }
+
+@threadlocal
+var homeHandlers col.Map<fn(f64) void> = col.NewMap<fn(f64) void>()
+
+@threadlocal
+var homeCount i64 = 0
+
+/// Calls a function on the thread that made this record, from any thread and later on.
+struct Home {
+    dispatcher sit.UiDispatcher
+    key String
+
+    fn Send(self, value f64) void {
+        const key = strings.Copy(self.key)
+        self.dispatcher.Post(fn() void capture($key, value) {
+            var found Option<fn(f64) void> = .None
+            homeHandlers.Edit(fn(&handlers col.Map<fn(f64) void>) void capture(key, &found) { found = handlers.Remove(key) })
+            const handler = found else { return }
+            handler(value)
+            var kept Option<fn(f64) void> = .Some($handler)
+            homeHandlers.Edit(fn(&handlers col.Map<fn(f64) void>) void capture(key, &kept) {
+                const back = replace kept with .None else { return }
+                handlers.Set(key, $back)
+            })
+        })
+    }
+
+    fn drop(&self) void {
+        const key = strings.Copy(self.key)
+        self.dispatcher.Post(fn() void capture($key) {
+            homeHandlers.Edit(fn(&handlers col.Map<fn(f64) void>) void capture(key) { discard handlers.Remove(key) })
+        })
+    }
+}
+
+/// Keeps handler on this thread, to be called through Send.
+fn NewHome($handler fn(f64) void) Home {
+    const number = homeCount.Edit(fn(&count i64) i64 {
+        const next = count + 1
+        count = next
+        next
+    })
+    const key = format.I64(number)
+    var pending Option<fn(f64) void> = .Some($handler)
+    homeHandlers.Edit(fn(&handlers col.Map<fn(f64) void>) void capture(key, &pending) {
+        const given = replace pending with .None else { return }
+        handlers.Set(key, $given)
+    })
+    Home { dispatcher = sit.GetUiDispatcher() key = key }
+}

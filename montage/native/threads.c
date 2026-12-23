@@ -3,6 +3,7 @@
 #include "threads.h"
 
 #include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
@@ -74,3 +75,9 @@ int montage_open_readers (int change) {
 
 /* Lets the calling thread give way to the others. */
 void montage_lower_priority (int nice) { setpriority (PRIO_PROCESS, (id_t) syscall (SYS_gettid), nice); }
+
+/* Makes the calling thread sleep. */
+void montage_rest (int64_t microseconds) { usleep ((useconds_t) microseconds); }
+
+/* Makes writing to a program that went away an error instead of the end of this one. */
+void montage_ignore_closed_pipes (void) { signal (SIGPIPE, SIG_IGN); }
