@@ -8,10 +8,10 @@ Montage for the [Singularity Desktop Environment](https://github.com/singularity
 
 ## Requirements
 
-- [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- GTK4, libgee-0.8, json-glib-1.0, zlib, cairo, pangocairo, gdk-pixbuf-2.0, libxml-2.0, gstreamer-1.0, gstreamer-app-1.0, gstreamer-video-1.0, gstreamer-audio-1.0, gstreamer-pbutils-1.0, gstreamer-tag-1.0
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- Foundation SDK
+- Meson and Ninja
+- SIT and libsinty
+- GStreamer 1.0 with its app, audio, video, pbutils and tag libraries
 
 ## Build & Install
 
@@ -19,6 +19,18 @@ Montage for the [Singularity Desktop Environment](https://github.com/singularity
 meson setup build
 meson compile -C build
 meson install -C build
+```
+
+The Foundation workspace is at the repository root. Meson builds the
+`singularity-montage` member by default. Distributors can pass an existing executable
+with `-Dfoundation_binary=/absolute/path/to/singularity-montage`.
+
+## Tests
+
+Run the tests of the model, the engine and the file formats without a display.
+
+```sh
+foundationc test montage --backend llvm
 ```
 
 ## License
