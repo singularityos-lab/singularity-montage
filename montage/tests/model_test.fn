@@ -7,9 +7,9 @@ import sinty.values
 import std.format
 import std.text as strings
 
-fn S() i64 { 1000000000 }
+fn modelS() i64 { 1000000000 }
 
-fn FakeMedia(p Project, name String, duration i64, video bool, audio bool) MediaItem {
+fn modelFakeMedia(p Project, name String, duration i64, video bool, audio bool) MediaItem {
     const m = NewMediaItem()
     m.SetUri("file:///nonexistent/" + name)
     m.SetName(strings.Copy(name))
@@ -33,27 +33,27 @@ fn Atrack(p Project, n i32) Track {
 fn TestInsertOverwrite() Result<bool, values.Fault> {
     const p = NewProject()
     const e = NewEdits(p)
-    const m = FakeMedia(p, "a.mp4", i64.From(10) * S(), true, true)
-    const clips = e.MakeMediaClips(m, 0, i64.From(4) * S(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue()))
+    const m = modelFakeMedia(p, "a.mp4", i64.From(10) * modelS(), true, true)
+    const clips = e.MakeMediaClips(m, 0, i64.From(4) * modelS(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue()))
     Check(clips.Size() == 2 && clips.At(0).Link() != "" && clips.At(0).Link() == clips.At(1).Link(), "media clips are linked video and audio")
     const done = e.Place(clips, 0, false) else fault { return .Err(fault) }
     discard done
-    const more = e.MakeMediaClips(m, i64.From(2) * S(), i64.From(5) * S(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue()))
-    const done2 = e.Place(more, i64.From(2) * S(), true) else fault { return .Err(fault) }
+    const more = e.MakeMediaClips(m, i64.From(2) * modelS(), i64.From(5) * modelS(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue()))
+    const done2 = e.Place(more, i64.From(2) * modelS(), true) else fault { return .Err(fault) }
     discard done2
     var v = p.Sequence().OnTrack(Vtrack(p, 0).IdValue())
     Check(v.Size() == 3, "insert splits the clip under the insert point (got " + format.I32(v.Size()) + ")")
-    Check(v.At(0).Duration() == i64.From(2) * S() && v.At(1).Position() == i64.From(2) * S() && v.At(1).Duration() == i64.From(3) * S(), "insert places the new clip")
-    Check(v.At(2).Position() == i64.From(5) * S() && v.At(2).InPoint() == i64.From(2) * S() && v.At(2).Duration() == i64.From(2) * S(), "the remainder moves after the insert")
+    Check(v.At(0).Duration() == i64.From(2) * modelS() && v.At(1).Position() == i64.From(2) * modelS() && v.At(1).Duration() == i64.From(3) * modelS(), "insert places the new clip")
+    Check(v.At(2).Position() == i64.From(5) * modelS() && v.At(2).InPoint() == i64.From(2) * modelS() && v.At(2).Duration() == i64.From(2) * modelS(), "the remainder moves after the insert")
     const a = p.Sequence().OnTrack(Atrack(p, 0).IdValue())
-    Check(a.Size() == 3 && a.At(2).Position() == i64.From(5) * S(), "audio follows the insert")
-    const over = e.MakeMediaClips(m, 0, i64.From(1) * S(), .Some(Vtrack(p, 0).IdValue()), .None)
+    Check(a.Size() == 3 && a.At(2).Position() == i64.From(5) * modelS(), "audio follows the insert")
+    const over = e.MakeMediaClips(m, 0, i64.From(1) * modelS(), .Some(Vtrack(p, 0).IdValue()), .None)
     const done3 = e.Place(over, 2500000000, false) else fault { return .Err(fault) }
     discard done3
     v = p.Sequence().OnTrack(Vtrack(p, 0).IdValue())
     Check(v.Size() == 5, "overwrite splits the middle clip (got " + format.I32(v.Size()) + ")")
     Check(v.At(1).End() == 2500000000 && v.At(2).Position() == 2500000000 && v.At(3).Position() == 3500000000 && v.At(3).InPoint() == 3500000000, "overwrite trims around the new clip")
-    Check(p.Sequence().Duration() == i64.From(7) * S(), "overwrite keeps the sequence length")
+    Check(p.Sequence().Duration() == i64.From(7) * modelS(), "overwrite keeps the sequence length")
     p.Undo()
     Check(p.Sequence().OnTrack(Vtrack(p, 0).IdValue()).Size() == 3, "undo overwrite")
     p.Redo()
@@ -64,28 +64,28 @@ fn TestInsertOverwrite() Result<bool, values.Fault> {
 fn TestSplitRipple() Result<bool, values.Fault> {
     const p = NewProject()
     const e = NewEdits(p)
-    const m = FakeMedia(p, "b.mp4", i64.From(10) * S(), true, true)
-    const done = e.Place(e.MakeMediaClips(m, 0, i64.From(6) * S(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue())), 0, false) else fault { return .Err(fault) }
+    const m = modelFakeMedia(p, "b.mp4", i64.From(10) * modelS(), true, true)
+    const done = e.Place(e.MakeMediaClips(m, 0, i64.From(6) * modelS(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue())), 0, false) else fault { return .Err(fault) }
     discard done
-    const done2 = e.Split(i64.From(2) * S(), cells.Texts()) else fault { return .Err(fault) }
+    const done2 = e.Split(i64.From(2) * modelS(), cells.Texts()) else fault { return .Err(fault) }
     discard done2
     var v = p.Sequence().OnTrack(Vtrack(p, 0).IdValue())
     var a = p.Sequence().OnTrack(Atrack(p, 0).IdValue())
     Check(v.Size() == 2 && a.Size() == 2, "split cuts every unlocked track at the playhead")
-    Check(v.At(1).InPoint() == i64.From(2) * S() && v.At(1).Link() == a.At(1).Link() && v.At(1).Link() != v.At(0).Link(), "right halves keep a new shared link")
+    Check(v.At(1).InPoint() == i64.From(2) * modelS() && v.At(1).Link() == a.At(1).Link() && v.At(1).Link() != v.At(0).Link(), "right halves keep a new shared link")
     const ids = cells.Texts()
     ids.Add(v.At(0).IdValue())
     const done3 = e.RippleDelete(ids) else fault { return .Err(fault) }
     discard done3
     v = p.Sequence().OnTrack(Vtrack(p, 0).IdValue())
     a = p.Sequence().OnTrack(Atrack(p, 0).IdValue())
-    Check(v.Size() == 1 && v.At(0).Position() == 0 && v.At(0).InPoint() == i64.From(2) * S(), "ripple delete closes the gap on video")
+    Check(v.Size() == 1 && v.At(0).Position() == 0 && v.At(0).InPoint() == i64.From(2) * modelS(), "ripple delete closes the gap on video")
     Check(a.Size() == 1 && a.At(0).Position() == 0, "ripple delete closes the gap on linked audio")
     Vtrack(p, 0).SetLocked(true)
     var refused = false
     var failure Option<values.Fault> = .None
     while true {
-        const done4 = e.Split(S(), cells.Texts()) else fault {
+        const done4 = e.Split(modelS(), cells.Texts()) else fault {
             failure = .Some(fault)
             break
         }
@@ -106,39 +106,39 @@ fn TestSplitRipple() Result<bool, values.Fault> {
 fn TestTrims() Result<bool, values.Fault> {
     const p = NewProject()
     const e = NewEdits(p)
-    const m = FakeMedia(p, "c.mp4", i64.From(20) * S(), true, false)
-    const first = e.MakeMediaClips(m, i64.From(2) * S(), i64.From(6) * S(), .Some(Vtrack(p, 0).IdValue()), .None)
+    const m = modelFakeMedia(p, "c.mp4", i64.From(20) * modelS(), true, false)
+    const first = e.MakeMediaClips(m, i64.From(2) * modelS(), i64.From(6) * modelS(), .Some(Vtrack(p, 0).IdValue()), .None)
     const done = e.Place(first, 0, false) else fault { return .Err(fault) }
     discard done
-    const second = e.MakeMediaClips(m, i64.From(10) * S(), i64.From(14) * S(), .Some(Vtrack(p, 0).IdValue()), .None)
-    const done2 = e.Place(second, i64.From(4) * S(), false) else fault { return .Err(fault) }
+    const second = e.MakeMediaClips(m, i64.From(10) * modelS(), i64.From(14) * modelS(), .Some(Vtrack(p, 0).IdValue()), .None)
+    const done2 = e.Place(second, i64.From(4) * modelS(), false) else fault { return .Err(fault) }
     discard done2
     const a = first.At(0).IdValue()
     const b = second.At(0).IdValue()
     const seq = p.Sequence()
-    const got = e.Trim(a, false, S(), TrimMode.Roll, true) else fault { return .Err(fault) }
-    Check(seq.Clip(a).Duration() == i64.From(5) * S() && seq.Clip(b).Position() == i64.From(5) * S() && seq.Clip(b).InPoint() == i64.From(11) * S() && seq.Clip(b).Duration() == i64.From(3) * S(), "roll moves the edit point")
-    const got2 = e.Trim(b, true, -S(), TrimMode.Roll, true) else fault { return .Err(fault) }
-    Check(seq.Clip(a).Duration() == i64.From(4) * S() && seq.Clip(b).Position() == i64.From(4) * S(), "roll back from the head")
+    const got = e.Trim(a, false, modelS(), TrimMode.Roll, true) else fault { return .Err(fault) }
+    Check(seq.Clip(a).Duration() == i64.From(5) * modelS() && seq.Clip(b).Position() == i64.From(5) * modelS() && seq.Clip(b).InPoint() == i64.From(11) * modelS() && seq.Clip(b).Duration() == i64.From(3) * modelS(), "roll moves the edit point")
+    const got2 = e.Trim(b, true, -modelS(), TrimMode.Roll, true) else fault { return .Err(fault) }
+    Check(seq.Clip(a).Duration() == i64.From(4) * modelS() && seq.Clip(b).Position() == i64.From(4) * modelS(), "roll back from the head")
     const got3 = e.Trim(b, false, 0, TrimMode.Slip, true) else fault { return .Err(fault) }
-    const got4 = e.Trim(b, true, i64.From(3) * S(), TrimMode.Slip, true) else fault { return .Err(fault) }
-    Check(seq.Clip(b).InPoint() == i64.From(13) * S() && seq.Clip(b).Position() == i64.From(4) * S() && seq.Clip(b).Duration() == i64.From(4) * S(), "slip changes only the source")
-    const got5 = e.Trim(b, true, i64.From(10) * S(), TrimMode.Slip, true) else fault { return .Err(fault) }
+    const got4 = e.Trim(b, true, i64.From(3) * modelS(), TrimMode.Slip, true) else fault { return .Err(fault) }
+    Check(seq.Clip(b).InPoint() == i64.From(13) * modelS() && seq.Clip(b).Position() == i64.From(4) * modelS() && seq.Clip(b).Duration() == i64.From(4) * modelS(), "slip changes only the source")
+    const got5 = e.Trim(b, true, i64.From(10) * modelS(), TrimMode.Slip, true) else fault { return .Err(fault) }
     const applied = got5
-    Check(seq.Clip(b).InPoint() + seq.Clip(b).Duration() <= i64.From(20) * S() && applied == i64.From(3) * S(), "slip stops at the end of the media")
-    const third = e.MakeMediaClips(m, 0, i64.From(2) * S(), .Some(Vtrack(p, 0).IdValue()), .None)
-    const done3 = e.Place(third, i64.From(8) * S(), false) else fault { return .Err(fault) }
+    Check(seq.Clip(b).InPoint() + seq.Clip(b).Duration() <= i64.From(20) * modelS() && applied == i64.From(3) * modelS(), "slip stops at the end of the media")
+    const third = e.MakeMediaClips(m, 0, i64.From(2) * modelS(), .Some(Vtrack(p, 0).IdValue()), .None)
+    const done3 = e.Place(third, i64.From(8) * modelS(), false) else fault { return .Err(fault) }
     discard done3
     const c = third.At(0).IdValue()
-    const got6 = e.Trim(b, true, S(), TrimMode.Slide, true) else fault { return .Err(fault) }
-    Check(seq.Clip(b).Position() == i64.From(5) * S() && seq.Clip(a).Duration() == i64.From(5) * S() && seq.Clip(c).Position() == i64.From(9) * S() && seq.Clip(c).Duration() == S(), "slide moves the clip and adjusts both neighbours")
-    const got7 = e.Trim(a, false, S(), TrimMode.Ripple, true) else fault { return .Err(fault) }
-    Check(seq.Clip(a).Duration() == i64.From(6) * S() && seq.Clip(b).Position() == i64.From(6) * S() && seq.Clip(c).Position() == i64.From(10) * S(), "ripple trim pushes later clips")
-    const got8 = e.Trim(a, true, S(), TrimMode.Ripple, true) else fault { return .Err(fault) }
-    Check(seq.Clip(a).Position() == 0 && seq.Clip(a).InPoint() == i64.From(3) * S() && seq.Clip(b).Position() == i64.From(5) * S(), "ripple head trim pulls later clips")
-    const got9 = e.Trim(b, false, -S(), TrimMode.Normal, true) else fault { return .Err(fault) }
-    Check(seq.Clip(b).End() == seq.Clip(c).Position() - S(), "selection trim leaves a gap")
-    const got10 = e.Trim(b, false, i64.From(5) * S(), TrimMode.Normal, true) else fault { return .Err(fault) }
+    const got6 = e.Trim(b, true, modelS(), TrimMode.Slide, true) else fault { return .Err(fault) }
+    Check(seq.Clip(b).Position() == i64.From(5) * modelS() && seq.Clip(a).Duration() == i64.From(5) * modelS() && seq.Clip(c).Position() == i64.From(9) * modelS() && seq.Clip(c).Duration() == modelS(), "slide moves the clip and adjusts both neighbours")
+    const got7 = e.Trim(a, false, modelS(), TrimMode.Ripple, true) else fault { return .Err(fault) }
+    Check(seq.Clip(a).Duration() == i64.From(6) * modelS() && seq.Clip(b).Position() == i64.From(6) * modelS() && seq.Clip(c).Position() == i64.From(10) * modelS(), "ripple trim pushes later clips")
+    const got8 = e.Trim(a, true, modelS(), TrimMode.Ripple, true) else fault { return .Err(fault) }
+    Check(seq.Clip(a).Position() == 0 && seq.Clip(a).InPoint() == i64.From(3) * modelS() && seq.Clip(b).Position() == i64.From(5) * modelS(), "ripple head trim pulls later clips")
+    const got9 = e.Trim(b, false, -modelS(), TrimMode.Normal, true) else fault { return .Err(fault) }
+    Check(seq.Clip(b).End() == seq.Clip(c).Position() - modelS(), "selection trim leaves a gap")
+    const got10 = e.Trim(b, false, i64.From(5) * modelS(), TrimMode.Normal, true) else fault { return .Err(fault) }
     Check(seq.Clip(b).End() == seq.Clip(c).Position(), "selection trim stops at the next clip")
     .Ok(true)
 }
@@ -146,21 +146,21 @@ fn TestTrims() Result<bool, values.Fault> {
 fn TestMoveNestSpeed() Result<bool, values.Fault> {
     const p = NewProject()
     const e = NewEdits(p)
-    const m = FakeMedia(p, "d.mp4", i64.From(10) * S(), true, true)
-    const clips = e.MakeMediaClips(m, 0, i64.From(4) * S(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue()))
+    const m = modelFakeMedia(p, "d.mp4", i64.From(10) * modelS(), true, true)
+    const clips = e.MakeMediaClips(m, 0, i64.From(4) * modelS(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue()))
     const done = e.Place(clips, 0, false) else fault { return .Err(fault) }
     discard done
     const ids = cells.Texts()
     ids.Add(clips.At(0).IdValue())
-    const done2 = e.Move(ids, i64.From(2) * S(), 1, false) else fault { return .Err(fault) }
+    const done2 = e.Move(ids, i64.From(2) * modelS(), 1, false) else fault { return .Err(fault) }
     discard done2
     const seq = p.Sequence()
-    Check(seq.Clip(clips.At(0).IdValue()).Track() == Vtrack(p, 1).IdValue() && seq.Clip(clips.At(0).IdValue()).Position() == i64.From(2) * S(), "video moves to V2")
-    Check(seq.Clip(clips.At(1).IdValue()).Track() == Atrack(p, 0).IdValue() && seq.Clip(clips.At(1).IdValue()).Position() == i64.From(2) * S(), "linked audio moves in time only")
+    Check(seq.Clip(clips.At(0).IdValue()).Track() == Vtrack(p, 1).IdValue() && seq.Clip(clips.At(0).IdValue()).Position() == i64.From(2) * modelS(), "video moves to V2")
+    Check(seq.Clip(clips.At(1).IdValue()).Track() == Atrack(p, 0).IdValue() && seq.Clip(clips.At(1).IdValue()).Position() == i64.From(2) * modelS(), "linked audio moves in time only")
     const done3 = e.SetSpeed(clips.At(0).IdValue(), 200.0, false, false, true) else fault { return .Err(fault) }
     discard done3
-    Check(seq.Clip(clips.At(0).IdValue()).Duration() == i64.From(2) * S() && seq.Clip(clips.At(1).IdValue()).Duration() == i64.From(2) * S(), "double speed halves both linked clips")
-    Check(seq.Clip(clips.At(0).IdValue()).SourceTime(i64.From(3) * S()) == i64.From(2) * S(), "speed maps timeline to source")
+    Check(seq.Clip(clips.At(0).IdValue()).Duration() == i64.From(2) * modelS() && seq.Clip(clips.At(1).IdValue()).Duration() == i64.From(2) * modelS(), "double speed halves both linked clips")
+    Check(seq.Clip(clips.At(0).IdValue()).SourceTime(i64.From(3) * modelS()) == i64.From(2) * modelS(), "speed maps timeline to source")
     const got = e.Nest(ids, "Nested") else fault { return .Err(fault) }
     const nested = got.Clone()
     Check(p.Sequences().Size() == 2 && nested.Clips().Size() == 2, "nest moves the clips into a new sequence")
@@ -181,23 +181,23 @@ fn TestMoveNestSpeed() Result<bool, values.Fault> {
 fn TestTransitionsMarkersSerialization() Result<bool, values.Fault> {
     const p = NewProject()
     const e = NewEdits(p)
-    const m = FakeMedia(p, "e.mp4", i64.From(10) * S(), true, false)
+    const m = modelFakeMedia(p, "e.mp4", i64.From(10) * modelS(), true, false)
     m.Tags().Add("interview")
     m.Metadata().Set("scene", "12A")
     m.SetLabel(3)
-    const a = e.MakeMediaClips(m, 0, i64.From(3) * S(), .Some(Vtrack(p, 0).IdValue()), .None)
+    const a = e.MakeMediaClips(m, 0, i64.From(3) * modelS(), .Some(Vtrack(p, 0).IdValue()), .None)
     const done = e.Place(a, 0, false) else fault { return .Err(fault) }
     discard done
-    const b = e.MakeMediaClips(m, i64.From(5) * S(), i64.From(8) * S(), .Some(Vtrack(p, 0).IdValue()), .None)
-    const done2 = e.Place(b, i64.From(3) * S(), false) else fault { return .Err(fault) }
+    const b = e.MakeMediaClips(m, i64.From(5) * modelS(), i64.From(8) * modelS(), .Some(Vtrack(p, 0).IdValue()), .None)
+    const done2 = e.Place(b, i64.From(3) * modelS(), false) else fault { return .Err(fault) }
     discard done2
-    const got = e.AddTransition(a.At(0).IdValue(), true, "wipe", S(), 0) else fault { return .Err(fault) }
+    const got = e.AddTransition(a.At(0).IdValue(), true, "wipe", modelS(), 0) else fault { return .Err(fault) }
     const t = got.Clone()
-    Check(t.FromClip() == a.At(0).IdValue() && t.ToClip() == b.At(0).IdValue() && t.StartAt(i64.From(3) * S()) == 2500000000, "centred transition between adjacent clips")
+    Check(t.FromClip() == a.At(0).IdValue() && t.ToClip() == b.At(0).IdValue() && t.StartAt(i64.From(3) * modelS()) == 2500000000, "centred transition between adjacent clips")
     const marker = e.AddMarker(1500000000, "Intro", "chapter")
     Check(p.Sequence().Markers().Size() == 1 && marker.Kind() == "chapter", "chapter marker added")
     a.At(0).Params().Ensure("opacity", 100.0).SetKey(0, 0.0, keyframes.Interpolation.Linear)
-    a.At(0).Params().Ensure("opacity", 100.0).SetKey(S(), 100.0, keyframes.Interpolation.Linear)
+    a.At(0).Params().Ensure("opacity", 100.0).SetKey(modelS(), 100.0, keyframes.Interpolation.Linear)
     const effect = CatalogFind("color.primary").Create()
     values.ValueOr<keyframes.AnimatedValue>(effect.Params().Values().Get("exposure"), keyframes.NoAnimatedValue()).SetValue(1.0)
     a.At(0).Effects().Add(effect.Clone())
@@ -205,7 +205,7 @@ fn TestTransitionsMarkersSerialization() Result<bool, values.Fault> {
     const got2 = ProjectParse(p.Serialize(false)) else fault { return .Err(fault) }
     const copy = got2.Clone()
     const ca = copy.Sequence().Clip(a.At(0).IdValue())
-    Check(values.ValueOr<keyframes.AnimatedValue>(ca.Params().Values().Get("opacity"), keyframes.NoAnimatedValue()).Keys().Size() == 2 && numeric.Abs(ca.Params().GetValue("opacity", S() / 2, 0.0) - 50.0) < 1e-6, "keyframes survive save")
+    Check(values.ValueOr<keyframes.AnimatedValue>(ca.Params().Values().Get("opacity"), keyframes.NoAnimatedValue()).Keys().Size() == 2 && numeric.Abs(ca.Params().GetValue("opacity", modelS() / 2, 0.0) - 50.0) < 1e-6, "keyframes survive save")
     Check(ca.Effects().Size() == 1 && values.ValueOr<keyframes.AnimatedValue>(ca.Effects().At(0).Params().Values().Get("exposure"), keyframes.NoAnimatedValue()).Value() == 1.0, "effects survive save")
     Check(copy.Sequence().Transitions().Size() == 1 && copy.Sequence().Transitions().At(0).Kind() == "wipe", "transitions survive save")
     const found = copy.Search("12a", "*", 0)
@@ -233,32 +233,32 @@ fn TestTransitionsMarkersSerialization() Result<bool, values.Fault> {
 fn TestDeleteRangeAndSnap() Result<bool, values.Fault> {
     const p = NewProject()
     const e = NewEdits(p)
-    const m = FakeMedia(p, "f.mp4", i64.From(20) * S(), true, true)
-    const done = e.Place(e.MakeMediaClips(m, 0, i64.From(10) * S(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue())), 0, false) else fault { return .Err(fault) }
+    const m = modelFakeMedia(p, "f.mp4", i64.From(20) * modelS(), true, true)
+    const done = e.Place(e.MakeMediaClips(m, 0, i64.From(10) * modelS(), .Some(Vtrack(p, 0).IdValue()), .Some(Atrack(p, 0).IdValue())), 0, false) else fault { return .Err(fault) }
     discard done
-    const done2 = e.DeleteRange(i64.From(2) * S(), i64.From(4) * S(), true) else fault { return .Err(fault) }
+    const done2 = e.DeleteRange(i64.From(2) * modelS(), i64.From(4) * modelS(), true) else fault { return .Err(fault) }
     discard done2
     const v = p.Sequence().OnTrack(Vtrack(p, 0).IdValue())
-    Check(v.Size() == 2 && v.At(1).Position() == i64.From(2) * S() && v.At(1).InPoint() == i64.From(4) * S() && p.Sequence().Duration() == i64.From(8) * S(), "extract removes the range and closes it")
-    const snapped = e.SnapPoint(i64.From(2) * S() + 30000000, 100000000, cells.NullList<String>())
-    Check(snapped == i64.From(2) * S(), "snap pulls to the nearest edit")
+    Check(v.Size() == 2 && v.At(1).Position() == i64.From(2) * modelS() && v.At(1).InPoint() == i64.From(4) * modelS() && p.Sequence().Duration() == i64.From(8) * modelS(), "extract removes the range and closes it")
+    const snapped = e.SnapPoint(i64.From(2) * modelS() + 30000000, 100000000, cells.NullList<String>())
+    Check(snapped == i64.From(2) * modelS(), "snap pulls to the nearest edit")
     const starts = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
     const ends = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
-    starts.Add(S())
-    ends.Add(S() + 500000000)
-    starts.Add(i64.From(5) * S())
-    ends.Add(i64.From(6) * S())
+    starts.Add(modelS())
+    ends.Add(modelS() + 500000000)
+    starts.Add(i64.From(5) * modelS())
+    ends.Add(i64.From(6) * modelS())
     const done3 = e.RemoveRanges(starts, ends, "Text cut") else fault { return .Err(fault) }
     discard done3
-    Check(p.Sequence().Duration() == i64.From(8) * S() - 1500000000, "removing transcript ranges shortens the sequence")
+    Check(p.Sequence().Duration() == i64.From(8) * modelS() - 1500000000, "removing transcript ranges shortens the sequence")
     for c in p.Sequence().Clips().Items() {
         Check(e.SyncOffset(c) == 0, "pieces left by cuts stay in sync")
     }
     .Ok(true)
 }
 
-fn Main(args cells.List<String>) i32 {
-    TestKitInit(args)
+test "edits change the timeline as expected" {
+    TestKitInit("model")
     var failure Option<values.Fault> = .None
     while true {
         const done = TestInsertOverwrite() else fault {
@@ -299,5 +299,5 @@ fn Main(args cells.List<String>) i32 {
         }
         None: {}
     }
-    return Finish("model")
+    expect(Finish("model") == 0)
 }

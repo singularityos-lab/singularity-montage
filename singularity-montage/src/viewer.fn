@@ -168,9 +168,10 @@ struct Viewer implements cells.Handle<Viewer> {
             None: {}
         }
         discard parsed.IsSome()
-        const rounded = unported("ui_viewer:95", "new void (Sit.RoundedRect)")
-        unported("ui_viewer:96", "call Sit.RoundedRect.init_from_rect on Sit.RoundedRect")
-        unported("ui_viewer:97", "PushRoundedClip wants x f64, y f64, width f64, height f64, radius f64")
+        const rounded = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+        const outline = r
+        const radius = 8.0
+        snap.PushRoundedClip(outline.X, outline.Y, outline.Width, outline.Height, radius)
         snap.AppendColor(bg, r.X, r.Y, r.Width, r.Height)
         self.DrawFrame(snap, r)
         snap.Pop()
@@ -207,7 +208,7 @@ struct Viewer implements cells.Handle<Viewer> {
             while i < self.Grid().Size() {
                 const cell Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X + values.Single(f64.From(i % cols) * cw) + 2.0 Y = r.Y + values.Single(f64.From(i / cols) * ch) + 2.0 Width = values.Single(cw - 4.0) Height = values.Single(ch - 4.0) })
                 if !self.Grid().At(i).IsNone() {
-                    unported("ui_viewer:125", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+                    snap.AppendScaledTexture(values.Must(self.Grid().At(i)), sit.CanvasFilter.Bilinear, cell.X, cell.Y, cell.Width, cell.Height)
                 }
                 if i == self.GridActive() {
                     const accent = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
@@ -217,14 +218,16 @@ struct Viewer implements cells.Handle<Viewer> {
                         None: {}
                     }
                     discard parsed.IsSome()
-                    const rr = unported("ui_viewer:129", "new void (Sit.RoundedRect)")
-                    unported("ui_viewer:130", "call Sit.RoundedRect.init_from_rect on Sit.RoundedRect")
+                    const rr = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+                    const outline = cell
+                    const radius = 0.0
+                    const row = samples.SinglesOf([3.0, 3.0, 3.0, 3.0])
                     const items = cells.NewList<sit.Rgba>(fn(value sit.Rgba) sit.Rgba { value }, fn(left sit.Rgba, right sit.Rgba) bool { false })
                     items.Add(accent)
                     items.Add(accent)
                     items.Add(accent)
                     items.Add(accent)
-                    unported("ui_viewer:131", "AppendBorder wants x f64, y f64, width f64, height f64, radius f64, widths [4]f64, colors [4]Rgba")
+                    snap.AppendBorder(outline.X, outline.Y, outline.Width, outline.Height, radius, [row.At(0), row.At(1), row.At(2), row.At(3)], [items.At(0), items.At(1), items.At(2), items.At(3)])
                 }
                 self.DrawLabel(snap, format.I32(i + 1), values.Single(cell.X + 6.0), values.Single(cell.Y + 4.0))
                 i += 1
@@ -234,19 +237,19 @@ struct Viewer implements cells.Handle<Viewer> {
         if !self.Texture().IsNone() && !self.Compare().IsNone() && self.CompareMode() == "side" {
             const left Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X Y = r.Y + r.Height / 4.0 Width = r.Width / 2.0 - 2.0 Height = r.Height / 2.0 })
             const right Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X + r.Width / 2.0 + 2.0 Y = r.Y + r.Height / 4.0 Width = r.Width / 2.0 - 2.0 Height = r.Height / 2.0 })
-            unported("ui_viewer:140", "call Sit.Snapshot.append_texture on Sit.Snapshot")
-            unported("ui_viewer:141", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+            snap.AppendScaledTexture(values.Must(self.Compare()), sit.CanvasFilter.Bilinear, left.X, left.Y, left.Width, left.Height)
+            snap.AppendScaledTexture(values.Must(self.Texture()), sit.CanvasFilter.Bilinear, right.X, right.Y, right.Width, right.Height)
             self.DrawLabel(snap, self.LabelLeft(), values.Single(left.X + 6.0), values.Single(left.Y + 4.0))
             self.DrawLabel(snap, self.LabelRight(), values.Single(right.X + 6.0), values.Single(right.Y + 4.0))
             return
         }
         if !self.Texture().IsNone() {
-            unported("ui_viewer:146", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+            snap.AppendScaledTexture(values.Must(self.Texture()), sit.CanvasFilter.Bilinear, r.X, r.Y, r.Width, r.Height)
         }
         if !self.Texture().IsNone() && !self.Compare().IsNone() {
             const half Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X Y = r.Y Width = r.Width / 2.0 Height = r.Height })
             snap.PushClip(half.X, half.Y, half.Width, half.Height)
-            unported("ui_viewer:150", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+            snap.AppendScaledTexture(values.Must(self.Compare()), sit.CanvasFilter.Bilinear, r.X, r.Y, r.Width, r.Height)
             snap.Pop()
             const line = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
             const parsed = sit.ParseRgba("#ffffff")
@@ -286,9 +289,10 @@ struct Viewer implements cells.Handle<Viewer> {
             None: {}
         }
         discard parsed.IsSome()
-        const box = unported("ui_viewer:176", "new void (Sit.RoundedRect)")
-        unported("ui_viewer:177", "call Sit.RoundedRect.init_from_rect on Sit.RoundedRect")
-        unported("ui_viewer:178", "PushRoundedClip wants x f64, y f64, width f64, height f64, radius f64")
+        const box = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+        const outline = sit.WidgetBounds { X = values.Single(x - 6.0) Y = values.Single(y - 2.0) Width = f64.From(w + 12) Height = f64.From(h + 4) }
+        const radius = 6.0
+        snap.PushRoundedClip(outline.X, outline.Y, outline.Width, outline.Height, radius)
         const area = unported("ui_viewer:179", "member Sit.RoundedRect.bounds of Sit.RoundedRect")
         snap.AppendColor(bg, area.X, area.Y, area.Width, area.Height)
         snap.Pop()
@@ -302,7 +306,7 @@ struct Viewer implements cells.Handle<Viewer> {
             None: {}
         }
         discard parsed2.IsSome()
-        unported("ui_viewer:185", "call Sit.Snapshot.append_layout on Sit.Snapshot")
+        snap.AppendLayout(layout, white)
         snap.Restore()
     }
 }

@@ -6,10 +6,11 @@ import sinty.platform
 import sinty.samples
 import sinty.sounds
 import sinty.values
+import sit.gio
 import std.format
 import std.text as strings
 
-fn S() i64 { 1000000000 }
+fn exportS() i64 { 1000000000 }
 
 fn Timeline() Result<Project, values.Fault> {
     const p = NewProject()
@@ -23,20 +24,20 @@ fn Timeline() Result<Project, values.Fault> {
     const got2 = Probe(uri) else fault { return .Err(fault) }
     const m = got2.Clone()
     p.Media().Add(m.Clone())
-    const clips = e.MakeMediaClips(m, 0, i64.From(2) * S(), .Some(s.TracksOf(TrackKind.Video).At(0).IdValue()), .Some(s.TracksOf(TrackKind.Audio).At(0).IdValue()))
+    const clips = e.MakeMediaClips(m, 0, i64.From(2) * exportS(), .Some(s.TracksOf(TrackKind.Video).At(0).IdValue()), .Some(s.TracksOf(TrackKind.Audio).At(0).IdValue()))
     const done = e.Place(clips, 0, false) else fault { return .Err(fault) }
     discard done
     const title = NewClip()
     title.SetKind(ClipKind.Title)
     title.SetTrack(s.TracksOf(TrackKind.Video).At(1).IdValue())
-    title.SetDuration(S())
+    title.SetDuration(exportS())
     title.SetTitle(Builtin().At(0).Data().Copy())
     const l = cells.Handles<Clip>()
     l.Add(title.Clone())
     const done2 = e.Place(l, 500000000, false) else fault { return .Err(fault) }
     discard done2
     discard e.AddMarker(0, "Opening", "chapter")
-    discard e.AddMarker(S(), "Second", "chapter")
+    discard e.AddMarker(exportS(), "Second", "chapter")
     const sub = cells.Handles<Cue>()
     sub.Add(NewCue(200000000, 900000000, "Hello"))
     const done3 = AddCues(p, sub, "Subtitles") else fault { return .Err(fault) }
@@ -81,35 +82,26 @@ fn TestFormats() Result<bool, values.Fault> {
     Run(webm, "WebM")
     const got2 = Probe(webm.Settings().Output().GetUri()) else fault { return .Err(fault) }
     const m = got2.Clone()
-    CloseTo(values.RealOfI64(m.Duration()) / values.RealOfI64(S()), 2.0, 0.1, "WebM has the sequence length")
+    CloseTo(values.RealOfI64(m.Duration()) / values.RealOfI64(exportS()), 2.0, 0.1, "WebM has the sequence length")
     Check(m.HasVideo() && m.HasAudio() && m.Width() == 320, "WebM has both streams at the output size")
-    const discoverer = unported("tests_export_test:62", "new Gst.PbUtils.Discoverer (Gst.PbUtils.Discoverer)")
-    const info = unported("tests_export_test:63", "call Gst.PbUtils.Discoverer.discover_uri on Gst.PbUtils.Discoverer")
-    const toc = unported("tests_export_test:64", "call Gst.PbUtils.DiscovererInfo.get_toc on Gst.PbUtils.DiscovererInfo")
-    var chapters = 0
-    if !toc.IsNull() {
-        for entry in unported("tests_export_test:66", "call Gst.Toc.get_entries on Gst.Toc").Items() {
-            chapters += values.IntOfU32(unported("tests_export_test:66", "call GLib.List.length on GLib.List<Gst.TocEntry>"))
-        }
-    }
+    const marks = outputOf([programPath("gst-discoverer-1.0"), "--toc", cells.OrEmpty(webm.Settings().Output().GetPath())])
+    const chapters = cells.Split(marks, "chapter:", 0).Size() - 1
     Check(chapters == 2, "WebM carries two chapters (got " + format.I32(chapters) + ")")
     Check(values.FileExists(TestKitPath("out.vtt")), "WebM gets a WebVTT sidecar")
     const mkv = Job(p, "archive-av1", "out.mkv")
     mkv.Settings().SetSubtitles("embed")
     Run(mkv, "MKV AV1")
-    const mkvInfo = unported("tests_export_test:72", "call Gst.PbUtils.Discoverer.discover_uri on Gst.PbUtils.Discoverer")
-    const subs = unported("tests_export_test:73", "call Gst.PbUtils.DiscovererInfo.get_subtitle_streams on Gst.PbUtils.DiscovererInfo")
-    Check(!subs.IsNull() && unported("tests_export_test:74", "call GLib.List.length on GLib.List<Gst.PbUtils.DiscovererStreamInfo>") == 1, "MKV embeds the subtitle track")
+    const streamsFound = outputOf([programPath("gst-discoverer-1.0"), cells.OrEmpty(mkv.Settings().Output().GetPath())])
+    Check(strings.Contains(values.Down(streamsFound), "subtitle"), "MKV embeds the subtitle track")
     const mp4 = Job(p, "web-1080", "out.mp4")
     mp4.Settings().SetSubtitles("srt")
     Run(mp4, "MP4")
     Check(mp4.EncoderUsed() == "x264enc", "software H.264 fallback chosen without hardware (" + mp4.EncoderUsed() + ")")
     Check(values.FileExists(TestKitPath("out.srt")), "sidecar SRT written")
-    const ffprobe = cells.Or(unported("tests_export_test:80", "function GLib.Environment.find_program_in_path"), "")
+    const ffprobe = programPath("ffprobe")
     if ffprobe != "" {
-        var output Option<String> = .None
-        unported("tests_export_test:83", "function GLib.Process.spawn_command_line_sync")
-        Check(strings.Contains(cells.OrEmpty(output), "Opening") && strings.Contains(cells.OrEmpty(output), "Second"), "MP4 chapters are readable by other players")
+        const output = outputOf([ffprobe, "-v", "error", "-show_chapters", "-of", "csv", cells.OrEmpty(mp4.Settings().Output().GetPath())])
+        Check(strings.Contains(output, "Opening") && strings.Contains(output, "Second"), "MP4 chapters are readable by other players")
     }
     const range = Job(p, "web-sequence", "range.mp4")
     range.Settings().SetStart(500000000)
@@ -117,7 +109,7 @@ fn TestFormats() Result<bool, values.Fault> {
     Run(range, "Range export")
     const got3 = Probe(range.Settings().Output().GetUri()) else fault { return .Err(fault) }
     const rm = got3.Clone()
-    CloseTo(values.RealOfI64(rm.Duration()) / values.RealOfI64(S()), 1.0, 0.1, "range export has the marked length")
+    CloseTo(values.RealOfI64(rm.Duration()) / values.RealOfI64(exportS()), 1.0, 0.1, "range export has the marked length")
     const vertical = Job(p, "vertical-1080", "vertical.mp4")
     vertical.Settings().Preset().SetWidth(180)
     vertical.Settings().Preset().SetHeight(320)
@@ -135,23 +127,18 @@ fn TestFormats() Result<bool, values.Fault> {
 }
 
 fn ProbeField(ffprobe String, path String, stream String, fields String) String {
-    var output Option<String> = .Some("")
-    var failure Option<values.Fault> = .None
-    while true {
-        unported("tests_export_test:108", "function GLib.Process.spawn_command_line_sync")
-        break
-    }
-    return cells.OrEmpty(output)
+    outputOf([strings.Copy(ffprobe), "-v", "error", "-select_streams", strings.Copy(stream), "-show_entries", "stream=" + fields, "-of", "default=nw=1", strings.Copy(path)])
 }
 
 fn TestMasterBackend(p Project, backend String) Result<bool, values.Fault> {
-    unported("tests_export_test:115", "function GLib.Environment.set_variable")
+    discard gio.Setenv("MONTAGE_MASTER_BACKEND", backend, true)
     Reset()
     if !Available("prores") {
-        values.Print(unported("tests_export_test:118", "format that is not a literal"))
+        values.Print("SKIP: no " + backend + " master backend on this system
+")
         return .Ok(true)
     }
-    const ffprobe = cells.Or(unported("tests_export_test:121", "function GLib.Environment.find_program_in_path"), "")
+    const ffprobe = programPath("ffprobe")
     const codecs = cells.TextsOf(["master-prores", "master-prores4444", "master-dnxhr", "master-ffv1"])
     const names = cells.TextsOf(["prores", "prores", "dnxhd", "ffv1"])
     const pix = cells.TextsOf(["yuv422p10le", "yuva444p1", "yuv422p10le", "yuv444p10le"])
@@ -159,7 +146,8 @@ fn TestMasterBackend(p Project, backend String) Result<bool, values.Fault> {
     for i in range(0, codecs.Size(), 1) {
         const codec = codecs.At(i)
         if !Available(PresetsFind(codec).Vcodec()) {
-            values.Print(unported("tests_export_test:129", "format that is not a literal"))
+            values.Print("SKIP: " + backend + " cannot write " + codec + " on this system
+")
             continue
         }
         const j = Job(p, codec, backend + "-" + codec + "." + ("mkv" if codec == "master-ffv1" else "mov"))
@@ -173,9 +161,8 @@ fn TestMasterBackend(p Project, backend String) Result<bool, values.Fault> {
         Check(strings.Contains(v, "width=320") && strings.Contains(v, "height=180"), backend + " " + codec + " keeps the frame size")
         const a = ProbeField(ffprobe, cells.OrEmpty(path), "a:0", "codec_name,sample_rate,channels")
         Check(strings.Contains(a, "codec_name=pcm_s24le") && strings.Contains(a, "channels=2"), backend + " " + codec + " has 24 bit PCM stereo audio (" + cells.Strip(values.Replaced(a, "\n", " ")) + ")")
-        var duration Option<String> = .Some("")
-        unported("tests_export_test:145", "function GLib.Process.spawn_command_line_sync")
-        CloseTo(values.ParseReal(cells.Strip(cells.OrEmpty(duration))), 2.0, 0.1, backend + " " + codec + " has the sequence length")
+        const duration = outputOf([strings.Copy(ffprobe), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", cells.OrEmpty(path)])
+        CloseTo(values.ParseReal(cells.Strip(duration)), 2.0, 0.1, backend + " " + codec + " has the sequence length")
     }
     .Ok(true)
 }
@@ -188,7 +175,7 @@ fn TestMastersAndImages() Result<bool, values.Fault> {
     discard done
     const done2 = TestMasterBackend(p, "ffmpeg") else fault { return .Err(fault) }
     discard done2
-    unported("tests_export_test:155", "function GLib.Environment.set_variable")
+    discard gio.Setenv("MONTAGE_MASTER_BACKEND", "none", true)
     Reset()
     var hidden = true
     for preset in Usable().Items() {
@@ -215,9 +202,9 @@ fn TestMastersAndImages() Result<bool, values.Fault> {
         None: {}
     }
     if !saved.IsNone() {
-        unported("tests_export_test:167", "function GLib.Environment.set_variable")
+        discard gio.Setenv("MONTAGE_MASTER_BACKEND", cells.OrEmpty(saved), true)
     } else {
-        unported("tests_export_test:168", "function GLib.Environment.unset_variable")
+        gio.Unsetenv("MONTAGE_MASTER_BACKEND")
     }
     Reset()
     for seqPreset in cells.TextsOf(["seq-png", "seq-tiff", "seq-exr"]).Items() {
@@ -288,17 +275,17 @@ fn TestMp4ChaptersUnit() Result<bool, values.Fault> {
     Run(j, "plain MP4")
     const marks = cells.Handles<Marker>()
     marks.Add(NewMarker(0, "One"))
-    marks.Add(NewMarker(S(), "Two"))
+    marks.Add(NewMarker(exportS(), "Two"))
     const done = Inject(j.Settings().Output(), marks) else fault { return .Err(fault) }
     discard done
     const got2 = Probe(j.Settings().Output().GetUri()) else fault { return .Err(fault) }
     const m = got2.Clone()
-    CloseTo(values.RealOfI64(m.Duration()) / values.RealOfI64(S()), 2.0, 0.1, "MP4 still plays after adding chapters")
+    CloseTo(values.RealOfI64(m.Duration()) / values.RealOfI64(exportS()), 2.0, 0.1, "MP4 still plays after adding chapters")
     .Ok(true)
 }
 
-fn Main(args cells.List<String>) i32 {
-    TestKitInit(args)
+test "exports write every format" {
+    TestKitInit("export")
     var failure Option<values.Fault> = .None
     while true {
         const done = TestFormats() else fault {
@@ -324,5 +311,5 @@ fn Main(args cells.List<String>) i32 {
         }
         None: {}
     }
-    return Finish("export")
+    expect(Finish("export") == 0)
 }

@@ -87,8 +87,9 @@ struct CaptionsPanel implements cells.Handle<CaptionsPanel> {
                 values.Must(container.AsBox()).Remove(values.Must(x))
             }
         } else {
-            if unported("ui_captions_panel:118", "type test Sit.FlowBox") {
-                unported("ui_captions_panel:119", "cast from Sit.Widget to Sit.FlowBox").RemoveAll()
+            match sit.FlowBoxOf(container) {
+                Some(flow): { flow.RemoveAll() }
+                None: {}
             }
         }
     }
@@ -133,7 +134,7 @@ struct CaptionsPanel implements cells.Handle<CaptionsPanel> {
                 self.CaptionGroup().AddRow(row.AsWidget())
             }
         }
-        self.CaptionGroup().SetDescription(i18n.TrIn("singularity-montage", "No captions yet. Transcribe a clip or import a subtitle file.") if unported("ui_captions_panel:155", "member Gee.Collection.size of #col.Vec<sit.WidgetRef>") == 0 else "")
+        self.CaptionGroup().SetDescription(i18n.TrIn("singularity-montage", "No captions yet. Transcribe a clip or import a subtitle file.") if self.CaptionGroup().RowCount() == 0 else "")
         self.Clear(self.Words().AsWidget())
         self.CurrentWords().Clear()
         self.SetCurrentClip(montage.NoClip())
@@ -412,7 +413,7 @@ fn Transcribe(w MontageWindow) void {
         w.Say(i18n.TrIn("singularity-montage", "Select a clip with sound to transcribe."))
         return
     }
-    const app = unported("ui_captions_panel:15", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+    const app = TheApp()
     const backend = montage.SpeechFind(app.GetStr("transcription-command", ""))
     if backend.IsNull() {
         w.Say(i18n.TrIn("singularity-montage", "No speech recognition is available. Turn on dictation in Settings, Keyboard, or set a transcription command in Montage settings."))
@@ -436,9 +437,10 @@ fn Transcribe(w MontageWindow) void {
     const w2 = w.Clone()
     const mediaId2 = strings.Copy(mediaId)
     const words3 = words.Clone()
-    TasksRun(w, i18n.Fill1(i18n.TrIn("singularity-montage", "Transcribing with %s"), backend.Name()), NewWork(fn(p montage.Progress) void capture($words2, $uri2, duration, $lang2, $backend2, $tmp2) {
-        const got = montage.Transcribe(uri2, 0, duration, lang2.Get(), backend2, tmp2, p) else fault { panic(fault.Message) }
+    TasksRun(w, i18n.Fill1(i18n.TrIn("singularity-montage", "Transcribing with %s"), backend.Name()), NewWork(fn(p montage.Progress) Result<bool, values.Fault> capture($words2, $uri2, duration, $lang2, $backend2, $tmp2) {
+        const got = montage.Transcribe(uri2, 0, duration, lang2.Get(), backend2, tmp2, p) else fault { return .Err(fault) }
         words2.Set(got.Clone())
+        .Ok(true)
     }), NewDone(fn(err Option<String>) void capture($tmp3, $w2, $mediaId2, $words3) {
         discard values.RemoveFile(tmp3)
         if !err.IsNone() {

@@ -46,7 +46,9 @@ struct FxState implements cells.Handle<FxState> {
 
     fn cached(self, id String, key String) fxCached {
         match self.objects().Get(id) {
-            Some(found): if found.key == key { return found.clone() }
+            Some(found): {
+                if found.key == key { return found.clone() }
+            }
             None: {}
         }
         nothingCached(key)

@@ -57,7 +57,7 @@ struct EditRibbon implements cells.Handle<EditRibbon> {
             model.Append(.Some(items.At(i, 0)), .Some(items.At(i, 1)))
             i += 1
         }
-        const m = unported("ui_edit_ribbon:30", "AddMenu wants icon String, label String, tooltip String")
+        const m = c.AddMenu(cells.OrEmpty(icon), label, "")
         m.Item.SetLabelInCompact(true)
         m.SetMenuModel(model)
         return m
@@ -218,7 +218,7 @@ fn editRibbonFields() editRibbonData {
 }
 
 fn freshEditRibbon() EditRibbon {
-    const base = unported("src_ui_edit_ribbon.vala", "base widget Singularity.Widgets.ContextRibbon")
+    const base = sinty.NewContextRibbon(appId())
     EditRibbon { native = .Some(base) cell = cells.NewCell(editRibbonFields()) }
 }
 

@@ -20,8 +20,8 @@ fn Integer(o jsondoc.Object, name String, fallback i64) i64 {
     const n = o.GetMember(name)
     if n.GetNodeType() != jsondoc.NodeType.Value return fallback
     const t = n.GetValueKind()
-    if t.Same(jsondoc.ValueKind.Int) return n.GetInt()
-    if t.Same(jsondoc.ValueKind.Real) return values.LongOfF64(n.GetDouble())
+    if t == jsondoc.ValueKind.Int return n.GetInt()
+    if t == jsondoc.ValueKind.Real return values.LongOfF64(n.GetDouble())
     return fallback
 }
 
@@ -30,8 +30,8 @@ fn Num(o jsondoc.Object, name String, fallback f64) f64 {
     const n = o.GetMember(name)
     if n.GetNodeType() != jsondoc.NodeType.Value return fallback
     const t = n.GetValueKind()
-    if t.Same(jsondoc.ValueKind.Real) return n.GetDouble()
-    if t.Same(jsondoc.ValueKind.Int) return values.RealOfI64(n.GetInt())
+    if t == jsondoc.ValueKind.Real return n.GetDouble()
+    if t == jsondoc.ValueKind.Int return values.RealOfI64(n.GetInt())
     return fallback
 }
 

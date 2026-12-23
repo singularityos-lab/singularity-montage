@@ -137,7 +137,7 @@ fn Apply(w MontageWindow, file platform.File, seqId String) bool {
             failure = .Some(fault)
             break
         }
-        var media = got3.Clone()
+        var mediaValue = got3.Clone()
         var track = montage.NoTrack()
         for t in seq.Tracks().Items() {
             if t.Kind() == montage.TrackKind.Audio && t.Role() == "wave-mix" {
@@ -147,11 +147,11 @@ fn Apply(w MontageWindow, file platform.File, seqId String) bool {
         w.Project().Checkpoint(i18n.TrIn("singularity-montage", "Mix from Wave"))
         const existing = w.Project().MediaByUri(uri)
         if !existing.IsNull() {
-            existing.SetDuration(media.Duration())
-            media = existing.Clone()
+            existing.SetDuration(mediaValue.Duration())
+            mediaValue = existing.Clone()
         } else {
-            media.SetName(i18n.TrIn("singularity-montage", "Wave Mix"))
-            w.Project().Media().Add(media.Clone())
+            mediaValue.SetName(i18n.TrIn("singularity-montage", "Wave Mix"))
+            w.Project().Media().Add(mediaValue.Clone())
         }
         if track.IsNull() {
             track = montage.NewTrack(i18n.TrIn("singularity-montage", "Wave Mix"), montage.TrackKind.Audio)
@@ -173,7 +173,7 @@ fn Apply(w MontageWindow, file platform.File, seqId String) bool {
             }
         }
         const clip = montage.NewClip()
-        clip.SetMedia(media.IdValue())
+        clip.SetMedia(mediaValue.IdValue())
         clip.SetTrack(track.IdValue())
         clip.SetPosition(montage.Integer(mix, "position", 0))
         clip.SetInPoint(montage.Integer(mix, "start", 0))

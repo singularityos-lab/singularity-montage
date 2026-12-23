@@ -63,7 +63,7 @@ fn NewParamHandler($run fn(MontageWindow, String) void) ParamHandler { ParamHand
 fn runParamHandler(call fn(MontageWindow, String) void, w MontageWindow, valueValue String) void { call(w, valueValue) }
 
 struct riskyData {
-    run fn() void
+    run fn() Result<bool, values.Fault>
 }
 
 struct Risky implements cells.Handle<Risky> {
@@ -77,14 +77,14 @@ struct Risky implements cells.Handle<Risky> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data riskyData) void { runRisky(data.run) }) }
+    fn Call(self) Result<bool, values.Fault> { cells.Read(self.cell, fn(data riskyData) Result<bool, values.Fault> { runRisky(data.run) }) }
 }
 
 fn NoRisky() Risky { Risky { cell = cells.NullCell<riskyData>() } }
 
-fn NewRisky($run fn() void) Risky { Risky { cell = cells.NewCell<riskyData>(riskyData { run = run }) } }
+fn NewRisky($run fn() Result<bool, values.Fault>) Risky { Risky { cell = cells.NewCell<riskyData>(riskyData { run = run }) } }
 
-fn runRisky(call fn() void) void { call() }
+fn runRisky(call fn() Result<bool, values.Fault>) Result<bool, values.Fault> { call() }
 
 fn WindowActionsAdd(w MontageWindow, name String, handler Handler) void {
     const a = sit.NewSimpleAction(name, .None)
@@ -111,7 +111,11 @@ fn AddParam(w MontageWindow, name String, handler ParamHandler) void {
 fn Attempt(w MontageWindow, actionValue Risky) void {
     var failure Option<values.Fault> = .None
     while true {
-        actionValue.Call()
+        const done = actionValue.Call() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
         break
     }
     match failure {
@@ -166,7 +170,7 @@ fn WindowActionsInstall(w MontageWindow) void {
     WindowActionsAdd(w, "close-project", NewHandler(fn(w2 MontageWindow) void {
         if w2.Session().Modified() {
             const dialog = sinty.NewConfirmDialog(values.Must(w2.base().Window.GetApplication()), i18n.TrIn("singularity-montage", "Close Without Saving?"), "dialog-warning", i18n.TrIn("singularity-montage", "The project has unsaved changes."), i18n.TrIn("singularity-montage", "Close Project"), sinty.ConfirmActionStyle.Destructive)
-            dialog.Dialog.Window.SetTransientFor(w2.Clone())
+            dialog.Dialog.Window.SetTransientFor(w2.base().Window)
             const w22 = w2.Clone()
             discard dialog.OnResponse(fn(resp sinty.ConfirmResponse) void capture($w22) {
                 if !resp.Same(sinty.ConfirmResponse.Primary) return
@@ -286,15 +290,16 @@ fn WindowActionsInstall(w MontageWindow) void {
             if f.IsNull() return
             const f2 = f.Clone()
             const w22 = w23.Clone()
-            Attempt(w23, NewRisky(fn() void capture($f2, $w22) {
+            Attempt(w23, NewRisky(fn() Result<bool, values.Fault> capture($f2, $w22) {
                 var data = values.NoOctets()
-                const got = f2.LoadContents() else fault { panic(fault.Message) }
+                const got = f2.LoadContents() else fault { return .Err(fault) }
                 data = got
-                const got2 = montage.SubtitlesParse(data.Text()) else fault { panic(fault.Message) }
+                const got2 = montage.SubtitlesParse(data.Text()) else fault { return .Err(fault) }
                 const cues = got2.Clone()
-                const done = montage.AddCues(w22.Project(), cues, i18n.TrIn("singularity-montage", "Import Subtitles")) else fault { panic(fault.Message) }
+                const done = montage.AddCues(w22.Project(), cues, i18n.TrIn("singularity-montage", "Import Subtitles")) else fault { return .Err(fault) }
                 discard done
                 w22.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Imported %d caption.", "Imported %d captions.", cues.Size()), format.I32(cues.Size())))
+                .Ok(true)
             }))
         })
     }))
@@ -308,8 +313,8 @@ fn WindowActionsInstall(w MontageWindow) void {
             if f.IsNull() return
             const f2 = f.Clone()
             const w22 = w23.Clone()
-            Attempt(w23, NewRisky(fn() void capture($f2, $w22) {
-                const got = montage.ImportersRead(f2) else fault { panic(fault.Message) }
+            Attempt(w23, NewRisky(fn() Result<bool, values.Fault> capture($f2, $w22) {
+                const got = montage.ImportersRead(f2) else fault { return .Err(fault) }
                 const imported = got.Clone()
                 if w22.Pages().GetVisibleChildName() != "workspace" {
                     w22.NewProject()
@@ -317,6 +322,7 @@ fn WindowActionsInstall(w MontageWindow) void {
                 montage.InterchangeMerge(w22.Project(), imported)
                 w22.Timeline().ZoomFit()
                 w22.Say(imported.Notes() if imported.Notes() != "" else i18n.Fill1(i18n.TrIn("singularity-montage", "Imported %s as a new sequence."), cells.OrEmpty(f2.GetBasename())))
+                .Ok(true)
             }))
         })
     }))
@@ -330,11 +336,11 @@ fn WindowActionsInstall(w MontageWindow) void {
             if f.IsNull() return
             const f3 = f.Clone()
             const w23 = w24.Clone()
-            Attempt(w24, NewRisky(fn() void capture($f3, $w23) {
+            Attempt(w24, NewRisky(fn() Result<bool, values.Fault> capture($f3, $w23) {
                 if strings.EndsWith(cells.Or(f3.GetBasename(), ""), ".keyframe") {
-                    const got = montage.ZipArchiveRead(f3) else fault { panic(fault.Message) }
+                    const got = montage.ZipArchiveRead(f3) else fault { return .Err(fault) }
                     const zip = got.Clone()
-                    const got2 = zip.Text("project.json") else fault { panic(fault.Message) }
+                    const got2 = zip.Text("project.json") else fault { return .Err(fault) }
                     if !got2.IsNone() {
                         const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
                         files.Add(f3.Clone())
@@ -350,10 +356,10 @@ fn WindowActionsInstall(w MontageWindow) void {
                             }
                             CompositionWatchWatch(w22, f2)
                         })
-                        return
+                        return .Ok(true)
                     }
                 }
-                const got = montage.CompositionLoad(f3) else fault { panic(fault.Message) }
+                const got = montage.CompositionLoad(f3) else fault { return .Err(fault) }
                 const comp = got.Clone()
                 const c = montage.NewClip()
                 c.SetKind(montage.ClipKind.Composition)
@@ -362,10 +368,11 @@ fn WindowActionsInstall(w MontageWindow) void {
                 c.SetTrack(cells.OrEmpty(w23.Ctl().TargetTrack(montage.TrackKind.Video)))
                 const list = cells.Handles<montage.Clip>()
                 list.Add(c.Clone())
-                const done = w23.Ctl().Edits().Place(list, w23.Ctl().Playhead(), false) else fault { panic(fault.Message) }
+                const done = w23.Ctl().Edits().Place(list, w23.Ctl().Playhead(), false) else fault { return .Err(fault) }
                 discard done
                 CompositionWatchWatch(w23, f3)
                 w23.Ctl().Select(c, false)
+                .Ok(true)
             }))
         })
     }))
@@ -380,66 +387,75 @@ fn WindowActionsInstall(w MontageWindow) void {
     }))
     WindowActionsAdd(w, "split", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const done = w22.Ctl().Edits().Split(w22.Ctl().Playhead(), w22.Ctl().Selection()) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const done = w22.Ctl().Edits().Split(w22.Ctl().Playhead(), w22.Ctl().Selection()) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "lift", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const done = w22.Ctl().Edits().Lift(w22.Ctl().Selection()) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const done = w22.Ctl().Edits().Lift(w22.Ctl().Selection()) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "ripple-delete", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const done = w22.Ctl().Edits().RippleDelete(w22.Ctl().Selection()) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const done = w22.Ctl().Edits().RippleDelete(w22.Ctl().Selection()) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "lift-range", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const done = w22.Ctl().Edits().DeleteRange(w22.Ctl().Seq().InPoint(), w22.Ctl().Seq().OutPoint(), false) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const done = w22.Ctl().Edits().DeleteRange(w22.Ctl().Seq().InPoint(), w22.Ctl().Seq().OutPoint(), false) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "extract-range", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const done = w22.Ctl().Edits().DeleteRange(w22.Ctl().Seq().InPoint(), w22.Ctl().Seq().OutPoint(), true) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const done = w22.Ctl().Edits().DeleteRange(w22.Ctl().Seq().InPoint(), w22.Ctl().Seq().OutPoint(), true) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "close-gaps", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const done = w22.Ctl().Edits().CloseGaps(w22.Ctl().SelectedTrack() if w22.Ctl().SelectedTrack() != "" else w22.Ctl().Seq().Tracks().At(0).IdValue()) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const done = w22.Ctl().Edits().CloseGaps(w22.Ctl().SelectedTrack() if w22.Ctl().SelectedTrack() != "" else w22.Ctl().Seq().Tracks().At(0).IdValue()) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "link", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection(), true) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection(), true) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "unlink", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection(), false) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection(), false) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "nest", NewHandler(fn(w2 MontageWindow) void {
         const w22 = w2.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22) {
-            const got = w22.Ctl().Edits().Nest(w22.Ctl().Selection(), i18n.Fill1(i18n.TrIn("singularity-montage", "Nested Sequence %d"), format.I32(w22.Project().Sequences().Size()))) else fault { panic(fault.Message) }
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22) {
+            const got = w22.Ctl().Edits().Nest(w22.Ctl().Selection(), i18n.Fill1(i18n.TrIn("singularity-montage", "Nested Sequence %d"), format.I32(w22.Project().Sequences().Size()))) else fault { return .Err(fault) }
             const n = got.Clone()
             w22.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Created %s. Open it from the project panel to edit inside."), n.Name()))
+            .Ok(true)
         }))
     }))
     WindowActionsAdd(w, "toggle-clip", NewHandler(fn(w2 MontageWindow) void {
@@ -457,9 +473,10 @@ fn WindowActionsInstall(w MontageWindow) void {
         if !c.IsNull() {
             const w22 = w2.Clone()
             const c2 = c.Clone()
-            Attempt(w2, NewRisky(fn() void capture($w22, $c2) {
-                const done = w22.Ctl().Edits().Resync(c2.IdValue()) else fault { panic(fault.Message) }
+            Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22, $c2) {
+                const done = w22.Ctl().Edits().Resync(c2.IdValue()) else fault { return .Err(fault) }
                 discard done
+                .Ok(true)
             }))
         }
     }))
@@ -498,11 +515,12 @@ fn WindowActionsInstall(w MontageWindow) void {
         }
         const w22 = w2.Clone()
         const c2 = c.Clone()
-        Attempt(w2, NewRisky(fn() void capture($w22, $c2) {
+        Attempt(w2, NewRisky(fn() Result<bool, values.Fault> capture($w22, $c2) {
             const app = unported("ui_window_actions:247", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
             const frames = app.GetInt("transition-frames", 25)
             const atEnd = w22.Ctl().Playhead() >= c2.Position() + c2.Duration() / 2
-            const got = w22.Ctl().Edits().AddTransition(c2.IdValue(), atEnd, "dissolve", montage.FromFrames(i64.From(frames), w22.Ctl().Seq().FpsN(), w22.Ctl().Seq().FpsD()), 0) else fault { panic(fault.Message) }
+            const got = w22.Ctl().Edits().AddTransition(c2.IdValue(), atEnd, "dissolve", montage.FromFrames(i64.From(frames), w22.Ctl().Seq().FpsN(), w22.Ctl().Seq().FpsD()), 0) else fault { return .Err(fault) }
+            .Ok(true)
         }))
     }))
     AddParam(w, "add-track", NewParamHandler(fn(w2 MontageWindow, kind String) void {
@@ -694,12 +712,13 @@ fn RippleToPlayhead(w MontageWindow, previous bool) void {
         if t <= c.Position() || t >= c.End() continue
         const w2 = w.Clone()
         const c2 = c.Clone()
-        Attempt(w, NewRisky(fn() void capture(previous, $w2, $c2, t) {
+        Attempt(w, NewRisky(fn() Result<bool, values.Fault> capture(previous, $w2, $c2, t) {
             if previous {
-                const got = w2.Ctl().Edits().Trim(c2.IdValue(), true, t - c2.Position(), montage.TrimMode.Ripple, true) else fault { panic(fault.Message) }
+                const got = w2.Ctl().Edits().Trim(c2.IdValue(), true, t - c2.Position(), montage.TrimMode.Ripple, true) else fault { return .Err(fault) }
             } else {
-                const got = w2.Ctl().Edits().Trim(c2.IdValue(), false, t - c2.End(), montage.TrimMode.Ripple, true) else fault { panic(fault.Message) }
+                const got = w2.Ctl().Edits().Trim(c2.IdValue(), false, t - c2.End(), montage.TrimMode.Ripple, true) else fault { return .Err(fault) }
             }
+            .Ok(true)
         }))
         if previous {
             w.Ctl().Seek(c.Position())
@@ -725,12 +744,13 @@ fn PlaceSource(w MontageWindow, insert bool) void {
     }
     const w2 = w.Clone()
     const clips2 = clips.Clone()
-    Attempt(w, NewRisky(fn() void capture($w2, $clips2, insert) {
+    Attempt(w, NewRisky(fn() Result<bool, values.Fault> capture($w2, $clips2, insert) {
         const at i64 = w2.Ctl().Seq().InPoint() if w2.Ctl().Seq().InPoint() >= 0 else w2.Ctl().Playhead()
-        const done = w2.Ctl().Edits().Place(clips2, at, insert) else fault { panic(fault.Message) }
+        const done = w2.Ctl().Edits().Place(clips2, at, insert) else fault { return .Err(fault) }
         discard done
         w2.Ctl().Select(clips2.At(0), false)
         w2.Ctl().Seek(at + clips2.At(0).Duration())
+        .Ok(true)
     }))
 }
 
@@ -771,12 +791,13 @@ fn AddGenerated(w MontageWindow, kind montage.ClipKind) void {
     const w2 = w.Clone()
     const list2 = list.Clone()
     const c2 = c.Clone()
-    Attempt(w, NewRisky(fn() void capture($w2, $list2, at, $c2) {
-        const done = w2.Ctl().Edits().Place(list2, at, false) else fault { panic(fault.Message) }
+    Attempt(w, NewRisky(fn() Result<bool, values.Fault> capture($w2, $list2, at, $c2) {
+        const done = w2.Ctl().Edits().Place(list2, at, false) else fault { return .Err(fault) }
         discard done
         w2.Ctl().Select(c2, false)
         w2.InspectorStack().SetVisibleChildName("edit")
         w2.WorkspaceSwitch().Switcher.SetActive("edit")
         w2.InspectorRevealer().SetRevealChild(true)
+        .Ok(true)
     }))
 }

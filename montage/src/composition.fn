@@ -99,7 +99,7 @@ fn compositionLayerFields() compositionLayerData {
         typeValue = "rect"
         name = ""
         start = 0
-        end = 9223372036854775807
+        end = values.HighestLong()
         props = cells.TextMap<keyframes.AnimatedValue>(fn(value keyframes.AnimatedValue) keyframes.AnimatedValue { value.Clone() })
         fill = "#ffffffff"
         stroke = ""
@@ -366,7 +366,7 @@ fn CompositionParse(text String) Result<Composition, values.Fault> {
         l.SetType(Str(lo, "type", "rect"))
         l.SetName(Str(lo, "name", ""))
         l.SetStart(Integer(lo, "start", 0))
-        l.SetEnd(Integer(lo, "end", 9223372036854775807))
+        l.SetEnd(Integer(lo, "end", values.HighestLong()))
         l.SetFill(Str(lo, "fill", "#ffffffff"))
         l.SetStroke(Str(lo, "stroke", ""))
         l.SetStrokeWidth(Num(lo, "stroke-width", 0.0))

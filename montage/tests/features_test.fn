@@ -14,9 +14,9 @@ import sit.gio
 import std.format
 import std.text as strings
 
-fn S() i64 { 1000000000 }
+fn featuresS() i64 { 1000000000 }
 
-fn UriOf(file String) String {
+fn featuresUriOf(file String) String {
     return platform.FileForPath(file).GetUri()
 }
 
@@ -43,10 +43,9 @@ fn RedOf(img rasters.FloatImage, x i32, y i32) f64 {
 fn MakeToneAt(name String, seconds f64, start f64, tone f64) Result<String, values.Fault> {
     const file = TestKitPath(name)
     if values.FileExists(file) return .Ok(file)
-    const pipeline = unported("tests_features_test:30", "cast from Gst.Element? to Gst.Pipeline")
-    const a = unported("tests_features_test:31", "cast from Gst.Element? to Gst.App.Src")
-    unported("tests_features_test:32", "assignment to Gst.App.Src.caps")
-    unported("tests_features_test:33", "call Gst.Element.set_state on Gst.Pipeline")
+    const feed = feedOf("appsrc name=a format=time ! audioconvert ! wavenc ! filesink location=\"" + file + "\"")
+    const a = feed.source("a", testSoundCaps())
+    feed.start()
     const total = values.IntOfF64(seconds * 48000.0)
     const s = samples.NewSingles(total * 2)
     var seed u32 = 7
@@ -64,25 +63,18 @@ fn MakeToneAt(name String, seconds f64, start f64, tone f64) Result<String, valu
         s.Set(i * 2, v)
         s.Set(i * 2 + 1, v)
     }
-    const bytes = values.NewOctets(s.Size() * 4)
-    unported("tests_features_test:52", "function GLib.Memory.copy")
-    const buf = unported("tests_features_test:53", "new Gst.Buffer (Gst.Buffer.wrapped)")
-    unported("tests_features_test:54", "assignment to Gst.Buffer.pts")
-    unported("tests_features_test:55", "assignment to Gst.Buffer.duration")
-    unported("tests_features_test:56", "call Gst.App.Src.push_buffer on Gst.App.Src")
-    unported("tests_features_test:57", "emission of Gst.App.Src.end_of_stream")
-    unported("tests_features_test:58", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-    unported("tests_features_test:59", "call Gst.Element.set_state on Gst.Pipeline")
+    discard pushOctets(a, bytesOfFloats(s), 0, values.UlongOfI64(values.LongOfF64(seconds * 1000000000.0)))
+    discard a.PushEnd()
+    feed.finish("a tone") else fault { return .Err(fault) }
     return .Ok(file)
 }
 
 fn MakeScenes(name String) Result<String, values.Fault> {
     const file = TestKitPath(name)
     if values.FileExists(file) return .Ok(file)
-    const pipeline = unported("tests_features_test:66", "cast from Gst.Element? to Gst.Pipeline")
-    const v = unported("tests_features_test:67", "cast from Gst.Element? to Gst.App.Src")
-    unported("tests_features_test:68", "assignment to Gst.App.Src.caps")
-    unported("tests_features_test:69", "call Gst.Element.set_state on Gst.Pipeline")
+    const feed = feedOf("appsrc name=v format=time ! videoconvert ! vp8enc deadline=1 ! webmmux ! filesink location=\"" + file + "\"")
+    const v = feed.source("v", "video/x-raw,format=RGBA,width=160,height=90,framerate=25/1")
+    feed.start()
     const cells2 = values.NewOctets(0)
     cells2.Add(220)
     cells2.Add(40)
@@ -107,24 +99,19 @@ fn MakeScenes(name String) Result<String, values.Fault> {
             data.Set(p * 4 + 2, values.ByteOfI32(i32.From(colors.At(scene, 2)) * (x + 40) / 200))
             data.Set(p * 4 + 3, 255)
         }
-        const buf = unported("tests_features_test:81", "new Gst.Buffer (Gst.Buffer.wrapped)")
-        unported("tests_features_test:82", "assignment to Gst.Buffer.pts")
-        unported("tests_features_test:83", "assignment to Gst.Buffer.duration")
-        unported("tests_features_test:84", "call Gst.App.Src.push_buffer on Gst.App.Src")
+        discard pushOctets(v, data, values.UlongOfI64(i64.From(i) * 40000000), 40000000)
     }
-    unported("tests_features_test:86", "emission of Gst.App.Src.end_of_stream")
-    unported("tests_features_test:87", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-    unported("tests_features_test:88", "call Gst.Element.set_state on Gst.Pipeline")
+    discard v.PushEnd()
+    feed.finish("test pictures") else fault { return .Err(fault) }
     return .Ok(file)
 }
 
 fn MakeShaky(name String) Result<String, values.Fault> {
     const file = TestKitPath(name)
     if values.FileExists(file) return .Ok(file)
-    const pipeline = unported("tests_features_test:95", "cast from Gst.Element? to Gst.Pipeline")
-    const v = unported("tests_features_test:96", "cast from Gst.Element? to Gst.App.Src")
-    unported("tests_features_test:97", "assignment to Gst.App.Src.caps")
-    unported("tests_features_test:98", "call Gst.Element.set_state on Gst.Pipeline")
+    const feed = feedOf("appsrc name=v format=time ! videoconvert ! vp8enc deadline=1 target-bitrate=2000000 ! webmmux ! filesink location=\"" + file + "\"")
+    const v = feed.source("v", "video/x-raw,format=RGBA,width=320,height=180,framerate=25/1")
+    feed.start()
     for i in range(0, 50, 1) {
         const dx = values.IntOfF64(numeric.Round(6.0 * numeric.Sin(f64.From(i) * 1.7)))
         const dy = values.IntOfF64(numeric.Round(5.0 * numeric.Cos(f64.From(i) * 2.3)))
@@ -142,20 +129,16 @@ fn MakeShaky(name String) Result<String, values.Fault> {
                 data.Set(o + 3, 255)
             }
         }
-        const buf = unported("tests_features_test:112", "new Gst.Buffer (Gst.Buffer.wrapped)")
-        unported("tests_features_test:113", "assignment to Gst.Buffer.pts")
-        unported("tests_features_test:114", "assignment to Gst.Buffer.duration")
-        unported("tests_features_test:115", "call Gst.App.Src.push_buffer on Gst.App.Src")
+        discard pushOctets(v, data, values.UlongOfI64(i64.From(i) * 40000000), 40000000)
     }
-    unported("tests_features_test:117", "emission of Gst.App.Src.end_of_stream")
-    unported("tests_features_test:118", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-    unported("tests_features_test:119", "call Gst.Element.set_state on Gst.Pipeline")
+    discard v.PushEnd()
+    feed.finish("test pictures") else fault { return .Err(fault) }
     return .Ok(file)
 }
 
 fn TestProxyAndPrerender() Result<bool, values.Fault> {
     const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
-    const uri = UriOf(got)
+    const uri = featuresUriOf(got)
     var m = NoMediaItem()
     const got2 = WithMedia(uri, &m) else fault { return .Err(fault) }
     const p = got2.Clone()
@@ -163,70 +146,58 @@ fn TestProxyAndPrerender() Result<bool, values.Fault> {
     const outPath = TestKitPath("proxy.mkv")
     const done = pm.Generate(uri, outPath, 96, 54, 25, 1, true, m.Duration(), m.IdValue()) else fault { return .Err(fault) }
     discard done
-    const got3 = Probe(UriOf(outPath)) else fault { return .Err(fault) }
+    const got3 = Probe(featuresUriOf(outPath)) else fault { return .Err(fault) }
     const proxy = got3.Clone()
     Check(proxy.Height() == 54 && proxy.HasAudio(), "proxy is small and keeps the sound")
-    CloseTo(values.RealOfI64(proxy.Duration()) / values.RealOfI64(S()), 3.0, 0.1, "proxy keeps the length")
+    CloseTo(values.RealOfI64(proxy.Duration()) / values.RealOfI64(featuresS()), 3.0, 0.1, "proxy keeps the length")
     Check(strings.Contains(values.Down(cells.Or(proxy.Metadata().Get("video codec"), "")), "jpeg"), "proxy is intra frame (" + cells.Or(proxy.Metadata().Get("video codec"), "") + ")")
-    m.SetProxyUri(UriOf(outPath))
+    m.SetProxyUri(featuresUriOf(outPath))
     m.SetProxyState("ready")
     const e = NewEdits(p)
-    const done2 = e.Place(e.MakeMediaClips(m, 0, i64.From(2) * S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None), 0, false) else fault { return .Err(fault) }
+    const done2 = e.Place(e.MakeMediaClips(m, 0, i64.From(2) * featuresS(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None), 0, false) else fault { return .Err(fault) }
     discard done2
     const withProxy = NewRenderer(p, p.Sequence(), 1.0, true)
-    CloseTo(RedOf(withProxy.Render(S()), 160, 90), f64.From(FrameRed(25)), 10.0, "playback through the proxy shows the right frame")
+    CloseTo(RedOf(withProxy.Render(featuresS()), 160, 90), f64.From(FrameRed(25)), 10.0, "playback through the proxy shows the right frame")
     const original = NewRenderer(p, p.Sequence(), 1.0, false)
-    CloseTo(RedOf(original.Render(S()), 160, 90), f64.From(FrameRed(25)), 6.0, "export renders from the original")
-    Check(!PrerenderHeavy(p, p.Sequence(), S()), "a single plain clip is not heavy")
+    CloseTo(RedOf(original.Render(featuresS()), 160, 90), f64.From(FrameRed(25)), 6.0, "export renders from the original")
+    Check(!PrerenderHeavy(p, p.Sequence(), featuresS()), "a single plain clip is not heavy")
     const fx = CatalogFind("blur").Create()
     p.Sequence().Clips().At(0).Effects().Add(fx.Clone())
-    Check(PrerenderHeavy(p, p.Sequence(), S()), "a clip with effects is pre rendered")
+    Check(PrerenderHeavy(p, p.Sequence(), featuresS()), "a clip with effects is pre rendered")
     const cache = NewFrameCache(platform.FileForPath(TestKitPath("prerender")))
     const pre = NewPrerender(p, cache)
     pre.SetScale(0.5)
-    const loop = unported("tests_features_test:149", "new GLib.MainLoop (GLib.MainLoop)")
-    const pre2 = pre.Clone()
-    const p2 = p.Clone()
-    discard pre.OnUpdated(fn() void capture($pre2, $p2, loop) {
-        if pre2.HeavyStarts().Size() > 0 && pre2.IsDone(pre2.HeavyEnds().At(0) - p2.Sequence().Frame()) {
-            unported("tests_features_test:151", "call GLib.MainLoop.quit on GLib.MainLoop")
-        }
-    })
     pre.Schedule()
-    discard sit.AddTimeoutSeconds(0, 60, fn() bool capture(loop) {
-        unported("tests_features_test:155", "call GLib.MainLoop.quit on GLib.MainLoop")
-        return false
-    })
-    unported("tests_features_test:158", "call GLib.MainLoop.run on GLib.MainLoop")
-    Check(pre.HeavyStarts().Size() == 1 && pre.IsDone(S()), "background render fills the heavy section")
+    loopUntil(60, fn() bool capture(pre, p) { pre.HeavyStarts().Size() > 0 && pre.IsDone(pre.HeavyEnds().At(0) - p.Sequence().Frame()) })
+    Check(pre.HeavyStarts().Size() == 1 && pre.IsDone(featuresS()), "background render fills the heavy section")
     const r = NewRenderer(p, p.Sequence(), 0.5, p.UseProxies())
     r.SetCache(cache.Clone())
-    discard r.Render(S())
+    discard r.Render(featuresS())
     Check(cache.Hits() + cache.DiskHits() >= 1, "playback reuses the background render")
     values.ValueOr<keyframes.AnimatedValue>(p.Sequence().Clips().At(0).Effects().At(0).Params().Values().Get("radius"), keyframes.NoAnimatedValue()).SetValue(3.0)
-    discard r.Render(S())
+    discard r.Render(featuresS())
     Check(cache.Misses() >= 1, "editing the effect invalidates the cached frame")
     .Ok(true)
 }
 
 fn TestSceneSyncStabilizeTrack() Result<bool, values.Fault> {
     const got = MakeScenes("scenes.webm") else fault { return .Err(fault) }
-    const got2 = DetectScenes(UriOf(got), 0, -1, 0.6, NoProgress()) else fault { return .Err(fault) }
+    const got2 = DetectScenes(featuresUriOf(got), 0, -1, 0.6, NoProgress()) else fault { return .Err(fault) }
     const cuts = got2.Clone()
     Check(cuts.Size() == 3, "three scene changes detected (" + format.I32(cuts.Size()) + ")")
     if cuts.Size() == 3 {
-        CloseTo(values.RealOfI64(cuts.At(1)) / values.RealOfI64(S()), 2.0, 0.05, "second cut at 2 s")
+        CloseTo(values.RealOfI64(cuts.At(1)) / values.RealOfI64(featuresS()), 2.0, 0.05, "second cut at 2 s")
     }
     const got3 = MakeToneAt("cam-a.wav", 8.0, 1.0, 300.0) else fault { return .Err(fault) }
     const a = strings.Copy(got3)
     const got4 = MakeToneAt("cam-b.wav", 8.0, 2.25, 500.0) else fault { return .Err(fault) }
     const b = strings.Copy(got4)
     var conf = 0.0
-    const got5 = AudioOffset(UriOf(a), UriOf(b), i64.From(5) * S(), &conf) else fault { return .Err(fault) }
+    const got5 = AudioOffset(featuresUriOf(a), featuresUriOf(b), i64.From(5) * featuresS(), &conf) else fault { return .Err(fault) }
     const off = got5
-    CloseTo(values.RealOfI64(off) / values.RealOfI64(S()), -1.25, 0.02, "audio sync finds the 1.25 s offset (confidence " + values.Fixed(conf, 2) + ")")
+    CloseTo(values.RealOfI64(off) / values.RealOfI64(featuresS()), -1.25, 0.02, "audio sync finds the 1.25 s offset (confidence " + values.Fixed(conf, 2) + ")")
     const got6 = MakeShaky("shaky.webm") else fault { return .Err(fault) }
-    const shaky = UriOf(got6)
+    const shaky = featuresUriOf(got6)
     const got7 = AnalysisStabilize(shaky, 0, -1, 0.5, NoProgress()) else fault { return .Err(fault) }
     const data = strings.Copy(got7)
     const stab = StabilizeDataParse(data)
@@ -263,9 +234,9 @@ fn TestSceneSyncStabilizeTrack() Result<bool, values.Fault> {
 
 fn TestMulticamSpeedAdjustment() Result<bool, values.Fault> {
     const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
-    const ua = UriOf(got)
+    const ua = featuresUriOf(got)
     const got2 = MakeScenes("scenes.webm") else fault { return .Err(fault) }
-    const ub = UriOf(got2)
+    const ub = featuresUriOf(got2)
     var a = NoMediaItem()
     const got3 = WithMedia(ua, &a) else fault { return .Err(fault) }
     const p = got3.Clone()
@@ -277,18 +248,18 @@ fn TestMulticamSpeedAdjustment() Result<bool, values.Fault> {
     mc.SetName("Multicam")
     mc.Angles().Add(NewMulticamAngle(a.IdValue(), "A", 0))
     mc.Angles().Add(NewMulticamAngle(b.IdValue(), "B", 0))
-    mc.SetDuration(i64.From(3) * S())
+    mc.SetDuration(i64.From(3) * featuresS())
     mc.SetHasVideo(true)
     mc.SetWidth(160)
     mc.SetHeight(90)
     p.Media().Add(mc.Clone())
     const e = NewEdits(p)
-    const clips = e.MakeMediaClips(mc, 0, i64.From(3) * S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
+    const clips = e.MakeMediaClips(mc, 0, i64.From(3) * featuresS(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
     const done = e.Place(clips, 0, false) else fault { return .Err(fault) }
     discard done
     const c = clips.At(0)
     c.Cuts().Add(NewMulticamCut(0, 0))
-    c.Cuts().Add(NewMulticamCut(S(), 1))
+    c.Cuts().Add(NewMulticamCut(featuresS(), 1))
     var r = NewRenderer(p, p.Sequence(), 1.0, false)
     CloseTo(RedOf(r.Render(500000000), 160, 90), f64.From(FrameRed(12)), 6.0, "angle A before the cut")
     const cutImg = r.Render(1500000000)
@@ -299,12 +270,12 @@ fn TestMulticamSpeedAdjustment() Result<bool, values.Fault> {
     cutImg.GetPixel(160, 90, &cr, &cg, &cb, &ca)
     Check(Encode(cg) > 0.4 && Encode(cr) < 0.2, "angle B after the cut shows the second camera")
     p.Sequence().Clips().Clear()
-    const sc = e.MakeMediaClips(a, 0, i64.From(3) * S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
+    const sc = e.MakeMediaClips(a, 0, i64.From(3) * featuresS(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
     const done2 = e.Place(sc, 0, false) else fault { return .Err(fault) }
     discard done2
     const done3 = e.SetSpeed(sc.At(0).IdValue(), 50.0, false, true, true) else fault { return .Err(fault) }
     discard done3
-    Check(p.Sequence().Clips().At(0).Duration() == i64.From(6) * S(), "half speed doubles the length")
+    Check(p.Sequence().Clips().At(0).Duration() == i64.From(6) * featuresS(), "half speed doubles the length")
     r = NewRenderer(p, p.Sequence(), 1.0, false)
     const mid = RedOf(r.Render(1020000000), 160, 90)
     const f12 = f64.From(FrameRed(12))
@@ -313,19 +284,19 @@ fn TestMulticamSpeedAdjustment() Result<bool, values.Fault> {
     const ramp = p.Sequence().Clips().At(0).Params().Ensure("speed", 100.0)
     ramp.Keys().Clear()
     ramp.SetKey(0, 100.0, keyframes.Interpolation.Linear)
-    ramp.SetKey(i64.From(2) * S(), 300.0, keyframes.Interpolation.Linear)
-    const at2 = p.Sequence().Clips().At(0).SourceTime(S())
-    Check(at2 > S() && at2 < i64.From(2) * S(), "speed ramp accelerates the source")
+    ramp.SetKey(i64.From(2) * featuresS(), 300.0, keyframes.Interpolation.Linear)
+    const at2 = p.Sequence().Clips().At(0).SourceTime(featuresS())
+    Check(at2 > featuresS() && at2 < i64.From(2) * featuresS(), "speed ramp accelerates the source")
     p.Sequence().Clips().At(0).SetReverse(true)
     ramp.Keys().Clear()
     ramp.SetValue(100.0)
-    p.Sequence().Clips().At(0).SetDuration(i64.From(3) * S())
-    Check(p.Sequence().Clips().At(0).SourceTime(0) > i64.From(2) * S(), "reverse plays from the end")
+    p.Sequence().Clips().At(0).SetDuration(i64.From(3) * featuresS())
+    Check(p.Sequence().Clips().At(0).SourceTime(0) > i64.From(2) * featuresS(), "reverse plays from the end")
     p.Sequence().Clips().At(0).SetReverse(false)
     const adj = NewClip()
     adj.SetKind(ClipKind.Adjustment)
     adj.SetTrack(p.Sequence().TracksOf(TrackKind.Video).At(1).IdValue())
-    adj.SetDuration(i64.From(3) * S())
+    adj.SetDuration(i64.From(3) * featuresS())
     const bw = CatalogFind("color.bw").Create()
     adj.Effects().Add(bw.Clone())
     const list = cells.Handles<Clip>()
@@ -333,7 +304,7 @@ fn TestMulticamSpeedAdjustment() Result<bool, values.Fault> {
     const done4 = e.Place(list, 0, false) else fault { return .Err(fault) }
     discard done4
     r = NewRenderer(p, p.Sequence(), 1.0, false)
-    const img = r.Render(S() / 2)
+    const img = r.Render(featuresS() / 2)
     var rr = 0.0
     var gg = 0.0
     var bb = 0.0
@@ -382,19 +353,19 @@ fn TestMixerBusesAutomationDuck() Result<bool, values.Fault> {
     const s = p.Sequence()
     const e = NewEdits(p)
     const got = MakeToneAt("voice.wav", 6.0, 1.0, 200.0) else fault { return .Err(fault) }
-    const got2 = Probe(UriOf(got)) else fault { return .Err(fault) }
+    const got2 = Probe(featuresUriOf(got)) else fault { return .Err(fault) }
     const voice = got2.Clone()
     const got3 = MakeWav("music.wav", 6.0, 440.0, 0.3) else fault { return .Err(fault) }
-    const got4 = Probe(UriOf(got3)) else fault { return .Err(fault) }
+    const got4 = Probe(featuresUriOf(got3)) else fault { return .Err(fault) }
     const music = got4.Clone()
     p.Media().Add(voice.Clone())
     p.Media().Add(music.Clone())
     const a1 = s.TracksOf(TrackKind.Audio).At(0)
     const a2 = s.TracksOf(TrackKind.Audio).At(1)
-    const vc = e.MakeMediaClips(voice, 0, i64.From(6) * S(), .None, .Some(a1.IdValue()))
+    const vc = e.MakeMediaClips(voice, 0, i64.From(6) * featuresS(), .None, .Some(a1.IdValue()))
     const done = e.Place(vc, 0, false) else fault { return .Err(fault) }
     discard done
-    const mc = e.MakeMediaClips(music, 0, i64.From(6) * S(), .None, .Some(a2.IdValue()))
+    const mc = e.MakeMediaClips(music, 0, i64.From(6) * featuresS(), .None, .Some(a2.IdValue()))
     const done2 = e.Place(mc, 0, false) else fault { return .Err(fault) }
     discard done2
     vc.At(0).SetRole("dialogue")
@@ -416,7 +387,7 @@ fn TestMixerBusesAutomationDuck() Result<bool, values.Fault> {
     a1.SetMuted(false)
     const vol = mc.At(0).Params().Ensure("volume", 0.0)
     vol.SetKey(0, 0.0, keyframes.Interpolation.Linear)
-    vol.SetKey(i64.From(2) * S(), -20.0, keyframes.Interpolation.Linear)
+    vol.SetKey(i64.From(2) * featuresS(), -20.0, keyframes.Interpolation.Linear)
     mixer.Close()
     mixer = NewAudioMixer(p, s, 48000, false)
     a1.SetMuted(true)
@@ -448,7 +419,7 @@ fn TestSubtitlesTranscript() Result<bool, values.Fault> {
     const srt = "1\n00:00:01,000 --> 00:00:02,500\nHello <i>there</i>\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\nwith two rows\n"
     const got = SubtitlesParse(srt) else fault { return .Err(fault) }
     const cues = got.Clone()
-    Check(cues.Size() == 2 && cues.At(0).Text() == "Hello there" && cues.At(0).Start() == S() && cues.At(0).End() == 2500000000, "SRT is parsed and tags removed")
+    Check(cues.Size() == 2 && cues.At(0).Text() == "Hello there" && cues.At(0).Start() == featuresS() && cues.At(0).End() == 2500000000, "SRT is parsed and tags removed")
     const got2 = SubtitlesParse(ToVtt(cues)) else fault { return .Err(fault) }
     const vtt = got2.Clone()
     Check(vtt.Size() == 2 && vtt.At(1).Text() == "Second line\nwith two rows", "WebVTT round trip")
@@ -492,7 +463,7 @@ fn TestSubtitlesTranscript() Result<bool, values.Fault> {
     discard gio.Chmod(script, 493)
     const backend = NewCommandSpeechBackend(script + " {file} {language}")
     const got3 = MakeToneAt("speech.wav", 6.0, 1.0, 200.0) else fault { return .Err(fault) }
-    const got4 = Transcribe(UriOf(got3), 0, i64.From(6) * S(), "en", backend.base, TestKitPath("asr"), NoProgress()) else fault { return .Err(fault) }
+    const got4 = Transcribe(featuresUriOf(got3), 0, i64.From(6) * featuresS(), "en", backend.base, TestKitPath("asr"), NoProgress()) else fault { return .Err(fault) }
     const spoken = got4.Clone()
     Check(spoken.Size() >= 5 && spoken.At(0).Start() >= 800000000 && spoken.At(0).Start() < 1300000000, "speech segments are timed from the audio (" + format.I32(spoken.Size()) + " words, first at " + format.I64(spoken.At(0).Start() if spoken.Size() > 0 else -1) + ")")
     .Ok(true)
@@ -501,7 +472,7 @@ fn TestSubtitlesTranscript() Result<bool, values.Fault> {
 fn TestReviewAndShared() Result<bool, values.Fault> {
     const p = NewProject()
     const c = NewReviewComment()
-    c.SetTime(i64.From(2) * S())
+    c.SetTime(i64.From(2) * featuresS())
     c.SetText("Trim this")
     c.SetAuthor("Editor")
     p.Sequence().Comments().Add(c.Clone())
@@ -519,7 +490,7 @@ fn TestReviewAndShared() Result<bool, values.Fault> {
     list.At(0).SetBooleanMember("resolved", true)
     const extra = jsondoc.NewObject()
     extra.SetStringMember("id", "new1")
-    extra.SetIntMember("time", i64.From(5) * S())
+    extra.SetIntMember("time", i64.From(5) * featuresS())
     extra.SetStringMember("text", "Colour is too warm")
     extra.SetStringMember("author", "Client")
     o.GetArrayMember("comments").AddObjectElement(extra)
@@ -544,15 +515,15 @@ fn TestReviewAndShared() Result<bool, values.Fault> {
     const e = NewEdits(p)
     const m = NewMediaItem()
     m.SetUri("file:///x.webm")
-    m.SetDuration(i64.From(5) * S())
+    m.SetDuration(i64.From(5) * featuresS())
     m.SetHasVideo(true)
     p.Media().Add(m.Clone())
-    const clips = e.MakeMediaClips(m, 0, S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
+    const clips = e.MakeMediaClips(m, 0, featuresS(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
     p.Sequence().Clips().AddAll(clips)
     var refused = false
     var failure Option<values.Fault> = .None
     while true {
-        const done4 = e.Split(S() / 2, cells.Texts()) else fault {
+        const done4 = e.Split(featuresS() / 2, cells.Texts()) else fault {
             failure = .Some(fault)
             break
         }
@@ -579,7 +550,7 @@ fn TestReviewAndShared() Result<bool, values.Fault> {
 }
 
 fn TestSessionRecovery() Result<bool, values.Fault> {
-    unported("tests_features_test:441", "function GLib.Environment.set_variable")
+    discard gio.Setenv("XDG_STATE_HOME", TestKitPath("state"), true)
     const p = NewProject()
     const s = NewSession(p)
     p.Checkpoint("x")
@@ -611,7 +582,7 @@ fn TestSessionRecovery() Result<bool, values.Fault> {
     for i in range(0, 4, 1) {
         const done2 = other.Save(saved) else fault { return .Err(fault) }
         discard done2
-        unported("tests_features_test:464", "function GLib.Thread.usleep")
+        rest(1100000)
     }
     var kept = 0
     const got = platform.EnumerateChildren(saved.GetParent().GetChild("Montage Auto-Save"), true) else fault { return .Err(fault) }
@@ -625,25 +596,21 @@ fn TestSessionRecovery() Result<bool, values.Fault> {
 
 fn TestQueue() Result<bool, values.Fault> {
     const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
-    const uri = UriOf(got)
+    const uri = featuresUriOf(got)
     var m = NoMediaItem()
     const got2 = WithMedia(uri, &m) else fault { return .Err(fault) }
     const p = got2.Clone()
     const e = NewEdits(p)
-    const done = e.Place(e.MakeMediaClips(m, 0, S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .Some(p.Sequence().TracksOf(TrackKind.Audio).At(0).IdValue())), 0, false) else fault { return .Err(fault) }
+    const done = e.Place(e.MakeMediaClips(m, 0, featuresS(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .Some(p.Sequence().TracksOf(TrackKind.Audio).At(0).IdValue())), 0, false) else fault { return .Err(fault) }
     discard done
     const queue = NewExportQueue()
-    const loop = unported("tests_features_test:479", "new GLib.MainLoop (GLib.MainLoop)")
     const finished = values.NewIntVar(0)
     const finished2 = finished.Clone()
-    discard queue.OnJobFinished(fn(j ExportJob, ok bool, err Option<String>) void capture($finished2, loop) {
+    discard queue.OnJobFinished(fn(j ExportJob, ok bool, err Option<String>) void capture($finished2) {
         if !ok {
             values.PrintError("job failed: " + cells.OrEmpty(err) + "\n")
         }
         finished2.Set(finished2.Get() + 1)
-        if finished2.Get() == 3 {
-            unported("tests_features_test:483", "call GLib.MainLoop.quit on GLib.MainLoop")
-        }
     })
     const presets = cells.TextsOf(["webm-1080", "audio-flac", "seq-png"])
     const names = cells.TextsOf(["q.webm", "q.flac", "q.png"])
@@ -657,11 +624,7 @@ fn TestQueue() Result<bool, values.Fault> {
         queue.Add(NewExportJob(p.Duplicate(), st))
     }
     Check(queue.Pending() == 3, "three jobs wait in the queue")
-    discard sit.AddTimeoutSeconds(0, 120, fn() bool capture(loop) {
-        unported("tests_features_test:498", "call GLib.MainLoop.quit on GLib.MainLoop")
-        return false
-    })
-    unported("tests_features_test:501", "call GLib.MainLoop.run on GLib.MainLoop")
+    loopUntil(120, fn() bool capture(finished) { finished.Get() == 3 })
     Check(finished.Get() == 3 && values.FileExists(TestKitPath("q.webm")) && values.FileExists(TestKitPath("q.flac")) && values.FileExists(TestKitPath("q_000009.png")), "the queue runs every job in turn")
     const hdr = NewExportSettings()
     hdr.SetPreset(PresetsFind("hdr10").Copy())
@@ -677,11 +640,10 @@ fn TestQueue() Result<bool, values.Fault> {
             break
         }
         discard done2
-        const ffprobe = cells.Or(unported("tests_features_test:513", "function GLib.Environment.find_program_in_path"), "")
+        const ffprobe = programPath("ffprobe")
         if ffprobe != "" {
-            var output Option<String> = .None
-            unported("tests_features_test:516", "function GLib.Process.spawn_command_line_sync")
-            Check(strings.Contains(cells.OrEmpty(output), "10le") && strings.Contains(cells.OrEmpty(output), "smpte2084") && strings.Contains(cells.OrEmpty(output), "bt2020"), "HDR10 export is 10 bit PQ Rec.2020 (" + cells.Strip(cells.OrEmpty(output)) + ")")
+            const output = outputOf([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt,color_transfer,color_primaries", "-of", "csv=p=0", cells.OrEmpty(hdr.Output().GetPath())])
+            Check(strings.Contains(output, "10le") && strings.Contains(output, "smpte2084") && strings.Contains(output, "bt2020"), "HDR10 export is 10 bit PQ Rec.2020 (" + cells.Strip(output) + ")")
         }
         break
     }
@@ -696,7 +658,7 @@ fn TestQueue() Result<bool, values.Fault> {
 
 fn TestKeyframeLive() Result<bool, values.Fault> {
     const sample = values.EnvironmentText("MONTAGE_KEYFRAME_SAMPLE")
-    if sample.IsNone() || !values.FileExists(cells.OrEmpty(sample)) || unported("tests_features_test:526", "function Gst.ElementFactory.find").IsNone() {
+    if sample.IsNone() || !values.FileExists(cells.OrEmpty(sample)) || !Exists("keyframedec") {
         values.PrintError("keyframe sample not available, skipped\n")
         return .Ok(true)
     }
@@ -706,7 +668,7 @@ fn TestKeyframeLive() Result<bool, values.Fault> {
     const p = NewProject()
     p.Sequence().SetWidth(320)
     p.Sequence().SetHeight(180)
-    const got2 = Probe(UriOf(copy)) else fault { return .Err(fault) }
+    const got2 = Probe(featuresUriOf(copy)) else fault { return .Err(fault) }
     const m = got2.Clone()
     Check(m.HasVideo() && m.Duration() > 0, "a Keyframe project probes as live video (" + Clock(m.Duration()) + ")")
     p.Media().Add(m.Clone())
@@ -733,7 +695,7 @@ fn TestKeyframeLive() Result<bool, values.Fault> {
     Check(sum > 100.0, "the composition renders through keyframedec without an intermediate file")
     SavePng(img, "keyframe-live.png")
     const sig1 = r.Signature(m.Duration() / 2)
-    unported("tests_features_test:552", "function GLib.Thread.usleep")
+    rest(1100000)
     const f = platform.FileForPath(copy)
     var data = values.NoOctets()
     const got3 = f.LoadContents() else fault { return .Err(fault) }
@@ -747,18 +709,17 @@ fn TestBench4k() Result<bool, values.Fault> {
     if values.EnvironmentText("MONTAGE_BENCH").IsNone() return .Ok(true)
     const file = TestKitPath("uhd.webm")
     if !values.FileExists(file) {
-        const pl = unported("tests_features_test:564", "cast from Gst.Element? to Gst.Pipeline")
-        unported("tests_features_test:565", "call Gst.Element.set_state on Gst.Pipeline")
-        unported("tests_features_test:566", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
-        unported("tests_features_test:567", "call Gst.Element.set_state on Gst.Pipeline")
+        const feed = feedOf("videotestsrc pattern=smpte num-buffers=75 ! video/x-raw,width=3840,height=2160,framerate=25/1 ! timeoverlay ! vp9enc deadline=1 cpu-used=8 threads=8 ! webmmux ! filesink location=\"" + file + "\"")
+        feed.start()
+        discard waitEnd(feed.run.Pipeline, 600000000, "")
     }
     var m = NoMediaItem()
-    const got = WithMedia(UriOf(file), &m) else fault { return .Err(fault) }
+    const got = WithMedia(featuresUriOf(file), &m) else fault { return .Err(fault) }
     const p = got.Clone()
     p.Sequence().SetWidth(3840)
     p.Sequence().SetHeight(2160)
     const e = NewEdits(p)
-    const done = e.Place(e.MakeMediaClips(m, 0, i64.From(3) * S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None), 0, false) else fault { return .Err(fault) }
+    const done = e.Place(e.MakeMediaClips(m, 0, i64.From(3) * featuresS(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None), 0, false) else fault { return .Err(fault) }
     discard done
     const proxy = TestKitPath("uhd-proxy.mkv")
     const pm = NewProxyManager(p)
@@ -768,7 +729,7 @@ fn TestBench4k() Result<bool, values.Fault> {
     const proxySeconds = values.RealOfI64(values.MonotonicMicros() - t0) / 1e6
     for useValue in values.FlagsOf([false, true]).Items() {
         if useValue {
-            m.SetProxyUri(UriOf(proxy))
+            m.SetProxyUri(featuresUriOf(proxy))
             m.SetProxyState("ready")
         }
         const r = NewRenderer(p, p.Sequence(), 0.25, useValue)
@@ -787,8 +748,8 @@ fn TestBench4k() Result<bool, values.Fault> {
     .Ok(true)
 }
 
-fn Main(args cells.List<String>) i32 {
-    TestKitInit(args)
+test "proxies, analysis, sync and sessions work" {
+    TestKitInit("features")
     var failure Option<values.Fault> = .None
     while true {
         const done = TestProxyAndPrerender() else fault {
@@ -854,5 +815,5 @@ fn Main(args cells.List<String>) i32 {
         }
         None: {}
     }
-    return Finish("features")
+    expect(Finish("features") == 0)
 }

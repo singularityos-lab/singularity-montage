@@ -6,11 +6,11 @@ import sinty.values
 import std.format
 import std.text as strings
 
-fn S() i64 { 1000000000 }
+fn aafS() i64 { 1000000000 }
 
-fn F() i64 { 40000000 }
+fn aafF() i64 { 40000000 }
 
-fn FakeMedia(p Project, name String, duration i64) MediaItem {
+fn aafFakeMedia(p Project, name String, duration i64) MediaItem {
     const m = NewMediaItem()
     m.SetUri("file:///nonexistent/" + name)
     m.SetName(strings.Copy(name))
@@ -24,7 +24,7 @@ fn FakeMedia(p Project, name String, duration i64) MediaItem {
     return m
 }
 
-fn Place(s Sequence, m MediaItem, t Track, position i64, duration i64, inPoint i64, link String) Clip {
+fn aafPlace(s Sequence, m MediaItem, t Track, position i64, duration i64, inPoint i64, link String) Clip {
     const c = NewClip()
     c.SetMedia(m.IdValue())
     c.SetTrack(t.IdValue())
@@ -36,7 +36,7 @@ fn Place(s Sequence, m MediaItem, t Track, position i64, duration i64, inPoint i
     return c
 }
 
-fn UriOf(p Project, c Clip) String {
+fn aafUriOf(p Project, c Clip) String {
     const m = p.FindMedia(c.Media())
     return m.Uri() if !m.IsNull() else ""
 }
@@ -46,24 +46,24 @@ fn TestRoundtrip() Result<bool, values.Fault> {
     const s = p.Sequence()
     s.SetFpsN(25)
     s.SetFpsD(1)
-    const a = FakeMedia(p, "a.mov", i64.From(20) * S())
-    const b = FakeMedia(p, "b.mov", i64.From(20) * S())
+    const a = aafFakeMedia(p, "a.mov", i64.From(20) * aafS())
+    const b = aafFakeMedia(p, "b.mov", i64.From(20) * aafS())
     const v1 = s.TracksOf(TrackKind.Video).At(0)
     const a1 = s.TracksOf(TrackKind.Audio).At(0)
-    const c1 = Place(s, a, v1, 0, i64.From(4) * S(), i64.From(2) * S(), "l1")
-    const c2 = Place(s, b, v1, i64.From(4) * S(), i64.From(3) * S(), i64.From(5) * S(), "l2")
-    discard Place(s, a, v1, i64.From(9) * S(), i64.From(2) * S(), i64.From(10) * S(), "l3")
-    discard Place(s, a, a1, 0, i64.From(4) * S(), i64.From(2) * S(), "l1")
-    discard Place(s, b, a1, i64.From(4) * S(), i64.From(3) * S(), i64.From(5) * S(), "l2")
-    discard Place(s, a, a1, i64.From(9) * S(), i64.From(2) * S(), i64.From(10) * S(), "l3")
+    const c1 = aafPlace(s, a, v1, 0, i64.From(4) * aafS(), i64.From(2) * aafS(), "l1")
+    const c2 = aafPlace(s, b, v1, i64.From(4) * aafS(), i64.From(3) * aafS(), i64.From(5) * aafS(), "l2")
+    discard aafPlace(s, a, v1, i64.From(9) * aafS(), i64.From(2) * aafS(), i64.From(10) * aafS(), "l3")
+    discard aafPlace(s, a, a1, 0, i64.From(4) * aafS(), i64.From(2) * aafS(), "l1")
+    discard aafPlace(s, b, a1, i64.From(4) * aafS(), i64.From(3) * aafS(), i64.From(5) * aafS(), "l2")
+    discard aafPlace(s, a, a1, i64.From(9) * aafS(), i64.From(2) * aafS(), i64.From(10) * aafS(), "l3")
     const tr = NewTransition()
     tr.SetTrack(v1.IdValue())
     tr.SetFromClip(c1.IdValue())
     tr.SetToClip(c2.IdValue())
-    tr.SetDuration(i64.From(20) * F())
+    tr.SetDuration(i64.From(20) * aafF())
     tr.SetAlign(0)
     s.Transitions().Add(tr.Clone())
-    s.Markers().Add(NewMarker(i64.From(5) * S(), "Chapter"))
+    s.Markers().Add(NewMarker(i64.From(5) * aafS(), "Chapter"))
     const file = platform.FileForPath(TestKitPath("roundtrip.aaf"))
     const done = AafWrite(p, s, file) else fault { return .Err(fault) }
     discard done
@@ -82,29 +82,29 @@ fn TestRoundtrip() Result<bool, values.Fault> {
     Check(rv.Size() == 3, "three video clips come back (got " + format.I32(rv.Size()) + ")")
     Check(ra.Size() == 3, "three audio clips come back (got " + format.I32(ra.Size()) + ")")
     if rv.Size() == 3 {
-        Check(rv.At(0).Position() == 0 && rv.At(0).Duration() == i64.From(4) * S() && rv.At(0).InPoint() == i64.From(2) * S(), "first clip is frame accurate (" + format.I64(rv.At(0).Position()) + " " + format.I64(rv.At(0).Duration()) + " " + format.I64(rv.At(0).InPoint()) + ")")
-        Check(rv.At(1).Position() == i64.From(4) * S() && rv.At(1).Duration() == i64.From(3) * S() && rv.At(1).InPoint() == i64.From(5) * S(), "dissolved clip keeps its cut (" + format.I64(rv.At(1).Position()) + " " + format.I64(rv.At(1).Duration()) + " " + format.I64(rv.At(1).InPoint()) + ")")
-        Check(rv.At(2).Position() == i64.From(9) * S() && rv.At(2).Duration() == i64.From(2) * S() && rv.At(2).InPoint() == i64.From(10) * S(), "clip after the gap keeps its place (" + format.I64(rv.At(2).Position()) + " " + format.I64(rv.At(2).Duration()) + " " + format.I64(rv.At(2).InPoint()) + ")")
-        Check(UriOf(r, rv.At(0)) == "file:///nonexistent/a.mov" && UriOf(r, rv.At(1)) == "file:///nonexistent/b.mov" && UriOf(r, rv.At(2)) == "file:///nonexistent/a.mov", "media locations survive")
+        Check(rv.At(0).Position() == 0 && rv.At(0).Duration() == i64.From(4) * aafS() && rv.At(0).InPoint() == i64.From(2) * aafS(), "first clip is frame accurate (" + format.I64(rv.At(0).Position()) + " " + format.I64(rv.At(0).Duration()) + " " + format.I64(rv.At(0).InPoint()) + ")")
+        Check(rv.At(1).Position() == i64.From(4) * aafS() && rv.At(1).Duration() == i64.From(3) * aafS() && rv.At(1).InPoint() == i64.From(5) * aafS(), "dissolved clip keeps its cut (" + format.I64(rv.At(1).Position()) + " " + format.I64(rv.At(1).Duration()) + " " + format.I64(rv.At(1).InPoint()) + ")")
+        Check(rv.At(2).Position() == i64.From(9) * aafS() && rv.At(2).Duration() == i64.From(2) * aafS() && rv.At(2).InPoint() == i64.From(10) * aafS(), "clip after the gap keeps its place (" + format.I64(rv.At(2).Position()) + " " + format.I64(rv.At(2).Duration()) + " " + format.I64(rv.At(2).InPoint()) + ")")
+        Check(aafUriOf(r, rv.At(0)) == "file:///nonexistent/a.mov" && aafUriOf(r, rv.At(1)) == "file:///nonexistent/b.mov" && aafUriOf(r, rv.At(2)) == "file:///nonexistent/a.mov", "media locations survive")
         Check(rv.At(0).Media() == rv.At(2).Media(), "the same file maps to one media item")
         Check(rs.Transitions().Size() == 1, "the dissolve comes back (got " + format.I32(rs.Transitions().Size()) + ")")
         if rs.Transitions().Size() == 1 {
             const t = rs.Transitions().At(0)
             Check(t.FromClip() == rv.At(0).IdValue() && t.ToClip() == rv.At(1).IdValue(), "the dissolve joins the right clips")
-            Check(t.Duration() == i64.From(20) * F() && t.Align() == 0, "the dissolve keeps its length and alignment (" + format.I64(t.Duration()) + " " + format.I32(t.Align()) + ")")
+            Check(t.Duration() == i64.From(20) * aafF() && t.Align() == 0, "the dissolve keeps its length and alignment (" + format.I64(t.Duration()) + " " + format.I32(t.Align()) + ")")
         }
     }
     if ra.Size() == 3 {
-        Check(ra.At(0).Position() == 0 && ra.At(1).Position() == i64.From(4) * S() && ra.At(2).Position() == i64.From(9) * S(), "audio positions survive")
-        Check(ra.At(0).Duration() == i64.From(4) * S() && ra.At(1).Duration() == i64.From(3) * S() && ra.At(2).Duration() == i64.From(2) * S(), "audio durations survive")
-        Check(ra.At(0).InPoint() == i64.From(2) * S() && ra.At(1).InPoint() == i64.From(5) * S() && ra.At(2).InPoint() == i64.From(10) * S(), "audio in points survive")
-        Check(UriOf(r, ra.At(1)) == "file:///nonexistent/b.mov", "audio media location survives")
+        Check(ra.At(0).Position() == 0 && ra.At(1).Position() == i64.From(4) * aafS() && ra.At(2).Position() == i64.From(9) * aafS(), "audio positions survive")
+        Check(ra.At(0).Duration() == i64.From(4) * aafS() && ra.At(1).Duration() == i64.From(3) * aafS() && ra.At(2).Duration() == i64.From(2) * aafS(), "audio durations survive")
+        Check(ra.At(0).InPoint() == i64.From(2) * aafS() && ra.At(1).InPoint() == i64.From(5) * aafS() && ra.At(2).InPoint() == i64.From(10) * aafS(), "audio in points survive")
+        Check(aafUriOf(r, ra.At(1)) == "file:///nonexistent/b.mov", "audio media location survives")
         if rv.Size() == 3 {
             Check(rv.At(0).Link() != "" && rv.At(0).Link() == ra.At(0).Link() && rv.At(2).Link() == ra.At(2).Link(), "matching picture and sound are linked again")
         }
     }
     Check(r.Media().Size() == 2, "two media items (got " + format.I32(r.Media().Size()) + ")")
-    Check(rs.Markers().Size() == 1 && rs.Markers().At(0).Time() == i64.From(5) * S() && rs.Markers().At(0).Name() == "Chapter", "markers survive")
+    Check(rs.Markers().Size() == 1 && rs.Markers().At(0).Time() == i64.From(5) * aafS() && rs.Markers().At(0).Name() == "Chapter", "markers survive")
     .Ok(true)
 }
 
@@ -126,15 +126,15 @@ fn TestFixture() Result<bool, values.Fault> {
     Check(v.Size() == 3, "fixture video clips (got " + format.I32(v.Size()) + ")")
     Check(a.Size() == 2, "fixture audio clips (got " + format.I32(a.Size()) + ")")
     if v.Size() == 3 {
-        Check(v.At(0).Position() == 0 && v.At(0).Duration() == i64.From(60) * F() && v.At(0).InPoint() == i64.From(10) * F(), "fixture first clip")
-        Check(v.At(1).Position() == i64.From(85) * F() && v.At(1).Duration() == i64.From(45) * F() && v.At(1).InPoint() == i64.From(40) * F(), "fixture clip before the dissolve (" + format.I64(v.At(1).Position()) + " " + format.I64(v.At(1).Duration()) + " " + format.I64(v.At(1).InPoint()) + ")")
-        Check(v.At(2).Position() == i64.From(130) * F() && v.At(2).Duration() == i64.From(35) * F() && v.At(2).InPoint() == i64.From(105) * F(), "fixture clip after the dissolve (" + format.I64(v.At(2).Position()) + " " + format.I64(v.At(2).Duration()) + " " + format.I64(v.At(2).InPoint()) + ")")
-        Check(UriOf(r, v.At(0)) == "file:///media/shot_a.mov" && UriOf(r, v.At(1)) == "file:///media/shot_b.mov", "fixture locator URLs")
-        Check(s.Transitions().Size() == 1 && s.Transitions().At(0).Duration() == i64.From(10) * F() && s.Transitions().At(0).FromClip() == v.At(1).IdValue(), "fixture dissolve")
+        Check(v.At(0).Position() == 0 && v.At(0).Duration() == i64.From(60) * aafF() && v.At(0).InPoint() == i64.From(10) * aafF(), "fixture first clip")
+        Check(v.At(1).Position() == i64.From(85) * aafF() && v.At(1).Duration() == i64.From(45) * aafF() && v.At(1).InPoint() == i64.From(40) * aafF(), "fixture clip before the dissolve (" + format.I64(v.At(1).Position()) + " " + format.I64(v.At(1).Duration()) + " " + format.I64(v.At(1).InPoint()) + ")")
+        Check(v.At(2).Position() == i64.From(130) * aafF() && v.At(2).Duration() == i64.From(35) * aafF() && v.At(2).InPoint() == i64.From(105) * aafF(), "fixture clip after the dissolve (" + format.I64(v.At(2).Position()) + " " + format.I64(v.At(2).Duration()) + " " + format.I64(v.At(2).InPoint()) + ")")
+        Check(aafUriOf(r, v.At(0)) == "file:///media/shot_a.mov" && aafUriOf(r, v.At(1)) == "file:///media/shot_b.mov", "fixture locator URLs")
+        Check(s.Transitions().Size() == 1 && s.Transitions().At(0).Duration() == i64.From(10) * aafF() && s.Transitions().At(0).FromClip() == v.At(1).IdValue(), "fixture dissolve")
     }
     if a.Size() == 2 {
-        Check(a.At(0).Position() == 0 && a.At(0).Duration() == i64.From(60) * F() && a.At(0).InPoint() == i64.From(10) * F(), "fixture first audio clip")
-        Check(a.At(1).Position() == i64.From(85) * F() && a.At(1).Duration() == i64.From(50) * F() && a.At(1).InPoint() == i64.From(40) * F(), "fixture second audio clip")
+        Check(a.At(0).Position() == 0 && a.At(0).Duration() == i64.From(60) * aafF() && a.At(0).InPoint() == i64.From(10) * aafF(), "fixture first audio clip")
+        Check(a.At(1).Position() == i64.From(85) * aafF() && a.At(1).Duration() == i64.From(50) * aafF() && a.At(1).InPoint() == i64.From(40) * aafF(), "fixture second audio clip")
         if v.Size() == 3 {
             Check(v.At(0).Link() != "" && v.At(0).Link() == a.At(0).Link(), "fixture picture and sound are linked")
         }
@@ -147,11 +147,11 @@ fn TestLarge() Result<bool, values.Fault> {
     const s = p.Sequence()
     s.SetFpsN(25)
     s.SetFpsD(1)
-    const m = FakeMedia(p, "long.wav", i64.From(4000) * S())
+    const m = aafFakeMedia(p, "long.wav", i64.From(4000) * aafS())
     const a1 = s.TracksOf(TrackKind.Audio).At(0)
     const count = 15000
     for i in range(0, count, 1) {
-        discard Place(s, m, a1, i64.From(i * 2) * F(), F(), i64.From(i) * F(), "")
+        discard aafPlace(s, m, a1, i64.From(i * 2) * aafF(), aafF(), i64.From(i) * aafF(), "")
     }
     const file = platform.FileForPath(TestKitPath("large.aaf"))
     const done = AafWrite(p, s, file) else fault { return .Err(fault) }
@@ -166,7 +166,7 @@ fn TestLarge() Result<bool, values.Fault> {
     Check(clips.Size() == count, "every clip of a large timeline comes back (got " + format.I32(clips.Size()) + ")")
     if clips.Size() == count {
         const last = clips.At(count - 1)
-        Check(last.Position() == i64.From((count - 1) * 2) * F() && last.Duration() == F() && last.InPoint() == i64.From(count - 1) * F(), "the last clip of a large timeline is exact")
+        Check(last.Position() == i64.From((count - 1) * 2) * aafF() && last.Duration() == aafF() && last.InPoint() == i64.From(count - 1) * aafF(), "the last clip of a large timeline is exact")
     }
     .Ok(true)
 }
@@ -176,20 +176,20 @@ fn TestNested() Result<bool, values.Fault> {
     const s = p.Sequence()
     s.SetFpsN(25)
     s.SetFpsD(1)
-    const m = FakeMedia(p, "inner.mov", i64.From(30) * S())
+    const m = aafFakeMedia(p, "inner.mov", i64.From(30) * aafS())
     const inner = NewSequence("Inner")
     inner.SetFpsN(25)
     inner.SetFpsD(1)
     inner.AddDefaultTracks()
     p.Sequences().Add(inner.Clone())
-    discard Place(inner, m, inner.TracksOf(TrackKind.Video).At(0), 0, i64.From(6) * S(), S(), "")
+    discard aafPlace(inner, m, inner.TracksOf(TrackKind.Video).At(0), 0, i64.From(6) * aafS(), aafS(), "")
     const c = NewClip()
     c.SetKind(ClipKind.Sequence)
     c.SetSequence(inner.IdValue())
     c.SetTrack(s.TracksOf(TrackKind.Video).At(0).IdValue())
-    c.SetPosition(i64.From(2) * S())
-    c.SetDuration(i64.From(3) * S())
-    c.SetInPoint(S())
+    c.SetPosition(i64.From(2) * aafS())
+    c.SetDuration(i64.From(3) * aafS())
+    c.SetInPoint(aafS())
     s.Clips().Add(c.Clone())
     const file = platform.FileForPath(TestKitPath("nested.aaf"))
     const done = AafWrite(p, s, file) else fault { return .Err(fault) }
@@ -203,9 +203,9 @@ fn TestNested() Result<bool, values.Fault> {
     const v = r.Sequence().OnTrack(r.Sequence().TracksOf(TrackKind.Video).At(0).IdValue())
     Check(v.Size() == 1 && v.At(0).Kind() == ClipKind.Sequence, "the nested clip stays a sequence clip")
     if v.Size() == 1 && r.Sequences().Size() == 2 {
-        Check(v.At(0).Sequence() == r.Sequences().At(1).IdValue() && v.At(0).Position() == i64.From(2) * S() && v.At(0).Duration() == i64.From(3) * S() && v.At(0).InPoint() == S(), "the nested clip keeps its timing")
+        Check(v.At(0).Sequence() == r.Sequences().At(1).IdValue() && v.At(0).Position() == i64.From(2) * aafS() && v.At(0).Duration() == i64.From(3) * aafS() && v.At(0).InPoint() == aafS(), "the nested clip keeps its timing")
         const iv = r.Sequences().At(1).OnTrack(r.Sequences().At(1).TracksOf(TrackKind.Video).At(0).IdValue())
-        Check(iv.Size() == 1 && iv.At(0).InPoint() == S() && iv.At(0).Duration() == i64.From(6) * S() && UriOf(r, iv.At(0)) == "file:///nonexistent/inner.mov", "the inner sequence keeps its clip")
+        Check(iv.Size() == 1 && iv.At(0).InPoint() == aafS() && iv.At(0).Duration() == i64.From(6) * aafS() && aafUriOf(r, iv.At(0)) == "file:///nonexistent/inner.mov", "the inner sequence keeps its clip")
     }
     .Ok(true)
 }
@@ -230,8 +230,8 @@ fn TestGarbage() void {
     Check(refused, "a non compound file is refused")
 }
 
-fn Main(args cells.List<String>) i32 {
-    TestKitInit(args)
+test "the AAF files keep a project" {
+    TestKitInit("aaf")
     var failure Option<values.Fault> = .None
     while true {
         const done = TestRoundtrip() else fault {
@@ -263,5 +263,5 @@ fn Main(args cells.List<String>) i32 {
         None: {}
     }
     TestGarbage()
-    return Finish("aaf")
+    expect(Finish("aaf") == 0)
 }

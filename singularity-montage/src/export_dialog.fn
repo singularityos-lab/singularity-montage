@@ -217,7 +217,7 @@ struct ExportDialog implements cells.Handle<ExportDialog> {
             self.Fmt().SetDescription(i18n.TrIn("singularity-montage", "The sequence is empty."))
             return false
         }
-        const app = unported("ui_export_dialog:237", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+        const app = TheApp()
         if !app.Settings().IsNull() {
             discard app.Settings().SetString("last-preset", self.Selected().IdValue())
         }
@@ -256,19 +256,18 @@ fn exportDialogFields() exportDialogData {
 }
 
 fn freshExportDialog() ExportDialog {
-    const base = unported("src_ui_export_dialog.vala", "base widget Singularity.Widgets.AppDialog")
+    const base = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", 460, true)
     ExportDialog { native = .Some(base) cell = cells.NewCell(exportDialogFields()) }
 }
 
 fn NewExportDialog(w MontageWindow) ExportDialog {
     const made = freshExportDialog()
-    unported("ui_export_dialog:27", "base constructor")
     made.SetW(w.Clone())
     made.base().Window.SetTitle(i18n.TrIn("singularity-montage", "Export"))
-    made.base().Window.SetTransientFor(w.Clone())
+    made.base().Window.SetTransientFor(w.base().Window)
     made.base().Window.SetDefaultSize(560, 760)
     made.SetPresets(montage.Usable())
-    const app = unported("ui_export_dialog:33", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+    const app = TheApp()
     const scroll = sit.NewScrolledWindow()
     scroll.SetVexpand(true)
     const policy = scroll.GetPolicy()
@@ -367,18 +366,18 @@ fn NewExportDialog(w MontageWindow) ExportDialog {
     made.SetFolder(w.Session().Origin().GetParent() if !w.Session().Origin().IsNull() else platform.FileForPath(cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Videos), values.HomeDirectory())))
     folderRow.SetSubtitle(cells.Or(made.Folder().GetPath(), ""))
     box.Append(dest.AsWidget())
-    const range = sinty.NewPreferencesGroup("")
-    range.SetTitle(i18n.TrIn("singularity-montage", "Range and Size"))
+    const rangeValue = sinty.NewPreferencesGroup("")
+    rangeValue.SetTitle(i18n.TrIn("singularity-montage", "Range and Size"))
     const hasMarks = w.Ctl().Seq().InPoint() >= 0 || w.Ctl().Seq().OutPoint() >= 0
     made.SetRangeDrop(NewChoiceRow(i18n.TrIn("singularity-montage", "Range"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Whole Sequence"), i18n.TrIn("singularity-montage", "In to Out"), i18n.TrIn("singularity-montage", "Work Area Around Playhead (10 s)")]), 1 if hasMarks else 0))
-    range.AddRow(made.RangeDrop().base().AsWidget())
+    rangeValue.AddRow(made.RangeDrop().base().AsWidget())
     made.SetWidthRow(sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Width"), i18n.TrIn("singularity-montage", "Pixels, 0 keeps the sequence size"), 0.0, 16384.0, 2.0, 0.0))
     made.SetHeightRow(sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Height"), i18n.TrIn("singularity-montage", "Pixels"), 0.0, 16384.0, 2.0, 0.0))
-    range.AddRow(made.WidthRow().AsWidget())
-    range.AddRow(made.HeightRow().AsWidget())
+    rangeValue.AddRow(made.WidthRow().AsWidget())
+    rangeValue.AddRow(made.HeightRow().AsWidget())
     made.SetReframeDrop(NewChoiceRow(i18n.TrIn("singularity-montage", "Different Shape"), .Some(i18n.TrIn("singularity-montage", "When the output is not the shape of the sequence")), cells.TextsOf([i18n.TrIn("singularity-montage", "Fit with Borders"), i18n.TrIn("singularity-montage", "Fill and Crop")]), 0))
-    range.AddRow(made.ReframeDrop().base().AsWidget())
-    box.Append(range.AsWidget())
+    rangeValue.AddRow(made.ReframeDrop().base().AsWidget())
+    box.Append(rangeValue.AsWidget())
     const quality = sinty.NewPreferencesGroup("")
     quality.SetTitle(i18n.TrIn("singularity-montage", "Quality"))
     made.SetBitrateRow(sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Video Bitrate"), i18n.TrIn("singularity-montage", "Kilobits per second, 0 uses the quality setting"), 0.0, 400000.0, 500.0, 0.0))

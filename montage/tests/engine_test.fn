@@ -11,7 +11,7 @@ import sinty.values
 import std.format
 import std.text as strings
 
-fn S() i64 { 1000000000 }
+fn engineS() i64 { 1000000000 }
 
 fn RedAt(img rasters.FloatImage, x i32, y i32) f64 {
     var r = 0.0
@@ -49,7 +49,7 @@ fn TestProbeAndDecoder() Result<bool, values.Fault> {
     const got2 = Probe(uri) else fault { return .Err(fault) }
     const m = got2.Clone()
     Check(m.HasVideo() && m.HasAudio() && m.Width() == 160 && m.Height() == 90, "probe reads streams")
-    CloseTo(values.RealOfI64(m.Duration()) / values.RealOfI64(S()), 3.0, 0.05, "probe reads duration")
+    CloseTo(values.RealOfI64(m.Duration()) / values.RealOfI64(engineS()), 3.0, 0.05, "probe reads duration")
     Check(m.FpsN() == 25 && m.FpsD() == 1, "probe reads frame rate")
     const reader = NewVideoReader(uri, 160, 90, false)
     const order = cells.IntsOf([0, 1, 2, 40, 41, 10, 74, 3, 60, 59])
@@ -86,7 +86,7 @@ fn TestRender() Result<bool, values.Fault> {
     const v1 = p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()
     const v2 = p.Sequence().TracksOf(TrackKind.Video).At(1).IdValue()
     const a = e.MakeMediaClips(m, 500000000, 2500000000, .Some(strings.Copy(v1)), .None)
-    const done = e.Place(a, S(), false) else fault { return .Err(fault) }
+    const done = e.Place(a, engineS(), false) else fault { return .Err(fault) }
     discard done
     var r = NewRenderer(p, p.Sequence(), 1.0, false)
     var img = r.Render(1500000000)
@@ -95,8 +95,8 @@ fn TestRender() Result<bool, values.Fault> {
     Check(AlphaAt(img, 160, 90) > 0.99, "media is opaque")
     const empty = r.Render(200000000)
     Check(AlphaAt(empty, 160, 90) == 0.0, "gap renders transparent")
-    const b = e.MakeMediaClips(m, 0, S(), .Some(strings.Copy(v2)), .None)
-    const done2 = e.Place(b, S(), false) else fault { return .Err(fault) }
+    const b = e.MakeMediaClips(m, 0, engineS(), .Some(strings.Copy(v2)), .None)
+    const done2 = e.Place(b, engineS(), false) else fault { return .Err(fault) }
     discard done2
     b.At(0).Params().Ensure("scale", 100.0).SetValue(50.0)
     b.At(0).Params().Ensure("x", 0.0).SetValue(80.0)
@@ -132,22 +132,22 @@ fn TestTransitionAndTitle() Result<bool, values.Fault> {
     red.SetKind(ClipKind.Color)
     red.SetColor("#ff0000ff")
     red.SetTrack(strings.Copy(v1))
-    red.SetDuration(i64.From(2) * S())
+    red.SetDuration(i64.From(2) * engineS())
     const blue = NewClip()
     blue.SetKind(ClipKind.Color)
     blue.SetColor("#0000ffff")
     blue.SetTrack(strings.Copy(v1))
-    blue.SetPosition(i64.From(2) * S())
-    blue.SetDuration(i64.From(2) * S())
+    blue.SetPosition(i64.From(2) * engineS())
+    blue.SetDuration(i64.From(2) * engineS())
     blue.SetInPoint(0)
     const list = cells.Handles<Clip>()
     list.Add(red.Clone())
     list.Add(blue.Clone())
     const done = e.Place(list, 0, false) else fault { return .Err(fault) }
     discard done
-    const got = e.AddTransition(red.IdValue(), true, "dissolve", S(), 0) else fault { return .Err(fault) }
+    const got = e.AddTransition(red.IdValue(), true, "dissolve", engineS(), 0) else fault { return .Err(fault) }
     var r = NewRenderer(p, s, 1.0, false)
-    var img = r.Render(i64.From(2) * S())
+    var img = r.Render(i64.From(2) * engineS())
     var rr = 0.0
     var gg = 0.0
     var bb = 0.0
@@ -158,7 +158,7 @@ fn TestTransitionAndTitle() Result<bool, values.Fault> {
     s.Transitions().At(0).SetKind("wipe")
     s.Transitions().At(0).SetSoftness(0.0)
     r = NewRenderer(p, s, 1.0, false)
-    img = r.Render(i64.From(2) * S())
+    img = r.Render(i64.From(2) * engineS())
     img.GetPixel(40, 90, &rr, &gg, &bb, &aa)
     Check(bb > 0.9, "wipe reveals the next clip on the left")
     img.GetPixel(280, 90, &rr, &gg, &bb, &aa)
@@ -167,7 +167,7 @@ fn TestTransitionAndTitle() Result<bool, values.Fault> {
     const title = NewClip()
     title.SetKind(ClipKind.Title)
     title.SetTrack(s.TracksOf(TrackKind.Video).At(1).IdValue())
-    title.SetDuration(i64.From(4) * S())
+    title.SetDuration(i64.From(4) * engineS())
     const tpl = Builtin().At(2)
     title.SetTitle(tpl.Data().Copy())
     title.Title().Fields().Set("title", "Montage")
@@ -177,7 +177,7 @@ fn TestTransitionAndTitle() Result<bool, values.Fault> {
     const done2 = e.Place(tl, 0, false) else fault { return .Err(fault) }
     discard done2
     r = NewRenderer(p, s, 1.0, false)
-    img = r.Render(S())
+    img = r.Render(engineS())
     SavePng(img, "engine-title.png")
     var white = 0
     for x in range(0, 320, 1) {
@@ -196,8 +196,8 @@ fn TestTransitionAndTitle() Result<bool, values.Fault> {
     layer.SetText("A\nB\nC")
     credits.Layers().Add(layer.Clone())
     credits.SetMode("roll")
-    const early = TitlesRender(credits, 320, 180, 0.3, 0, i64.From(10) * S())
-    const late = TitlesRender(credits, 320, 180, 0.3, i64.From(5) * S(), i64.From(10) * S())
+    const early = TitlesRender(credits, 320, 180, 0.3, 0, i64.From(10) * engineS())
+    const late = TitlesRender(credits, 320, 180, 0.3, i64.From(5) * engineS(), i64.From(10) * engineS())
     var ea = 0.0
     var la = 0.0
     for y in range(0, 180, 1) {
@@ -315,7 +315,7 @@ fn TestMixer() Result<bool, values.Fault> {
     const m = got2.Clone()
     p.Media().Add(m.Clone())
     const a1 = s.TracksOf(TrackKind.Audio).At(0)
-    const clips = e.MakeMediaClips(m, 0, i64.From(4) * S(), .None, .Some(a1.IdValue()))
+    const clips = e.MakeMediaClips(m, 0, i64.From(4) * engineS(), .None, .Some(a1.IdValue()))
     const done = e.Place(clips, 0, false) else fault { return .Err(fault) }
     discard done
     const mixer = NewAudioMixer(p, s, 48000, false)
@@ -371,7 +371,7 @@ fn TestMixer() Result<bool, values.Fault> {
     tr.SetFromClip("")
     tr.SetToClip(clips.At(0).IdValue())
     tr.SetKind("constant-gain")
-    tr.SetDuration(S())
+    tr.SetDuration(engineS())
     tr.SetAlign(1)
     s.Transitions().Add(tr.Clone())
     const fresh = NewAudioMixer(p, s, 48000, false)
@@ -502,7 +502,7 @@ fn TestShowcase() Result<bool, values.Fault> {
     const e = NewEdits(p)
     const v1 = s.TracksOf(TrackKind.Video).At(0).IdValue()
     const v2 = s.TracksOf(TrackKind.Video).At(1).IdValue()
-    const baseClip = e.MakeMediaClips(m, 0, i64.From(3) * S(), .Some(strings.Copy(v1)), .None)
+    const baseClip = e.MakeMediaClips(m, 0, i64.From(3) * engineS(), .Some(strings.Copy(v1)), .None)
     const done = e.Place(baseClip, 0, false) else fault { return .Err(fault) }
     discard done
     const grade = CatalogFind("color.wheels").Create()
@@ -512,7 +512,7 @@ fn TestShowcase() Result<bool, values.Fault> {
     const vig = CatalogFind("vignette").Create()
     values.ValueOr<keyframes.AnimatedValue>(vig.Params().Values().Get("amount"), keyframes.NoAnimatedValue()).SetValue(60.0)
     baseClip.At(0).Effects().Add(vig.Clone())
-    const inset = e.MakeMediaClips(m, S(), i64.From(3) * S(), .Some(strings.Copy(v2)), .None)
+    const inset = e.MakeMediaClips(m, engineS(), i64.From(3) * engineS(), .Some(strings.Copy(v2)), .None)
     const done2 = e.Place(inset, 0, false) else fault { return .Err(fault) }
     discard done2
     inset.At(0).Params().Ensure("scale", 100.0).SetValue(40.0)
@@ -523,7 +523,7 @@ fn TestShowcase() Result<bool, values.Fault> {
     const title = NewClip()
     title.SetKind(ClipKind.Title)
     title.SetTrack(t3.IdValue())
-    title.SetDuration(i64.From(3) * S())
+    title.SetDuration(i64.From(3) * engineS())
     title.SetTitle(Builtin().At(1).Data().Copy())
     title.Title().Fields().Set("name", "Montage")
     title.Title().Fields().Set("role", "Multitrack engine, linear light")
@@ -536,33 +536,33 @@ fn TestShowcase() Result<bool, values.Fault> {
     const big = NewClip()
     big.SetKind(ClipKind.Title)
     big.SetTrack(t3.IdValue())
-    big.SetDuration(i64.From(2) * S())
+    big.SetDuration(i64.From(2) * engineS())
     big.SetTitle(Builtin().At(2).Data().Copy())
     big.Title().Fields().Set("title", "MONTAGE")
     big.Title().Fields().Set("subtitle", "Titles with outline and shadow")
     const bl = cells.Handles<Clip>()
     bl.Add(big.Clone())
-    const done4 = e.Place(bl, i64.From(4) * S(), false) else fault { return .Err(fault) }
+    const done4 = e.Place(bl, i64.From(4) * engineS(), false) else fault { return .Err(fault) }
     discard done4
     const c1 = NewClip()
     c1.SetKind(ClipKind.Color)
     c1.SetColor("#204070ff")
     c1.SetTrack(strings.Copy(v1))
-    c1.SetDuration(i64.From(2) * S())
+    c1.SetDuration(i64.From(2) * engineS())
     const cl = cells.Handles<Clip>()
     cl.Add(c1.Clone())
-    const done5 = e.Place(cl, i64.From(4) * S(), false) else fault { return .Err(fault) }
+    const done5 = e.Place(cl, i64.From(4) * engineS(), false) else fault { return .Err(fault) }
     discard done5
     r = NewRenderer(p, s, 0.5, false)
-    SavePng(r.Render(i64.From(5) * S()), "showcase-title.png")
-    const got3 = e.AddTransition(baseClip.At(0).IdValue(), true, "iris", i64.From(2) * S(), 0) else fault { return .Err(fault) }
+    SavePng(r.Render(i64.From(5) * engineS()), "showcase-title.png")
+    const got3 = e.AddTransition(baseClip.At(0).IdValue(), true, "iris", i64.From(2) * engineS(), 0) else fault { return .Err(fault) }
     r = NewRenderer(p, s, 0.5, false)
     SavePng(r.Render(2900000000), "showcase-iris.png")
     .Ok(true)
 }
 
-fn Main(args cells.List<String>) i32 {
-    TestKitInit(args)
+test "the engine renders pictures and sound" {
+    TestKitInit("engine")
     var failure Option<values.Fault> = .None
     while true {
         const done = TestProbeAndDecoder() else fault {
@@ -623,5 +623,5 @@ fn Main(args cells.List<String>) i32 {
         }
         None: {}
     }
-    return Finish("engine")
+    expect(Finish("engine") == 0)
 }

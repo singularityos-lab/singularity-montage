@@ -1,22 +1,18 @@
 package main
 
-import gvariant
+import montage
 import sinty
 import sinty.appcore
 import sinty.cells
 import sinty.i18n
-import montage
+import sinty.media
 import sinty.platform
 import sinty.values
 import sit
 import std.text as strings
+import texts
 
-fn Main(args cells.List<String>) i32 {
-    var args2 = args.Clone()
-    unported("ui_app:278", "function Gst.init")
-    values.UseLocale()
-    return NewMontageApp().base().Native.Run(args2.Clone())
-}
+fn appId() String { "dev.sinty.montage" }
 
 struct montageAppData {
     settings appcore.Settings
@@ -24,120 +20,90 @@ struct montageAppData {
     fromVideos Option<String>
 }
 
-struct MontageApp implements cells.Handle<MontageApp> {
-    native Option<sinty.Application>
+/// The application as its windows see it. Copies reach the same application.
+struct MontageApp {
+    host sinty.AppHost
     cell cells.Cell<montageAppData>
 
-    fn Clone(self) MontageApp { MontageApp { native = self.native cell = self.cell.Clone() } }
+    fn Clone(self) MontageApp { MontageApp { host = self.host cell = self.cell.Clone() } }
 
-    fn Same(self, other MontageApp) bool { self.cell.Same(other.cell) }
+    fn base(self) sinty.Application { self.host.Application }
 
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn base(self) sinty.Application { values.Must(self.native) }
+    fn Host(self) sinty.AppHost { self.host }
 
     fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data montageAppData) appcore.Settings { data.settings.Clone() }) }
 
-    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data montageAppData) void capture(value) { data.settings = value.Clone() }) }
-
     fn SimpleMode(self) bool { cells.Read(self.cell, fn(data montageAppData) bool { data.simpleMode }) }
-
-    fn SetSimpleMode(self, value bool) void { self.cell.Edit(fn(&data montageAppData) void capture(value) { data.simpleMode = value }) }
 
     fn FromVideos(self) Option<String> { cells.Read(self.cell, fn(data montageAppData) Option<String> { cells.CopyOption(data.fromVideos) }) }
 
-    fn SetFromVideos(self, value Option<String>) void { self.cell.Edit(fn(&data montageAppData) void capture(value) { data.fromVideos = cells.CopyOption(value) }) }
+    fn ask(self, simple bool, edits Option<String>) void {
+        self.cell.Edit(fn(&data montageAppData) void capture(simple, edits) {
+            data.simpleMode = simple || edits.IsSome()
+            data.fromVideos = cells.CopyOption(edits)
+        })
+    }
 
     fn GetBool(self, key String, fallback bool) bool {
-        return self.Settings().GetBoolean(key) if !self.Settings().IsNull() else fallback
+        const settings = self.Settings()
+        if settings.IsNull() return fallback
+        settings.GetBoolean(key)
     }
 
     fn GetInt(self, key String, fallback i32) i32 {
-        return self.Settings().GetInt(key) if !self.Settings().IsNull() else fallback
+        const settings = self.Settings()
+        if settings.IsNull() return fallback
+        settings.GetInt(key)
     }
 
     fn GetStr(self, key String, fallback String) String {
-        return self.Settings().GetString(key) if !self.Settings().IsNull() else strings.Copy(fallback)
+        const settings = self.Settings()
+        if settings.IsNull() return strings.Copy(fallback)
+        settings.GetString(key)
     }
 
-    fn CommandLine(self, cmd Unported_GLib_ApplicationCommandLine) i32 {
-        const options = unported("ui_app:30", "call GLib.ApplicationCommandLine.get_options_dict on GLib.ApplicationCommandLine")
-        self.SetSimpleMode(options.Contains("simple"))
-        self.SetFromVideos(.None)
-        if options.Contains("edits") {
-            var e Option<String> = .None
-            const held = options.LookupValue("edits", "s")
-            if !held.IsNull() {
-                e = .Some(held.GetString())
-            }
-            discard (!held.IsNull())
-            self.SetFromVideos(cells.CopyOption(e))
-            self.SetSimpleMode(true)
+    fn run(self, name String) void {
+        if name == "new-window" { NewMontageWindow(self).base().Present() }
+        if name == "quit" {
+            sinty.ApplicationWindows(self.host.Application.Native).Each(fn(index i32, window sit.Window) void {
+                discard index
+                window.Close()
+            })
         }
-        const args = unported("ui_app:39", "call GLib.ApplicationCommandLine.get_arguments on GLib.ApplicationCommandLine")
-        const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
-        for i in range(1, args.Size(), 1) {
-            if strings.StartsWith(args.At(i), "-") continue
-            files.Add(unported("ui_app:43", "call GLib.ApplicationCommandLine.create_file_for_arg on GLib.ApplicationCommandLine"))
+        if name == "settings" {
+            if !sinty.OpenAppSettings(appId()) { values.Warn("Failed to open settings") }
         }
-        if files.Size() == 0 {
-            unported("ui_app:45", "emission of GLib.Application.activate")
-        } else {
-            unported("ui_app:46", "emission of GLib.Application.open")
-        }
-        return 0
     }
 
-    fn Startup(self) void {
-        unported("ui_app:51", "emission of GLib.Application.startup")
-        unported("ui_app:52", "assignment to Singularity.Application.about_version")
-        unported("ui_app:53", "assignment to Singularity.Application.about_license")
-        if !self.GetBool("hardware-decoding", true) || montage.HardwareDisabled() {
-            montage.SetHardwareDecoding(false)
-        }
-        unported("ui_app:55", "function Singularity.Application.add_app_css")
-        MontageIntentsInstall(self)
-        const newAction = sit.NewSimpleAction("new-window", .None)
-        const owner = self.Clone()
-        const chosen = fn(parameter appcore.Variant) void capture($owner) {
-            NewMontageWindow(owner).base().Present()
-        }
-        discard newAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
-        self.base().AddAction(newAction)
-        const quit = sit.NewSimpleAction("quit", .None)
-        const owner2 = self.Clone()
-        const chosen2 = fn(parameter appcore.Variant) void capture($owner2) {
-            const windows = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { false })
-            for w in unported("ui_app:63", "call GLib.List.copy on #collections.List<sit.Window>").Items() {
-                windows.Add(w)
-            }
-            for w2 in windows.Items() {
-                w2.Close()
+    fn activeWindow(self) MontageWindow { MontageWindowOf(self.host.Application.Native.GetActiveWindow()) }
+
+    fn ShowWindow(self) void {
+        var w = self.activeWindow()
+        if w.IsNull() { w = NewMontageWindow(self) }
+        w.base().Present()
+        TestScriptMaybeRun(w)
+    }
+
+    fn OpenFiles(self, files cells.List<platform.File>) void {
+        const footage = fileList()
+        for f in files.Items() {
+            const name = cells.OrEmpty(f.GetBasename())
+            if strings.EndsWith(name, ".montage") || strings.EndsWith(name, ".mtgproj") {
+                const w = NewMontageWindow(self)
+                w.base().Present()
+                w.OpenFile(f)
+            } else {
+                footage.Add(f.Clone())
             }
         }
-        discard quit.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
-        self.base().AddAction(quit)
-        const settingsAction = sit.NewSimpleAction("settings", .None)
-        const chosen3 = fn(parameter appcore.Variant) void {
-            var failure Option<values.Fault> = .None
-            while true {
-                const shell = unported("ui_app:70", "function GLib.Bus.get_proxy_sync")
-                unported("ui_app:71", "call Singularity.Shell.ShellService.open_app_settings on Singularity.Shell.ShellService?")
-                break
-            }
-            match failure {
-                Some(e): {
-                    values.Warn("Failed to open settings: " + e.Message)
-                }
-                None: {}
-            }
+        if footage.Size() > 0 {
+            var w = self.activeWindow()
+            if w.IsNull() { w = NewMontageWindow(self) }
+            w.base().Present()
+            w.OpenMedia(footage, self.SimpleMode(), self.FromVideos())
         }
-        discard settingsAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
-        self.base().AddAction(settingsAction)
-        self.BuildMenu()
-        KeymapInstall(self)
+        const any = self.activeWindow()
+        if !any.IsNull() { TestScriptMaybeRun(any) }
     }
 
     fn BuildMenu(self) void {
@@ -175,165 +141,178 @@ struct MontageApp implements cells.Handle<MontageApp> {
         menu.AppendSubmenu(.Some(i18n.TrIn("singularity-montage", "Markers")), mark)
         self.base().SetMenubar(menu)
     }
+}
 
-    fn PrepareMove(self) Result<bool, values.Fault> {
-        if Active() {
-            return .Err(unported("ui_app:169", "new Singularity.Migration.MigrationError (Singularity.Migration.MigrationError.UNSUPPORTED)"))
+fn fileList() cells.List<platform.File> {
+    cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { left.GetUri() == right.GetUri() })
+}
+
+fn filesOf(uris texts.List) cells.List<platform.File> {
+    const files = fileList()
+    for i in range(0, uris.Len(), 1) { files.Add(platform.FileForUri(uris.At(i))) }
+    files
+}
+
+fn eachMontageWindow(host sinty.AppHost, visit fn(MontageWindow) void) void {
+    sinty.ApplicationWindows(host.Application.Native).Each(fn(index i32, window sit.Window) void capture(visit) {
+        discard index
+        const found = MontageWindowOf(.Some(window))
+        if !found.IsNull() { visit(found) }
+    })
+}
+
+/// The state that RunApp serves.
+struct montageState implements sinty.AppState<montageState> {
+    app MontageApp
+
+    fn Startup(&self, host sinty.AppHost) void {
+        keepApp(self.app)
+        var about = sinty.NewAboutInfo()
+        about.Version = "0.2.0"
+        about.License = i18n.TrIn("singularity-montage", "GNU General Public License, version 3 only")
+        host.Application.SetAbout($about)
+        if !self.app.GetBool("hardware-decoding", true) || montage.HardwareDisabled() {
+            montage.SetHardwareDecoding(false)
         }
-        const found = self.base().Native.GetWindows()
-        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
-        for at in range(0, found.Len()) {
-            const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
-            each.Add(taken)
+        sinty.LoadCss(Css())
+        MontageIntentsInstall(self.app)
+        for name in ["new-window", "quit", "settings"] {
+            const app = self.app.Clone()
+            const wanted = strings.Copy(name)
+            discard host.AddCommand(name, fn() void capture($app, $wanted) { app.run(wanted) })
         }
-        for w in each.Items() {
-            const mw = MontageWindowOf(.Some(w))
-            if !mw.IsNull() && mw.Ctl().Queue().Pending() > 0 {
-                return .Err(unported("ui_app:172", "new Singularity.Migration.MigrationError (Singularity.Migration.MigrationError.UNSUPPORTED)"))
-            }
-        }
-        .Ok(true)
+        self.app.BuildMenu()
+        KeymapInstall(self.app)
     }
 
-    fn ReleaseWindow(self, window sit.Window) void {
+    fn CommandLine(&self, arguments texts.List, directory String) Option<sinty.StartupRequest> {
+        const parsed = montageOptions().Parse(arguments) else problem {
+            values.PrintError(problem + "\n")
+            return .None
+        }
+        self.app.ask(parsed.Has("simple"), parsed.Value("edits"))
+        var files = texts.NewList()
+        files.Append("singularity-montage")
+        files.Append("--")
+        for i in range(0, parsed.Rest.Len(), 1) { files.Append(parsed.Rest.At(i)) }
+        sinty.CommandLineRequest(files, directory)
+    }
+
+    fn BuildPlan(&self, $request sinty.StartupRequest) sinty.StartupPlan<montageState> {
+        if sinty.IsServiceRequest(request) return sinty.ServicePlan<montageState>("montage-1")
+        const files = request.Files()
+        const opening = sinty.IsOpenRequest(request)
+        sinty.SingleTaskPlan<montageState>("montage-1", "open-file" if opening else "window", .Shell, fn(&state montageState, context sinty.StartupContext) Result<void, sinty.StartupError> capture($files, opening) {
+            if opening { state.app.OpenFiles(filesOf(files)) } else { state.app.ShowWindow() }
+            context.SetWindow(state.app.host.Application.Native.GetActiveWindow())
+            .Ok
+        })
+    }
+
+    fn HandleRequest(&self, $request sinty.StartupRequest) void {
+        if sinty.IsOpenRequest(request) {
+            self.app.OpenFiles(filesOf(request.Files()))
+            return
+        }
+        self.app.ShowWindow()
+    }
+
+    fn SaveModel(&self) sinty.Variant { emptyVariant() }
+
+    fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
+        discard model
+        .Ok
+    }
+
+    fn PrepareMove(&self) Result<void, sinty.MigrationError> {
+        if Active() return .Err(unsupportedMove(i18n.TrIn("singularity-montage", "Montage can move once the voiceover recording is stopped")))
+        var exporting = false
+        eachMontageWindow(self.app.host, fn(w MontageWindow) void capture(&exporting) {
+            if w.Ctl().Queue().Pending() > 0 { exporting = true }
+        })
+        if exporting return .Err(unsupportedMove(i18n.TrIn("singularity-montage", "Montage can move once the export queue is finished")))
+        .Ok
+    }
+
+    fn ReleaseWindow(&self, window sit.Window) void {
         const mw = MontageWindowOf(.Some(window))
-        if !mw.IsNull() {
-            mw.TearDown()
-        }
+        if !mw.IsNull() { mw.TearDown() }
     }
 
-    fn SaveModel(self) appcore.Variant {
-        return appcore.NewVariantDict(appcore.NoVariant()).End()
+    fn WindowKind(&self, window sit.Window) String { "project" if !MontageWindowOf(.Some(window)).IsNull() else "" }
+
+    fn SaveWindow(&self, window sit.Window) sinty.Variant {
+        const found = MontageWindowOf(.Some(window))
+        if found.IsNull() return emptyVariant()
+        appcore.SintyVariant(found.SaveMigration())
     }
 
-    fn RestoreModel(self, model appcore.Variant) Result<bool, values.Fault> {
-        .Ok(true)
-    }
-
-    fn WindowKind(self, w sit.Window) String {
-        return "project" if !MontageWindowOf(.Some(w)).IsNull() else ""
-    }
-
-    fn SaveWindow(self, w sit.Window) appcore.Variant {
-        return MontageWindowOf(.Some(w)).SaveMigration()
-    }
-
-    fn Files(self) cells.List<String> {
+    fn MigrationFiles(&self) texts.List {
         const found = cells.Texts()
-        const found2 = self.base().Native.GetWindows()
-        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
-        for at in range(0, found2.Len()) {
-            const taken = found2.At(at, fn(value sit.Window) sit.Window { value }) else { break }
-            each.Add(taken)
-        }
-        for w in each.Items() {
-            const mw = MontageWindowOf(.Some(w))
-            if !mw.IsNull() && mw.base().Window.GetVisible() {
-                mw.MigrationFiles(found)
-            }
-        }
-        return found.Copy()
+        eachMontageWindow(self.app.host, fn(w MontageWindow) void capture(found) {
+            if w.base().Window.GetVisible() { w.MigrationFiles(found) }
+        })
+        var all = texts.NewList()
+        for f in found.Items() { all.Append(strings.Copy(f)) }
+        all
     }
 
-    fn RebuildWindow(self, kind String, data appcore.Variant) Result<Option<sit.Window>, values.Fault> {
-        if kind != "project" return .Ok(.None)
-        const w = NewMontageWindow(self)
-        w.RestoreMigration(data)
-        return .Ok(.Some(w.base().Window))
-    }
-
-    fn BuildPlan(self, request sinty.StartupRequest) sinty.StartupPlan {
-        const plan = unported("ui_app:213", "NewStartupPlan wants kind StartupPlanKind")
-        plan.Version = "montage-1"
-        if request.Kind == sinty.StartupRequestKind.Service {
-            unported("ui_app:216", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-            return plan
-        }
-        if request.Kind == sinty.StartupRequestKind.Open {
-            const files = request.Files()
-            unported("ui_app:224", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-            return plan
-        }
-        unported("ui_app:232", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-        return plan
-    }
-
-    fn HandleRequest(self, request sinty.StartupRequest) void {
-        if request.Kind == sinty.StartupRequestKind.Open {
-            self.OpenFiles(request.Files())
-        } else {
-            self.ShowWindow()
-        }
-    }
-
-    fn ShowWindow(self) void {
-        var w = MontageWindowOf(self.base().Native.GetActiveWindow())
-        if w.IsNull() {
-            w = NewMontageWindow(self)
-        }
-        w.base().Present()
-        TestScriptMaybeRun(w)
-    }
-
-    fn OpenFiles(self, files cells.List<platform.File>) void {
-        const media = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
-        for f in files.Items() {
-            const name = cells.Or(f.GetBasename(), "")
-            if strings.EndsWith(name, ".montage") || strings.EndsWith(name, ".mtgproj") {
-                const w = NewMontageWindow(self)
-                w.base().Present()
-                w.OpenFile(f)
-            } else {
-                media.Add(f.Clone())
-            }
-        }
-        if media.Size() > 0 {
-            var w = MontageWindowOf(self.base().Native.GetActiveWindow())
-            if w.IsNull() {
-                w = NewMontageWindow(self)
-            }
-            w.base().Present()
-            w.OpenMedia(media, self.SimpleMode(), self.FromVideos())
-        }
-        const any = MontageWindowOf(self.base().Native.GetActiveWindow())
-        if !any.IsNull() {
-            TestScriptMaybeRun(any)
-        }
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> {
+        if kind != "project" return .None
+        const w = NewMontageWindow(self.app)
+        w.RestoreMigration(appcore.VariantFromSinty(data))
+        .Some(w.base().Window)
     }
 }
 
-fn NoMontageApp() MontageApp { MontageApp { native = .None cell = cells.NullCell<montageAppData>() } }
+fn unsupportedMove(message String) sinty.MigrationError { sinty.MigrationError { Failure = .Unsupported Message = strings.Copy(message) } }
 
-fn montageAppFields() montageAppData {
-
-    montageAppData {
-        settings = appcore.NoSettings()
-        simpleMode = false
-        fromVideos = .None
-    }
+fn emptyVariant() sinty.Variant {
+    var builder = sinty.NewVariantBuilder("a{sv}")
+    builder.End()
 }
 
-fn freshMontageApp() MontageApp {
-    const base = unported("src_ui_app.vala", "base widget Singularity.Application")
-    MontageApp { native = .Some(base) cell = cells.NewCell(montageAppFields()) }
+@threadlocal
+var runningApp Option<MontageApp> = .None
+
+fn keepApp(app MontageApp) void { runningApp.Edit(fn(&held Option<MontageApp>) void capture(app) { held = .Some(app.Clone()) }) }
+
+/// The application that runs.
+fn TheApp() MontageApp {
+    runningApp.With(fn(held Option<MontageApp>) MontageApp {
+        match held {
+            Some(app): app.Clone()
+            None: panic("no application")
+        }
+    })
 }
 
-fn NewMontageApp() MontageApp {
-    const made = freshMontageApp()
-    unported("ui_app:10", "property application_id")
-    made.base().Native.SetFlags(unported("ui_app:10", "operator | on GLib.ApplicationFlags and GLib.ApplicationFlags"))
-    unported("ui_app:11", "call GLib.Application.add_main_option")
-    unported("ui_app:12", "call GLib.Application.add_main_option")
-    const kept = unported("ui_app:13", "function GLib.SettingsSchemaSource.get_default")
-    var safe Unported_GLib_SettingsSchema_ = .None
-    if !kept.IsNone() {
-        safe = unported("ui_app:13", "call GLib.SettingsSchemaSource.lookup on GLib.SettingsSchemaSource?")
+fn montageOptions() sinty.AppOptions {
+    var options = sinty.NewAppOptions("singularity-montage")
+    options.Add("simple", "", i18n.TrIn("singularity-montage", "Open media in the simple editor"), "")
+    options.Add("edits", "", i18n.TrIn("singularity-montage", "Cuts to keep, as start-end pairs in seconds, from the Videos trim editor"), "LIST")
+    options
+}
+
+fn main(args [String]) i32 {
+    cells.UseThreads()
+    match montageOptions().Settle(args) {
+        Some(status): { return status }
+        None: {}
     }
-    const schema = safe
-    if !schema.IsNone() {
-        made.SetSettings(appcore.NewSettings("dev.sinty.montage"))
-    }
-    made
+    sinty.RunApp<montageState>(appId(), "singularity-montage", "Montage", true, args, fn(host sinty.AppHost) montageState {
+        const settings = appcore.NewSettings(appId()) if sinty.AppSettings(appId()).IsSome() else appcore.NoSettings()
+        montageState {
+            app = MontageApp {
+                host = host
+                cell = cells.NewCell(montageAppData {
+                    settings = settings
+                    simpleMode = false
+                    fromVideos = .None
+                })
+            }
+        }
+    })
 }
 
 fn MontageAppSection(items values.Grid<String>) sit.Menu {

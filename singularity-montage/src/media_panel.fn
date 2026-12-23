@@ -178,7 +178,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
         }
         self.Clear(self.Bins())
         if self.Ctl().Project().Bins().Size() > 0 {
-            self.Bins().Append(unported("ui_media_panel:112", "widget from Singularity.Widgets.SidebarSectionLabel"))
+            self.Bins().Append(sinty.NewSidebarSectionLabel(i18n.TrIn("singularity-montage", "Bins")))
             self.Bins().Append(self.BinRow("view-grid-symbolic", i18n.TrIn("singularity-montage", "All Media"), "*").Button)
             self.Bins().Append(self.BinRow("folder-symbolic", i18n.TrIn("singularity-montage", "Unsorted"), "").Button)
             for b in self.Ctl().Project().Bins().Items() {
@@ -212,7 +212,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
             self.SetLabelFilter(0)
         }
         if used.Size() > 0 {
-            self.Labels().Append(unported("ui_media_panel:138", "widget from Singularity.Widgets.SidebarSectionLabel"))
+            self.Labels().Append(sinty.NewSidebarSectionLabel(i18n.TrIn("singularity-montage", "Labels")))
             var i = 1
             while i < MediaBinLabelNames().Size() {
                 if used.Has(i) {
@@ -383,7 +383,7 @@ struct MediaBin implements cells.Handle<MediaBin> {
         self.Clear(self.Items())
         self.Clear(self.EmptyBox())
         const list = self.Ctl().Project().Search(self.Query(), self.CurrentBin(), self.LabelFilter())
-        unported("ui_media_panel:268", "assignment to Sit.Widget.visible")
+        self.MediaLabel().SetVisible(list.Size() > 0)
         if list.Size() == 0 {
             if self.Ctl().Project().Media().Size() == 0 {
                 self.EmptyBox().Append(self.ImportPage())
@@ -399,12 +399,12 @@ struct MediaBin implements cells.Handle<MediaBin> {
 
     fn ImportPage(self) sit.WidgetRef {
         const page = sinty.NewWelcomePage("", "", "")
-        unported("ui_media_panel:279", "assignment to Singularity.Widgets.WelcomePage.is_section")
+        page.SetSection(true)
         page.SetCompact(true)
         page.SetEmbedded(true)
         page.Root.SetVexpand(false)
         page.Root.SetValign(sit.Align.Start)
-        unported("ui_media_panel:284", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        page.SetAppIconName("folder-videos")
         page.SetTitle(i18n.TrIn("singularity-montage", "No Media"))
         page.SetSubtitle(i18n.TrIn("singularity-montage", "Bring in the clips, music and pictures for this project."))
         const owner = self.Clone()
@@ -489,12 +489,12 @@ fn NewMediaBin(ctl Controller) MediaBin {
         owner3.SetQuery(strings.Copy(text))
         owner3.RebuildItems()
     }))
-    made.base().Content.Append(unported("ui_media_panel:34", "widget from Singularity.Widgets.SidebarSectionLabel"))
+    made.base().Content.Append(sinty.NewSidebarSectionLabel(i18n.TrIn("singularity-montage", "Sequences")))
     made.base().Content.Append(made.Sequences())
     made.base().Content.Append(made.Bins())
     made.base().Content.Append(made.Labels())
     made.SetMediaLabel(sinty.NewSidebarSectionLabel(i18n.TrIn("singularity-montage", "Media")))
-    made.base().Content.Append(unported("ui_media_panel:39", "widget from Singularity.Widgets.SidebarSectionLabel"))
+    made.base().Content.Append(made.MediaLabel())
     made.base().Content.Append(made.Items())
     made.EmptyBox().SetMarginTop(8)
     made.base().Content.Append(made.EmptyBox())

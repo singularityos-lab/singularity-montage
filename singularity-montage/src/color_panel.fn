@@ -144,11 +144,10 @@ struct ColorWheel implements cells.Handle<ColorWheel> {
         cr.Stroke()
         const fg = self.base().GetColor()
         cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 1.0)
-        unported("ui_color_panel:98", "call Cairo.Context.select_font_face on Cairo.Context")
+        cr.SelectFontFace("sans", .Normal, .Normal)
         cr.SetFontSize(11.0)
-        var ext = unported("", "no empty value for Cairo.TextExtents")
-        unported("ui_color_panel:101", "call Cairo.Context.text_extents on Cairo.Context")
-        cr.MoveTo(cx - unported("ui_color_panel:102", "member Cairo.TextExtents.width of Cairo.TextExtents") / 2.0, f64.From(h - 4))
+        const ext = cr.TextExtents(self.Label())
+        cr.MoveTo(cx - ext.Width / 2.0, f64.From(h - 4))
         cr.ShowText(self.Label())
     }
 }

@@ -385,7 +385,7 @@ struct Project implements cells.Handle<Project> {
         match subject {
             Media: {
                 const m = self.FindMedia(c.Media())
-                if m.IsNull() || m.Still() return 9223372036854775807 / 4
+                if m.IsNull() || m.Still() return values.HighestLong() / 4
                 return m.Duration()
             }
             Sequence: {
@@ -397,7 +397,7 @@ struct Project implements cells.Handle<Project> {
                 return m.Duration() if !m.IsNull() else 0
             }
             _: {
-                return 9223372036854775807 / 4
+                return values.HighestLong() / 4
             }
         }
     }

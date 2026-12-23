@@ -106,7 +106,7 @@ methods ClipKind {
     }
 
     fn Generated(self) bool {
-        return self != ClipKind.Media && self != ClipKind.Multicam && self != ClipKind.Sequence
+        return self.Value() != ClipKind.Media.Value() && self.Value() != ClipKind.Multicam.Value() && self.Value() != ClipKind.Sequence.Value()
     }
 }
 

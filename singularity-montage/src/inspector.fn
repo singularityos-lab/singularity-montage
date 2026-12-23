@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.collections
 import sinty.fibers
@@ -246,7 +247,7 @@ struct ParamRow implements cells.Handle<ParamRow> {
         if v.IsNull() || !v.Animated() return
         const k = self.KeyTime().Call()
         const target i64 = v.NextKey(k) if forward else v.PreviousKey(k)
-        if target == 9223372036854775807 || target == (-9223372036854775807 - 1) return
+        if target == values.HighestLong() || target == values.LowestLong() return
         self.Ctl().Seek(self.Ctl().Program().Position() + (target - k))
     }
 }
@@ -268,14 +269,10 @@ fn paramRowFields() paramRowData {
     }
 }
 
-fn freshParamRow() ParamRow {
-    const base = unported("src_ui_inspector.vala", "base widget Singularity.Widgets.ActionRow")
-    ParamRow { native = .Some(base) cell = cells.NewCell(paramRowFields()) }
-}
+fn freshParamRow(title String, unit String) ParamRow { ParamRow { native = .Some(sinty.NewActionRow(title, unit)) cell = cells.NewCell(paramRowFields()) } }
 
 fn NewParamRow(ctl Controller, id String, title String, spec montage.ParamSpec, source ValueSource, keyTime KeySource) ParamRow {
-    const made = freshParamRow()
-    unported("ui_inspector:56", "base constructor")
+    const made = freshParamRow(title, spec.Unit())
     made.SetCtl(ctl.Clone())
     made.SetIdValue(strings.Copy(id))
     made.SetSource(source.Clone())
@@ -1013,7 +1010,7 @@ struct Inspector implements cells.Handle<Inspector> {
         while true {
             const track = self.Ctl().Seq().Track(c.Track())
             const kind = "dissolve" if !track.IsNull() && track.Kind() == montage.TrackKind.Audio else "dissolve"
-            const seconds = f64.From(unported("ui_inspector:486", "cast from GLib.Application? to Singularity.Apps.Montage.MontageApp").GetInt("transition-frames", 25))
+            const seconds = f64.From(TheApp().GetInt("transition-frames", 25))
             const got = self.Ctl().Edits().AddTransition(c.IdValue(), atEnd, kind, montage.FromFrames(values.LongOfF64(seconds), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD()), 0) else fault {
                 failure = .Some(fault)
                 break
@@ -1261,7 +1258,7 @@ struct Inspector implements cells.Handle<Inspector> {
         pop.SetChild(scroll)
         add.SetPopover(pop)
         g.AddHeaderSuffix(add)
-        if unported("ui_inspector:647", "member Gee.Collection.size of #col.Vec<sit.WidgetRef>") == 0 {
+        if g.RowCount() == 0 {
             g.SetDescription(i18n.TrIn("singularity-montage", "No audio effects on this clip.") if audio else i18n.TrIn("singularity-montage", "No effects on this clip."))
         }
         self.Content().Append(g.AsWidget())
@@ -1443,17 +1440,17 @@ struct Inspector implements cells.Handle<Inspector> {
                 lg.AddRow(text.AsWidget())
             }
             const fontRow = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Font"), "")
-            const font = unported("ui_inspector:741", "NewFontDialogButton takes only nothing")
-            unported("ui_inspector:742", "assignment to Sit.FontDialogButton.font_desc")
+            const font = sit.NewFontDialogButton()
+            font.SetDialog(sit.NewFontDialog())
+            font.SetFontDesc(sit.ParseFontDescription(l.Font()))
             font.SetValign(sit.Align.Center)
             const owner6 = self.Clone()
             const l3 = l.Clone()
             discard font.OnNotify("font-desc", fn() void capture($owner6, font, $l3) {
                 const l2 = l3.Clone()
                 owner6.Change(i18n.TrIn("singularity-montage", "Font"), NewAction(fn() void capture(font, $l2) {
-                    const fd = unported("ui_inspector:745", "member Sit.FontDialogButton.font_desc of Sit.FontDialogButton").Copy()
-                    unported("ui_inspector:746", "call Pango.FontDescription.unset_fields on Pango.FontDescription?")
-                    l2.SetFont(fd.Text())
+                    const fd = font.GetFontDesc() else { return }
+                    l2.SetFont(withoutSize(fd.ToString()))
                 }))
             })
             fontRow.AddSuffix(font)
@@ -1639,11 +1636,15 @@ struct Inspector implements cells.Handle<Inspector> {
         const row = sinty.NewActionRow(cells.Or(platform.FileForUri(c.Composition()).GetBasename(), ""), i18n.TrIn("singularity-montage", "Updates when the file is saved in Keyframe"))
         const open = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Open in Keyframe"))
         open.SetValign(sit.Align.Center)
+        const c2 = c.Clone()
         const owner = self.Clone()
-        discard open.OnClicked(fn() void capture($owner) {
+        discard open.OnClicked(fn() void capture($c2, $owner) {
             var failure Option<values.Fault> = .None
             while true {
-                unported("ui_inspector:852", "function GLib.AppInfo.launch_default_for_uri")
+                const got = appcore.LaunchUri(c2.Composition()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
                 break
             }
             match failure {
@@ -1765,8 +1766,8 @@ struct Inspector implements cells.Handle<Inspector> {
             meta.AddRow(row.AsWidget())
         }
         self.Content().Append(meta.AsWidget())
-        const media = sinty.NewPreferencesGroup("")
-        media.SetTitle(i18n.TrIn("singularity-montage", "Playback"))
+        const mediaValue = sinty.NewPreferencesGroup("")
+        mediaValue.SetTitle(i18n.TrIn("singularity-montage", "Playback"))
         const proxy = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Proxy"), i18n.TrIn("singularity-montage", "Ready, used for smooth editing") if m.ProxyState() == "ready" else (i18n.TrIn("singularity-montage", "Not created") if m.ProxyState() == "none" else m.ProxyState()))
         const make = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Create Proxy"))
         make.SetValign(sit.Align.Center)
@@ -1777,10 +1778,10 @@ struct Inspector implements cells.Handle<Inspector> {
             owner6.Ctl().Proxies().Request(m12)
         })
         proxy.AddSuffix(make)
-        media.AddRow(proxy.AsWidget())
+        mediaValue.AddRow(proxy.AsWidget())
         const marks = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Source Marks"), montage.Clock(values.MaxLong(0, m.MarkIn())) + " - " + montage.Clock(m.MarkOut() if m.MarkOut() >= 0 else m.Duration()) if m.MarkIn() >= 0 || m.MarkOut() >= 0 else i18n.TrIn("singularity-montage", "Whole clip"))
-        media.AddRow(marks.AsWidget())
-        self.Content().Append(media.AsWidget())
+        mediaValue.AddRow(marks.AsWidget())
+        self.Content().Append(mediaValue.AsWidget())
     }
 }
 
@@ -1835,12 +1836,7 @@ fn NewInspector(ctl Controller) Inspector {
     made
 }
 
-fn InspectorButtonRgba(b sit.ColorDialogButton) sit.Rgba {
-    var v = unported("ui_inspector:495", "new void (GLib.Value)")
-    unported("ui_inspector:496", "call GLib.Object.get_property on Sit.ColorDialogButton")
-    const c = unported("ui_inspector:497", "cast from void* to Sit.RGBA*")
-    return unported("ui_inspector:498", "pointer") if !c.IsNull() else sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-}
+fn InspectorButtonRgba(b sit.ColorDialogButton) sit.Rgba { b.GetRgba() }
 
 fn InspectorHexOf(c sit.Rgba) String {
     return "#" + values.Hex(values.UlongOfI32(values.IntOfF64(c.Red * 255.0 + 0.5)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Green * 255.0 + 0.5)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Blue * 255.0 + 0.5)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Alpha * 255.0 + 0.5)), 2)
@@ -1931,25 +1927,24 @@ fn choiceRowFields() choiceRowData {
     }
 }
 
-fn freshChoiceRow() ChoiceRow {
-    const base = unported("src_ui_inspector.vala", "base widget Singularity.Widgets.SelectionRow")
-    ChoiceRow { native = .Some(base) cell = cells.NewCell(choiceRowFields()) }
+fn freshChoiceRow(title String, labels cells.List<String>, index u32) ChoiceRow {
+    const shown = labels.At(values.IntOfU32(values.ClampU32(index, 0, values.UintOfI32(labels.Size() - 1)))) if labels.Size() > 0 else ""
+    ChoiceRow { native = .Some(sinty.NewSelectionRow(title, values.PlainTexts(labels), shown)) cell = cells.NewCell(choiceRowFields()) }
 }
 
 fn NewChoiceRow(title String, subtitle Option<String>, labels cells.List<String>, index u32) ChoiceRow {
-    const made = freshChoiceRow()
-    unported("ui_inspector:941", "base constructor")
+    const made = freshChoiceRow(title, labels, index)
     made.SetLabels(labels.Copy())
     made.SetIndexKept(values.ClampU32(index, 0, values.UintOfI32(labels.Size() - 1)) if labels.Size() > 0 else 0)
     if !subtitle.IsNone() {
-        unported("ui_inspector:944", "assignment to Singularity.Widgets.ActionRow.subtitle")
+        made.base().Expander.Action.SetSubtitle(cells.OrEmpty(subtitle))
     }
     const owner = made.Clone()
     discard made.base().OnSelected(fn(item String) void capture($owner) {
         for i in range(0, owner.Labels().Size(), 1) {
             if strings.Equal(owner.Labels().At(i), item) {
                 owner.SetIndexKept(values.UintOfI32(i))
-                unported("ui_inspector:949", "call GLib.Object.notify_property")
+                owner.EmitNotice("index")
                 return
             }
         }
@@ -1957,140 +1952,71 @@ fn NewChoiceRow(title String, subtitle Option<String>, labels cells.List<String>
     made
 }
 
-struct inspectorPanelData {
-    box Option<sit.Box>
-    target i32
-    stack Option<sit.Stack>
-    tabs sinty.SidebarTabs
-}
-
-struct InspectorPanel implements cells.Handle<InspectorPanel> {
+/// The inspector column: a fixed width, tabs on top and one page of rows at a time.
+struct InspectorPanel {
     base sit.WidgetRef
-    cell cells.Cell<inspectorPanelData>
+    stack sit.Stack
+    tabs sinty.SidebarTabs
 
-    fn Clone(self) InspectorPanel { InspectorPanel { base = self.base cell = self.cell.Clone() } }
+    fn Clone(self) InspectorPanel { InspectorPanel { base = self.base stack = self.stack tabs = self.tabs } }
 
-    fn Same(self, other InspectorPanel) bool { self.cell.Same(other.cell) }
+    fn Stack(self) sit.Stack { self.stack }
 
-    fn IsNull(self) bool { self.cell.IsNull() }
+    fn Tabs(self) sinty.SidebarTabs { self.tabs }
 
-    fn Id(self) u64 { self.cell.Id() }
+    fn Page(self) String { self.stack.GetVisibleChildName() }
 
-    fn Box(self) sit.Box { cells.Read(self.cell, fn(data inspectorPanelData) sit.Box { values.Must(data.box) }) }
-
-    fn SetBox(self, value sit.Box) void { self.cell.Edit(fn(&data inspectorPanelData) void capture(value) { data.box = .Some(value) }) }
-
-    fn Target(self) i32 { cells.Read(self.cell, fn(data inspectorPanelData) i32 { data.target }) }
-
-    fn SetTarget(self, value i32) void { self.cell.Edit(fn(&data inspectorPanelData) void capture(value) { data.target = value }) }
-
-    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data inspectorPanelData) sit.Stack { values.Must(data.stack) }) }
-
-    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data inspectorPanelData) void capture(value) { data.stack = .Some(value) }) }
-
-    fn Tabs(self) sinty.SidebarTabs { cells.Read(self.cell, fn(data inspectorPanelData) sinty.SidebarTabs { data.tabs.Clone() }) }
-
-    fn SetTabs(self, value sinty.SidebarTabs) void { self.cell.Edit(fn(&data inspectorPanelData) void capture(value) { data.tabs = value.Clone() }) }
-
-    fn Page(self) String {
-        return self.Stack().GetVisibleChildName()
-    }
-
-    fn SetPage(self, valueValue String) void {
-        self.Stack().SetVisibleChildName(valueValue)
-    }
+    fn SetPage(self, name String) void { self.stack.SetVisibleChildName(name) }
 
     fn AddPage(self, name String, title String, content sit.WidgetRef) void {
         const s = sit.NewScrolledWindow()
-        const policy = s.GetPolicy()
-        s.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        s.SetPolicy(sit.PolicyType.Never, s.GetPolicy().VscrollbarPolicy)
         s.SetVexpand(true)
         content.SetMarginStart(14)
         content.SetMarginEnd(14)
         content.SetMarginTop(4)
         content.SetMarginBottom(24)
         s.SetChild(content)
-        discard self.Stack().AddTitled(s, name, title)
-        self.Tabs().Switcher.AddOption(name, title)
-        values.Must(self.Tabs().Switcher.Root.GetLastChild()).SetHexpand(true)
+        discard self.stack.AddTitled(s, name, title)
+        self.tabs.Switcher.AddOption(name, title)
+        values.Must(self.tabs.Switcher.Root.GetLastChild()).SetHexpand(true)
     }
-
-    fn Dispose(self) void {
-        if !self.Box().IsNull() {
-            self.Box().Unparent()
-        }
-        self.SetBox(.None)
-        unported("ui_inspector:1057", "call GLib.Object.dispose")
-    }
-
-    fn GetRequestMode(self) sit.SizeRequestMode {
-        return sit.SizeRequestMode.HeightForWidth
-    }
-
-    fn Measure(self, o sit.Orientation, forSize i32, &minimum i32, &natural i32, &minimumBaseline i32, &naturalBaseline i32) void {
-        naturalBaseline = -1
-        minimumBaseline = (naturalBaseline + 0)
-        if o == sit.Orientation.Horizontal {
-            natural = self.Target()
-            minimum = (natural + 0)
-            return
-        }
-        unported("ui_inspector:1070", "Measure takes only orientation Orientation, forSize i32")
-    }
-
-    fn SizeAllocate(self, width i32, height i32, baseline i32) void {
-        self.Box().Allocate(numeric.MaxInt(width, 0), height, baseline, unported("ui_inspector:1074", "null for sit.Transform"))
-    }
-}
-
-fn NoInspectorPanel() InspectorPanel { InspectorPanel { base = sit.NoWidget() cell = cells.NullCell<inspectorPanelData>() } }
-
-fn inspectorPanelFields() inspectorPanelData {
-
-    inspectorPanelData {
-        box = .None
-        target = 0
-        stack = .None
-        tabs = unported("", "no empty value for Singularity.Widgets.SidebarTabs")
-    }
-}
-
-fn freshInspectorPanel() InspectorPanel {
-    const base = unported("src_ui_inspector.vala", "base widget Sit.Widget")
-    InspectorPanel { base = base cell = cells.NewCell(inspectorPanelFields()) }
 }
 
 fn NewInspectorPanel(width i32) InspectorPanel {
-    const made = freshInspectorPanel()
-    made.SetTarget(width)
-    made.base.AddCssClass("sx-inspector")
-    made.base.SetHexpand(false)
-    made.base.SetOverflow(sit.Overflow.Hidden)
-    made.SetBox(sit.NewBox(sit.Orientation.Vertical, 0))
-    made.Box().SetParent(made.base)
-    made.SetStack(sit.NewStack())
-    made.Stack().SetVexpand(true)
-    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
-    made.SetTabs(sinty.NewSidebarTabs(.None))
-    unported("ui_inspector:1017", "assignment to Sit.Box.homogeneous")
-    made.Tabs().SetReserveBubbleBand(true)
-    const owner = made.Clone()
-    discard made.Tabs().Switcher.OnSelected(fn(name String) void capture($owner) {
-        if !strings.Equal(owner.Stack().GetVisibleChildName(), name) {
-            owner.Stack().SetVisibleChildName(name)
-        }
+    const custom = sit.NewCustomWidget("widget")
+    custom.AddCssClass("sx-inspector")
+    custom.SetHexpand(false)
+    custom.SetOverflow(sit.Overflow.Hidden)
+    custom.SetRequestMode(sit.SizeRequestMode.HeightForWidth)
+    const box = sit.NewBox(sit.Orientation.Vertical, 0)
+    box.SetParent(custom)
+    const stack = sit.NewStack()
+    stack.SetVexpand(true)
+    stack.SetTransitionType(sit.StackTransitionType.Crossfade)
+    const tabs = sinty.NewSidebarTabs(.None)
+    tabs.SetHomogeneous(false)
+    tabs.SetReserveBubbleBand(true)
+    tabs.Switcher.OnSelected(fn(name String) void capture(stack) {
+        if stack.GetVisibleChildName() != name { stack.SetVisibleChildName(name) }
     })
-    const owner2 = made.Clone()
-    discard made.Stack().OnNotify("visible-child-name", fn() void capture($owner2) {
-        if !false {
-            owner2.Tabs().Switcher.SetActive(owner2.Stack().GetVisibleChildName())
-        }
+    discard stack.OnNotify("visible-child-name", fn() void capture(stack, tabs) {
+        const name = stack.GetVisibleChildName()
+        if name != "" { tabs.Switcher.SetActive(name) }
     })
-    unported("ui_inspector:1025", "assignment to Sit.Widget.margin_start")
-    unported("ui_inspector:1026", "assignment to Sit.Widget.margin_end")
-    made.Box().Append(made.Tabs())
-    made.Box().Append(made.Stack())
-    made
+    tabs.Switcher.Root.SetMarginStart(14)
+    tabs.Switcher.Root.SetMarginEnd(14)
+    box.Append(tabs.Switcher.Root)
+    box.Append(stack)
+    custom.OnMeasure(fn(orientation sit.Orientation, forSize i32) sit.CustomMeasure capture(box, width) {
+        discard forSize
+        if orientation == .Horizontal { return sit.CustomMeasure { Minimum = width Natural = width MinimumBaseline = -1 NaturalBaseline = -1 } }
+        const size = box.Measure(orientation, width)
+        sit.CustomMeasure { Minimum = size.Minimum Natural = size.Natural MinimumBaseline = -1 NaturalBaseline = -1 }
+    })
+    custom.OnAllocate(fn(given i32, height i32, baseline i32) void capture(box) { box.Allocate(numeric.MaxInt(given, 0), height, baseline, sit.NewTransform()) })
+    discard custom.OnDestroy(fn() void capture(box) { box.Unparent() })
+    InspectorPanel { base = custom.AsWidget() stack = stack tabs = tabs }
 }
 
 struct actionData {
@@ -2145,7 +2071,7 @@ fn Choice(title String, subtitle Option<String>, labels cells.List<String>, sele
     const current = numeric.ClampInt(selected, 0, labels.Size() - 1) if labels.Size() > 0 else 0
     const row = sinty.NewSelectionRow(title, values.PlainTexts(labels), labels.At(current) if labels.Size() > 0 else "")
     if !subtitle.IsNone() {
-        unported("ui_inspector:963", "assignment to Singularity.Widgets.ActionRow.subtitle")
+        row.Expander.Action.SetSubtitle(cells.OrEmpty(subtitle))
     }
     const copy = labels.Copy()
     const copy2 = copy.Clone()
@@ -2191,4 +2117,13 @@ fn Remove(title String, run Action) sinty.ActionRow {
         run3.Call()
     })
     return row
+}
+
+/// The text of a font without the size at its end.
+fn withoutSize(font String) String {
+    const at = cells.LastIndexOf(font, " ")
+    if at < 0 return strings.Copy(font)
+    const tail = cells.Substring(font, at + 1, -1)
+    if values.ParseReal(tail) > 0.0 return cells.Substring(font, 0, at)
+    strings.Copy(font)
 }

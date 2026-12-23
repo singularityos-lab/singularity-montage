@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.drawing
 import sinty.i18n
@@ -21,7 +22,7 @@ fn PanelsInstall(w MontageWindow) void {
 fn QueueWindowShow(w MontageWindow) void {
     const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, false)
     dialog.Window.SetTitle(i18n.TrIn("singularity-montage", "Export Queue"))
-    dialog.Window.SetTransientFor(w.Clone())
+    dialog.Window.SetTransientFor(w.base().Window)
     dialog.Window.SetDefaultSize(520, 560)
     const box = sit.NewBox(sit.Orientation.Vertical, 12)
     box.SetMarginEnd(16)
@@ -129,11 +130,15 @@ fn QueueWindowShow(w MontageWindow) void {
                 open.AddCssClass("flat")
                 open.SetValign(sit.Align.Center)
                 open.SetTooltipText(i18n.TrIn("singularity-montage", "Show in Files"))
+                const job2 = job.Clone()
                 const w4 = w5.Clone()
-                discard open.OnClicked(fn() void capture($w4) {
+                discard open.OnClicked(fn() void capture($job2, $w4) {
                     var failure Option<values.Fault> = .None
                     while true {
-                        unported("ui_misc:102", "function GLib.AppInfo.launch_default_for_uri")
+                        const got = appcore.LaunchUri(job2.Settings().Output().GetParent().GetUri()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
                         break
                     }
                     match failure {
@@ -259,7 +264,7 @@ fn ShortcutsShow(w MontageWindow) void {
     const app = unported("ui_misc:253", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
     const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, false)
     dialog.Window.SetTitle(i18n.TrIn("singularity-montage", "Keyboard Shortcuts"))
-    dialog.Window.SetTransientFor(w.Clone())
+    dialog.Window.SetTransientFor(w.base().Window)
     dialog.Window.SetDefaultSize(520, 640)
     const map = Current(app)
     const keys = cells.Texts()

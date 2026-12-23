@@ -136,40 +136,38 @@ fn OpenDialog(w MontageWindow, list cells.List<sit.FileFilter>) platform.File {
     panic("not reached")
 }
 
+fn probing(uri String) fn() Result<montage.MediaItem, values.Fault> {
+    const place = strings.Copy(uri)
+    fn() Result<montage.MediaItem, values.Fault> capture($place) { montage.Probe(place) }
+}
+
+/// Imports files one after another while the window tells which one it reads.
 fn ImportFiles(w MontageWindow, files cells.List<platform.File>, bin Option<String>) cells.List<String> {
     const ctl = w.Ctl()
     var done = 0
     const errors = cells.Texts()
     const added = cells.Handles<montage.MediaItem>()
-    const app = unported("ui_actions:92", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+    const app = TheApp()
     const threshold = app.GetInt("proxy-threshold", 1080)
     const autoProxy = app.GetBool("auto-proxies", true)
     for f in files.Items() {
         if !ctl.Project().MediaByUri(f.GetUri()).IsNull() continue
         w.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "Reading %s (%d of %d)"), cells.OrEmpty(f.GetBasename()), format.I32(done + 1), format.I32(files.Size())))
-        const m = values.NewVar<montage.MediaItem>(montage.NoMediaItem(), fn(value montage.MediaItem) montage.MediaItem { value.Clone() })
-        const err = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
-        const uri = f.GetUri()
-        var failure Option<values.Fault> = .None
-        while true {
-            NearbyImportRun(unported("ui_actions:102", "lambda for Singularity.Apps.Montage.MontageWindow"))
-            break
-        }
-        match failure {
-            Some(e): {
-                values.Warn(e.Message)
-            }
-            None: {}
+        var err Option<String> = .None
+        var m = montage.NoMediaItem()
+        match Apart<Result<montage.MediaItem, values.Fault>>(probing(f.GetUri())) {
+            Ok(found): { m = found.Clone() }
+            Err(fault): { err = .Some(strings.Copy(fault.Message)) }
         }
         done += 1
-        if m.Get().IsNull() {
-            errors.Add(cells.OrEmpty(values.EitherText(err.Get(), f.GetBasename())))
+        if m.IsNull() {
+            errors.Add(cells.OrEmpty(values.EitherText(err, f.GetBasename())))
             continue
         }
         if !bin.IsNone() {
-            m.Get().SetBin(cells.OrEmpty(bin))
+            m.SetBin(cells.OrEmpty(bin))
         }
-        added.Add(m.Get())
+        added.Add(m.Clone())
     }
     if added.Size() > 0 {
         ctl.Project().Checkpoint(i18n.TrIn("singularity-montage", "Import"))
@@ -308,7 +306,7 @@ fn TrimPreviewShow(w MontageWindow, left i64, right i64) void {
 
 fn Texture(img rasters.FloatImage) sit.Texture {
     const bytes = montage.ColorPipelineEncodeRgba8(img, true)
-    return unported("ui_actions:200", "new Sit.MemoryTexture (Sit.MemoryTexture)")
+    return sit.NewMemoryTexture(img.Width(), img.Height(), sit.MemoryFormat.R8G8B8A8, bytes.ToBytes(), values.UlongOfI32(img.Width() * 4))
 }
 
 fn ApplyEdits(w MontageWindow, spec String) void {

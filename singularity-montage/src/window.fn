@@ -211,7 +211,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
     fn SetKeys(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.keys = value.Clone() }) }
 
     fn BuildWelcome(self) sit.WidgetRef {
-        unported("ui_window:70", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        self.Welcome().SetAppIconName("dev.sinty.montage")
         self.Welcome().SetTitle(i18n.TrIn("singularity-montage", "Montage"))
         self.Welcome().SetSubtitle(i18n.TrIn("singularity-montage", "Edit video on a multitrack timeline, then export for the web, social or a master"))
         const owner = self.Clone()
@@ -593,7 +593,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
             }
             return false
         })
-        unported("ui_window:346", "cast from Singularity.Apps.Montage.MontageWindow to Sit.Widget").AddController(keys)
+        self.base().Window.AddController(keys)
     }
 
     fn SendNotification(self, title String, body String) void {
@@ -810,7 +810,14 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         d.InsertValue("project", appcore.VariantString(self.Project().Serialize(false)))
         d.InsertValue("history", self.Project().SaveHistory())
         d.InsertValue("home", appcore.VariantString(platform.FileForPath(values.HomeDirectory()).GetUri()))
-        d.InsertValue("origin", appcore.VariantString(sinty.MigrationPortablePath(self.Session().Origin()) if !self.Session().Origin().IsNull() else ""))
+        var chosen String = ""
+        if !self.Session().Origin().IsNull() {
+            const moved = self.Session().Origin()
+            chosen = sinty.MigrationPortablePath(cells.Or(moved.GetPath(), moved.GetUri()))
+        } else {
+            chosen = ""
+        }
+        d.InsertValue("origin", appcore.VariantString(chosen))
         d.InsertValue("modified", appcore.VariantBoolean(self.Session().Modified()))
         d.InsertValue("simple", appcore.VariantBoolean(self.Simple()))
         d.InsertValue("sidebar", appcore.VariantBoolean(self.base().SidebarVisible()))
@@ -867,7 +874,14 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
             const origin = (found2.Clone() if !found2.IsNull() else appcore.VariantString("")).GetString()
             const found3 = d.LookupValue("modified", "b")
             const modified = (found3.Clone() if !found3.IsNull() else appcore.VariantBoolean(false)).GetBoolean()
-            self.Session().Adopt(unported("ui_window:526", "function Singularity.Migration.local_file") if origin != "" else platform.NoFile(), modified)
+            var chosen platform.File = platform.NoFile()
+            if origin != "" {
+                const place = sinty.MigrationLocalPath(origin)
+                chosen = (platform.FileForUri(place) if strings.Contains(place, "://") else platform.FileForPath(place))
+            } else {
+                chosen = platform.NoFile()
+            }
+            self.Session().Adopt(chosen, modified)
             montage.RefreshLocks(self.Project(), self.Session().Origin())
         }
         const found2 = d.LookupValue("page", "s")
@@ -951,14 +965,16 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
 
     fn MigrationFiles(self, found cells.List<String>) void {
         if !self.Session().Origin().IsNull() {
-            const path = sinty.MigrationPortablePath(self.Session().Origin())
+            const moved = self.Session().Origin()
+            const path = sinty.MigrationPortablePath(cells.Or(moved.GetPath(), moved.GetUri()))
             if !found.Contains(path) {
                 found.Add(strings.Copy(path))
             }
         }
         for m in self.Project().Media().Items() {
             if m.Kind() != "file" || !strings.StartsWith(m.Uri(), "file://") continue
-            const path = sinty.MigrationPortablePath(platform.FileForUri(m.Uri()))
+            const moved = platform.FileForUri(m.Uri())
+            const path = sinty.MigrationPortablePath(cells.Or(moved.GetPath(), moved.GetUri()))
             if !found.Contains(path) {
                 found.Add(strings.Copy(path))
             }
@@ -989,7 +1005,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
             return false
         }
         const dialog = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.TrIn("singularity-montage", "Save Changes?"), "dialog-warning", i18n.TrIn("singularity-montage", "The project has unsaved changes."), i18n.TrIn("singularity-montage", "Discard"), sinty.ConfirmActionStyle.Destructive)
-        dialog.Dialog.Window.SetTransientFor(self.Clone())
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
         dialog.SetSecondary(i18n.TrIn("singularity-montage", "Save"), sinty.ConfirmActionStyle.Suggested)
         const owner2 = self.Clone()
         discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($owner2) {

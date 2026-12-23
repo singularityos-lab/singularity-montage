@@ -14,7 +14,7 @@ import std.format
 import std.text as strings
 
 struct workData {
-    run fn(montage.Progress) void
+    run fn(montage.Progress) Result<bool, values.Fault>
 }
 
 struct Work implements cells.Handle<Work> {
@@ -28,14 +28,14 @@ struct Work implements cells.Handle<Work> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, progress montage.Progress) void { self.cell.With(fn(data workData) void capture(progress) { runWork(data.run, progress) }) }
+    fn Call(self, progress montage.Progress) Result<bool, values.Fault> { cells.Read(self.cell, fn(data workData) Result<bool, values.Fault> capture(progress) { runWork(data.run, progress) }) }
 }
 
 fn NoWork() Work { Work { cell = cells.NullCell<workData>() } }
 
-fn NewWork($run fn(montage.Progress) void) Work { Work { cell = cells.NewCell<workData>(workData { run = run }) } }
+fn NewWork($run fn(montage.Progress) Result<bool, values.Fault>) Work { Work { cell = cells.NewCell<workData>(workData { run = run }) } }
 
-fn runWork(call fn(montage.Progress) void, progress montage.Progress) void { call(progress) }
+fn runWork(call fn(montage.Progress) Result<bool, values.Fault>, progress montage.Progress) Result<bool, values.Fault> { call(progress) }
 
 struct doneData {
     run fn(Option<String>) void
@@ -66,21 +66,33 @@ fn TasksRun(w MontageWindow, label String, work Work, done Done) void {
     const shown = values.NewRealVar(-1.0)
     const failure = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
     const shown3 = shown.Clone()
+    const w4 = w.Clone()
+    const label4 = strings.Copy(label)
     const work2 = work.Clone()
     const failure3 = failure.Clone()
-    const done2 = done.Clone()
-    fibers.Start(fn() void capture($shown3, $work2, $failure3, $done2) {
+    const done3 = done.Clone()
+    fibers.Start(fn() void capture($shown3, $w4, $label4, $work2, $failure3, $done3) {
         var failure2 Option<values.Fault> = .None
         while true {
             const shown2 = shown3.Clone()
-            work2.Call(montage.NewProgress(fn(f f64) bool capture($shown2) {
+            const w3 = w4.Clone()
+            const label3 = strings.Copy(label4)
+            const done2 = work2.Call(montage.NewProgress(fn(f f64) bool capture($shown2, $w3, $label3) {
                 if f - shown2.Get() >= 0.05 {
                     shown2.Set(f)
                     const valueValue = f
-                    unported("ui_features:19", "function Singularity.Async.post")
+                    const w2 = w3.Clone()
+                    const label2 = strings.Copy(label3)
+                    sit.GetUiDispatcher().Post(fn() void capture($w2, $label2, valueValue) {
+                        w2.Say(label2 + " " + format.I32(values.IntOfF64(valueValue * 100.0)) + "%")
+                    })
                 }
                 return true
-            }))
+            })) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done2
             break
         }
         match failure2 {
@@ -90,7 +102,7 @@ fn TasksRun(w MontageWindow, label String, work Work, done Done) void {
             None: {}
         }
         if true {
-            done2.Call(failure3.Get())
+            done3.Call(failure3.Get())
         }
         return
     })
@@ -184,15 +196,16 @@ fn FeaturesInstall(w MontageWindow) void {
         const start = c.InPoint()
         const end = c.InPoint() + c.SourceSpan()
         const cuts = values.NewVar<cells.List<i64>>(cells.NullList<i64>(), fn(value cells.List<i64>) cells.List<i64> { value.Clone() })
-        const sensitivity = f64.From(unported("ui_features:89", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp").GetInt("scene-sensitivity", 60)) / 100.0
+        const sensitivity = f64.From(TheApp().GetInt("scene-sensitivity", 60)) / 100.0
         const cuts2 = cuts.Clone()
         const uri2 = strings.Copy(uri)
         const w32 = w3.Clone()
         const c2 = c.Clone()
         const cuts3 = cuts.Clone()
-        TasksRun(w3, i18n.TrIn("singularity-montage", "Detecting scenes"), NewWork(fn(p montage.Progress) void capture($cuts2, $uri2, start, end, sensitivity) {
-            const got = montage.DetectScenes(uri2, start, end, sensitivity, p) else fault { panic(fault.Message) }
+        TasksRun(w3, i18n.TrIn("singularity-montage", "Detecting scenes"), NewWork(fn(p montage.Progress) Result<bool, values.Fault> capture($cuts2, $uri2, start, end, sensitivity) {
+            const got = montage.DetectScenes(uri2, start, end, sensitivity, p) else fault { return .Err(fault) }
             cuts2.Set(got.Clone())
+            .Ok(true)
         }), NewDone(fn(err Option<String>) void capture($w32, $c2, $cuts3) {
             if !err.IsNone() {
                 w32.Say(cells.OrEmpty(err))
@@ -251,9 +264,10 @@ fn FeaturesInstall(w MontageWindow) void {
         const w32 = w3.Clone()
         const c2 = c.Clone()
         const data3 = data.Clone()
-        TasksRun(w3, i18n.TrIn("singularity-montage", "Analysing motion"), NewWork(fn(p montage.Progress) void capture($data2, $uri2, start, end) {
-            const got = montage.AnalysisStabilize(uri2, start, end, 0.5, p) else fault { panic(fault.Message) }
+        TasksRun(w3, i18n.TrIn("singularity-montage", "Analysing motion"), NewWork(fn(p montage.Progress) Result<bool, values.Fault> capture($data2, $uri2, start, end) {
+            const got = montage.AnalysisStabilize(uri2, start, end, 0.5, p) else fault { return .Err(fault) }
             data2.Set(.Some(strings.Copy(got)))
+            .Ok(true)
         }), NewDone(fn(err Option<String>) void capture($w32, $c2, $data3) {
             if !err.IsNone() {
                 w32.Say(cells.OrEmpty(err))
@@ -313,9 +327,10 @@ fn FeaturesInstall(w MontageWindow) void {
         const times3 = times.Clone()
         const xs3 = xs.Clone()
         const ys3 = ys.Clone()
-        TasksRun(w3, i18n.TrIn("singularity-montage", "Tracking the mask"), NewWork(fn(p montage.Progress) void capture($uri2, start, end, ox, oy, width, height, $times2, $xs2, $ys2) {
-            const done = montage.TrackPoint(uri2, start, end, ox, oy, 48, width, height, times2, xs2, ys2, p) else fault { panic(fault.Message) }
+        TasksRun(w3, i18n.TrIn("singularity-montage", "Tracking the mask"), NewWork(fn(p montage.Progress) Result<bool, values.Fault> capture($uri2, start, end, ox, oy, width, height, $times2, $xs2, $ys2) {
+            const done = montage.TrackPoint(uri2, start, end, ox, oy, 48, width, height, times2, xs2, ys2, p) else fault { return .Err(fault) }
             discard done
+            .Ok(true)
         }), NewDone(fn(err Option<String>) void capture($w32, $c2, $times3, width, height, $xs3, ox, $ys3, oy) {
             if !err.IsNone() {
                 w32.Say(cells.OrEmpty(err))
@@ -355,9 +370,10 @@ fn FeaturesInstall(w MontageWindow) void {
         const sid2 = strings.Copy(sid)
         const w32 = w3.Clone()
         const plan3 = plan.Clone()
-        TasksRun(w3, i18n.TrIn("singularity-montage", "Ducking music under dialogue"), NewWork(fn(p montage.Progress) void capture($plan2, $snap2, $sid2) {
-            const got = montage.PlanDuck(snap2, sid2, -15.0, p) else fault { panic(fault.Message) }
+        TasksRun(w3, i18n.TrIn("singularity-montage", "Ducking music under dialogue"), NewWork(fn(p montage.Progress) Result<bool, values.Fault> capture($plan2, $snap2, $sid2) {
+            const got = montage.PlanDuck(snap2, sid2, -15.0, p) else fault { return .Err(fault) }
             plan2.Set(got.Clone())
+            .Ok(true)
         }), NewDone(fn(err Option<String>) void capture($w32, $plan3) {
             if !err.IsNone() {
                 w32.Say(cells.OrEmpty(err))

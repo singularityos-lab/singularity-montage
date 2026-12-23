@@ -678,7 +678,7 @@ struct Playback implements cells.Handle<Playback> {
         const bytes = montage.ColorPipelineEncodeRgba8(img, true)
         const f = NewRenderedFrame()
         f.SetTime(t)
-        f.SetTexture(unported("ui_playback:365", "new Sit.MemoryTexture (Sit.MemoryTexture)"))
+        f.SetTexture(sit.NewMemoryTexture(img.Width(), img.Height(), sit.MemoryFormat.R8G8B8A8, bytes.ToBytes(), values.UlongOfI32(img.Width() * 4)))
         if self.KeepImages() {
             f.SetImage(img.Clone())
         }

@@ -105,7 +105,8 @@ fn MontageIntentsList(valuesValue cells.List<String>) String {
         b.Append(valuesValue.At(i))
         b.Append("\"")
     }
-    return unported("ui_agent_intents:27", "member GLib.StringBuilder.str of void")
+    b.Append("]")
+    return b.Text()
 }
 
 fn MontageIntentsSecs(t i64) f64 {
@@ -186,7 +187,7 @@ fn MontageIntentsOutline(w MontageWindow) jsondoc.Node {
         clips.AddObjectElement(co)
     }
     o.SetArrayMember("clips", clips)
-    const media = jsondoc.NewArray()
+    const mediaValue = jsondoc.NewArray()
     for m in p.Media().Items() {
         const mo = jsondoc.NewObject()
         mo.SetStringMember("id", m.IdValue())
@@ -198,9 +199,9 @@ fn MontageIntentsOutline(w MontageWindow) jsondoc.Node {
             mo.SetIntMember("width", i64.From(m.Width()))
             mo.SetIntMember("height", i64.From(m.Height()))
         }
-        media.AddObjectElement(mo)
+        mediaValue.AddObjectElement(mo)
     }
-    o.SetArrayMember("media", media)
+    o.SetArrayMember("media", mediaValue)
     const marks = jsondoc.NewArray()
     for m2 in seq.Markers().Items() {
         const mo = jsondoc.NewObject()
@@ -530,8 +531,39 @@ fn MontageIntentsHandle(app MontageApp, name String, args jsondoc.Object) Result
     return .Ok(MontageIntentsObj(o))
 }
 
-fn MontageIntentsAdd(app MontageApp, name String, description String, schema String, risk Unported_Singularity_AppIntentRisk) void {
-    unported("ui_agent_intents:336", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+fn montageIntentsArguments(call sinty.AgentCall) jsondoc.Object {
+    const node = jsondoc.Parse(call.Arguments) else problem {
+        discard problem
+        return jsondoc.NewObject()
+    }
+    const found = node.GetObject()
+    if found.IsNull() return jsondoc.NewObject()
+    found
+}
+
+fn montageIntentsFailure(fault values.Fault) sinty.IntentFailure {
+    if fault.Matches("GLib.IOError.NOT_FOUND") return .NotFound
+    if fault.Matches("GLib.IOError.INVALID_ARGUMENT") return .InvalidArgument
+    if fault.Matches("GLib.IOError.NOT_SUPPORTED") return .NotSupported
+    .Failed
+}
+
+fn MontageIntentsAdd(app MontageApp, name String, description String, schema String, $risk sinty.IntentRisk) void {
+    const owner = app.Clone()
+    const wanted = strings.Copy(name)
+    app.host.AddIntent(name, description, schema, risk, fn(call sinty.AgentCall) void capture($owner, $wanted) {
+        const kept = sinty.KeepAgentCall(call)
+        const app = owner.Clone()
+        const name = strings.Copy(wanted)
+        app.host.Hold()
+        fibers.Start(fn() void capture($kept, $app, $name) {
+            match MontageIntentsHandle(app, name, montageIntentsArguments(kept)) {
+                Ok(result): sinty.ReplyIntent(kept, jsondoc.ToString(result, false))
+                Err(fault): sinty.FailIntent(kept, montageIntentsFailure(fault), fault.Message)
+            }
+            app.host.Release()
+        })
+    })
 }
 
 fn MontageIntentsInstall(app MontageApp) void {

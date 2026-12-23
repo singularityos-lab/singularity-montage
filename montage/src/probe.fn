@@ -123,11 +123,11 @@ fn readVideo(m MediaItem, v media.VideoStreamInfo) void {
 fn capsField(caps String, name String) Option<String> {
     var at = 0
     while at < cells.Length(caps) {
-        const found = values.IndexOf(caps, name + "=(", at)
+        const found = cells.IndexOf(caps, name + "=(", at)
         if found < 0 return .None
         at = found + 1
         if found > 0 && cells.ByteAt(caps, found - 1) != 32 && cells.ByteAt(caps, found - 1) != 44 continue
-        const begin = values.IndexOf(caps, ")", found)
+        const begin = cells.IndexOf(caps, ")", found)
         if begin < 0 return .None
         const quoted = begin + 1 < cells.Length(caps) && cells.ByteAt(caps, begin + 1) == 34
         const first = begin + 2 if quoted else begin + 1
@@ -206,9 +206,9 @@ fn ScanInto(folder platform.File, depth i32, result cells.List<platform.File>) v
 
 fn CameraFolders() cells.List<platform.File> {
     const result = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
-    const mounts = services.VolumeMonitorDefault().Mounts()
-    for at in range(0, mounts.Len(), 1) {
-        const root = platform.FileForPath(mounts.At(at).Root())
+    services.VolumeMonitorDefault().Mounts().Each(fn(at i32, mount services.Mount) void capture(result) {
+        discard at
+        const root = platform.FileForPath(mount.Path)
         for name in cells.TextsOf(["DCIM", "PRIVATE/AVCHD", "PRIVATE/M4ROOT", "AVCHD", "MP_ROOT", "CLIP", "XDROOT", "CONTENTS"]).Items() {
             const dir = root.ResolveRelativePath(name)
             if dir.QueryExists() {
@@ -216,6 +216,6 @@ fn CameraFolders() cells.List<platform.File> {
                 break
             }
         }
-    }
+    })
     return result
 }

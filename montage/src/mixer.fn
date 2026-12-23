@@ -775,7 +775,7 @@ fn voiceFields() voiceData {
         reader = NoAudioReader()
         chain = NoAudioChain()
         chainSig = ""
-        next = (-9223372036854775807 - 1)
+        next = values.LowestLong()
         nested = NoAudioMixer()
     }
 }
@@ -827,7 +827,7 @@ fn stageFields() stageData {
     stageData {
         chain = NoAudioChain()
         chainSig = ""
-        next = (-9223372036854775807 - 1)
+        next = values.LowestLong()
     }
 }
 
@@ -1134,7 +1134,7 @@ struct AudioMixer implements cells.Handle<AudioMixer> {
         if v.Chain().IsNull() || v.ChainSig() != sig {
             v.SetChain(NewAudioChain(c.Effects(), self.Rate()))
             v.SetChainSig(strings.Copy(sig))
-            v.SetNext((-9223372036854775807 - 1))
+            v.SetNext(values.LowestLong())
         }
         const lat = v.Chain().Latency()
         if v.Next() != start {
@@ -1220,8 +1220,8 @@ struct AudioMixer implements cells.Handle<AudioMixer> {
                 }
                 discard done
             } else {
-                var first i64 = 9223372036854775807
-                var last = (-9223372036854775807 - 1)
+                var first i64 = values.HighestLong()
+                var last = values.LowestLong()
                 const positions = samples.NewDoubles(frames)
                 for i in range(0, frames, 1) {
                     const t = self.ToTime(start + i64.From(i))

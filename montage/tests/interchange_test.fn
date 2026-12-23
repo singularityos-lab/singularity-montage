@@ -7,7 +7,7 @@ import sinty.values
 import std.format
 import std.text as strings
 
-fn S() i64 { 1000000000 }
+fn interchangeS() i64 { 1000000000 }
 
 fn Fixture(name String) String {
     return values.JoinPath([cells.Or(values.EnvironmentText("MONTAGE_FIXTURES"), "tests/fixtures"), strings.Copy(name)])
@@ -31,25 +31,25 @@ fn CheckReference(p Project, label String, withAudio bool, exactTransition bool)
     const v = ClipsOf(s, TrackKind.Video, 0)
     Check(v.Size() == 3, label + ": three video clips (got " + format.I32(v.Size()) + ")")
     if v.Size() != 3 return
-    CloseTo(values.RealOfI64(v.At(0).Position()) / values.RealOfI64(S()), 0.0, 0.05, label + ": first clip at 0")
-    CloseTo(values.RealOfI64(v.At(0).InPoint()) / values.RealOfI64(S()), 1.0, 0.05, label + ": first clip source in")
-    CloseTo(values.RealOfI64(v.At(0).Duration()) / values.RealOfI64(S()), 3.0, 0.05, label + ": first clip length")
-    CloseTo(values.RealOfI64(v.At(1).Position()) / values.RealOfI64(S()), 4.0, 0.05, label + ": gap kept before second clip")
+    CloseTo(values.RealOfI64(v.At(0).Position()) / values.RealOfI64(interchangeS()), 0.0, 0.05, label + ": first clip at 0")
+    CloseTo(values.RealOfI64(v.At(0).InPoint()) / values.RealOfI64(interchangeS()), 1.0, 0.05, label + ": first clip source in")
+    CloseTo(values.RealOfI64(v.At(0).Duration()) / values.RealOfI64(interchangeS()), 3.0, 0.05, label + ": first clip length")
+    CloseTo(values.RealOfI64(v.At(1).Position()) / values.RealOfI64(interchangeS()), 4.0, 0.05, label + ": gap kept before second clip")
     Check(strings.Contains(NameOf(p, v.At(0)), "interview"), label + ": first clip media resolved (" + NameOf(p, v.At(0)) + ")")
     Check(strings.Contains(NameOf(p, v.At(2)), "closing"), label + ": last clip media resolved (" + NameOf(p, v.At(2)) + ")")
     const end = v.At(2).End()
-    CloseTo(values.RealOfI64(end) / values.RealOfI64(S()), 10.0, 0.05, label + ": timeline ends at 10 s")
+    CloseTo(values.RealOfI64(end) / values.RealOfI64(interchangeS()), 10.0, 0.05, label + ": timeline ends at 10 s")
     if exactTransition {
         Check(s.Transitions().Size() >= 1, label + ": dissolve read")
         if s.Transitions().Size() >= 1 {
-            CloseTo(values.RealOfI64(s.Transitions().At(0).Duration()) / values.RealOfI64(S()), 1.0, 0.05, label + ": dissolve length")
+            CloseTo(values.RealOfI64(s.Transitions().At(0).Duration()) / values.RealOfI64(interchangeS()), 1.0, 0.05, label + ": dissolve length")
         }
     }
     if withAudio {
         const a = ClipsOf(s, TrackKind.Audio, 0)
         Check(a.Size() == 2, label + ": two audio clips (got " + format.I32(a.Size()) + ")")
         if a.Size() == 2 {
-            CloseTo(values.RealOfI64(a.At(1).Position()) / values.RealOfI64(S()), 4.0, 0.05, label + ": music position")
+            CloseTo(values.RealOfI64(a.At(1).Position()) / values.RealOfI64(interchangeS()), 4.0, 0.05, label + ": music position")
         }
     }
 }
@@ -82,31 +82,31 @@ fn TestRoundTrips() Result<bool, values.Fault> {
     const otioPath = TestKitPath("round.otio")
     const done = values.WriteFile(otioPath, values.OctetsOfText(OtioWrite(source, s))) else fault { return .Err(fault) }
     discard done
-    const got2 = Load(otioPath) else fault { return .Err(fault) }
+    const got2 = interchangeLoad(otioPath) else fault { return .Err(fault) }
     const got3 = OtioRead(got2, platform.FileForPath(otioPath)) else fault { return .Err(fault) }
     CheckReference(got3, "OTIO round trip", true, true)
     const edlPath = TestKitPath("round.edl")
     const done2 = values.WriteFile(edlPath, values.OctetsOfText(EdlWrite(source, s))) else fault { return .Err(fault) }
     discard done2
-    const got4 = Load(edlPath) else fault { return .Err(fault) }
+    const got4 = interchangeLoad(edlPath) else fault { return .Err(fault) }
     const got5 = EdlRead(got4, platform.FileForPath(edlPath)) else fault { return .Err(fault) }
     CheckReference(got5, "EDL round trip", false, true)
     const xmlPath = TestKitPath("round.xml")
     const done3 = values.WriteFile(xmlPath, values.OctetsOfText(Fcp7Write(source, s))) else fault { return .Err(fault) }
     discard done3
-    const got6 = Load(xmlPath) else fault { return .Err(fault) }
+    const got6 = interchangeLoad(xmlPath) else fault { return .Err(fault) }
     const got7 = Fcp7Read(got6, platform.FileForPath(xmlPath)) else fault { return .Err(fault) }
     CheckReference(got7, "FCP XML round trip", true, true)
     const fcpxPath = TestKitPath("round.fcpxml")
     const done4 = values.WriteFile(fcpxPath, values.OctetsOfText(FcpXmlWrite(source, s))) else fault { return .Err(fault) }
     discard done4
-    const got8 = Load(fcpxPath) else fault { return .Err(fault) }
+    const got8 = interchangeLoad(fcpxPath) else fault { return .Err(fault) }
     const got9 = FcpXmlRead(got8, platform.FileForPath(fcpxPath)) else fault { return .Err(fault) }
     CheckReference(got9, "FCPXML round trip", true, false)
     const native = platform.FileForPath(TestKitPath("round.montage"))
     const done5 = Save(source, native) else fault { return .Err(fault) }
     discard done5
-    const got10 = Load(native) else fault { return .Err(fault) }
+    const got10 = interchangeLoad(native) else fault { return .Err(fault) }
     const back = got10.Clone()
     Check(back.Serialize(false) == source.Serialize(false), "native project round trip is lossless")
     const got11 = ZipArchiveRead(native) else fault { return .Err(fault) }
@@ -132,7 +132,7 @@ fn TestRoundTrips() Result<bool, values.Fault> {
     .Ok(true)
 }
 
-fn Load(path String) Result<String, values.Fault> {
+fn interchangeLoad(path String) Result<String, values.Fault> {
     var text Option<String> = .None
     const got = values.ReadFile(path) else fault { return .Err(fault) }
     text = .Some(got.Text())
@@ -159,9 +159,9 @@ fn TestPremiere() Result<bool, values.Fault> {
     const v = ClipsOf(s, TrackKind.Video, 0)
     Check(v.Size() == 2, "Premiere video clips (got " + format.I32(v.Size()) + ")")
     if v.Size() == 2 {
-        CloseTo(values.RealOfI64(v.At(0).Duration()) / values.RealOfI64(S()), 3.0, 0.01, "Premiere clip length from ticks")
-        CloseTo(values.RealOfI64(v.At(0).InPoint()) / values.RealOfI64(S()), 1.0, 0.01, "Premiere in point")
-        CloseTo(values.RealOfI64(v.At(1).Position()) / values.RealOfI64(S()), 4.0, 0.01, "Premiere clip position")
+        CloseTo(values.RealOfI64(v.At(0).Duration()) / values.RealOfI64(interchangeS()), 3.0, 0.01, "Premiere clip length from ticks")
+        CloseTo(values.RealOfI64(v.At(0).InPoint()) / values.RealOfI64(interchangeS()), 1.0, 0.01, "Premiere in point")
+        CloseTo(values.RealOfI64(v.At(1).Position()) / values.RealOfI64(interchangeS()), 4.0, 0.01, "Premiere clip position")
         CloseTo(v.At(1).Params().GetValue("speed", 0, 100.0), 200.0, 0.1, "Premiere playback speed")
         Check(v.At(0).Name() == "Interview take 3", "Premiere subclip name")
     }
@@ -175,7 +175,7 @@ fn TestLegacy() Result<bool, values.Fault> {
     const path = TestKitPath("legacy.montage")
     const done = values.WriteFile(path, values.OctetsOfText(text)) else fault { return .Err(fault) }
     discard done
-    const got = Load(platform.FileForPath(path)) else fault { return .Err(fault) }
+    const got = interchangeLoad(platform.FileForPath(path)) else fault { return .Err(fault) }
     const p = got.Clone()
     Check(p.Sequence().Clips().Size() == 2 && p.Sequence().TracksOf(TrackKind.Audio).Size() == 1, "version 2 projects open")
     const written = LegacyFormatWrite(p, p.Sequence())
@@ -185,8 +185,8 @@ fn TestLegacy() Result<bool, values.Fault> {
     .Ok(true)
 }
 
-fn Main(args cells.List<String>) i32 {
-    TestKitInit(args)
+test "other editors read and write the projects" {
+    TestKitInit("interchange")
     var failure Option<values.Fault> = .None
     while true {
         const done = TestReadReferences() else fault {
@@ -217,5 +217,5 @@ fn Main(args cells.List<String>) i32 {
         }
         None: {}
     }
-    return Finish("interchange")
+    expect(Finish("interchange") == 0)
 }

@@ -266,7 +266,7 @@ struct Edits implements cells.Handle<Edits> {
 
     fn Place(self, clips cells.List<Clip>, at i64, insert bool) Result<bool, values.Fault> {
         if clips.Size() == 0 return .Ok(true)
-        var first i64 = 9223372036854775807
+        var first i64 = values.HighestLong()
         var last i64 = 0
         const tracks = cells.TextSet()
         for c in clips.Items() {
@@ -433,7 +433,7 @@ struct Edits implements cells.Handle<Edits> {
             discard done
         }
         self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Ripple Delete"))
-        var start i64 = 9223372036854775807
+        var start i64 = values.HighestLong()
         var end i64 = 0
         const tracks = cells.TextSet()
         for c2 in clips.Items() {
@@ -526,12 +526,12 @@ struct Edits implements cells.Handle<Edits> {
     }
 
     fn HeadRoom(self, c Clip) i64 {
-        if c.Kind().Generated() return 9223372036854775807 / 4
+        if c.Kind().Generated() return values.HighestLong() / 4
         return self.Project().MediaLength(c) - c.InPoint() - c.SourceSpan() if c.Reverse() else c.InPoint()
     }
 
     fn TailRoom(self, c Clip) i64 {
-        if c.Kind().Generated() return 9223372036854775807 / 4
+        if c.Kind().Generated() return values.HighestLong() / 4
         const s = values.ValueOr<keyframes.AnimatedValue>(c.Params().Values().Get("speed"), keyframes.NoAnimatedValue())
         const speed = 1.0 if s.IsNull() else numeric.Max(0.01, s.At(c.InPoint()) / 100.0)
         const sourceLeft i64 = c.InPoint() if c.Reverse() else self.Project().MediaLength(c) - c.InPoint() - c.SourceSpan()
@@ -702,7 +702,7 @@ struct Edits implements cells.Handle<Edits> {
         var delta2 = delta
         const clips = self.SelectionWithLinks(ids, true)
         if clips.Size() == 0 return .Ok(true)
-        var minPos i64 = 9223372036854775807
+        var minPos i64 = values.HighestLong()
         for c in clips.Items() {
             const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
             discard done
@@ -736,7 +736,7 @@ struct Edits implements cells.Handle<Edits> {
             c4.SetTrack(cells.OrEmpty(targets.Get(c4.IdValue())))
         }
         if insert {
-            var at i64 = 9223372036854775807
+            var at i64 = values.HighestLong()
             var span i64 = 0
             const tracks = cells.TextSet()
             for c5 in clips.Items() {
@@ -896,7 +896,7 @@ struct Edits implements cells.Handle<Edits> {
             const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
             discard done
         }
-        var start i64 = 9223372036854775807
+        var start i64 = values.HighestLong()
         var end i64 = 0
         for c2 in clips.Items() {
             start = values.MinLong(start, c2.Position())
