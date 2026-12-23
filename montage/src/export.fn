@@ -593,7 +593,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
         if peak + gain > self.Settings().TruePeak() {
             gain = self.Settings().TruePeak() - peak
         }
-        self.SetMessage(i18n.Fill2(i18n.TrIn("singularity-montage", "Measured %.1f LUFS, applied %+.1f dB"), values.Fixed(measured, 1), values.Signed(values.Fixed(gain, 1))))
+        self.SetMessage(i18n.Fill2(i18n.TrIn("singularity-montage", "Measured %.1f LUFS, applied %+.1f dB"), i18n.FormatFixed(measured, 1), values.Signed(i18n.FormatFixed(gain, 1))))
         return gain
     }
 

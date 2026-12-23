@@ -134,30 +134,28 @@ fn Current(app MontageApp) cells.Map<String, String> {
             break
         }
         text = .Some(got.Text())
-        if true {
-            const got2 = montage.JsParse(cells.OrEmpty(text)) else fault {
-                failure = .Some(fault)
-                break
-            }
-            const o = got2.Clone()
-            for name in o.GetMembers().Items() {
-                const accel = montage.Str(o, name, "")
-                var key u32 = 0
-                var mods u32 = 0
-                if accel == "" {
-                    discard map.Unset(name)
-                } else {
-                    const found = sit.AcceleratorParse(accel)
-                    match found {
-                        Some(place): {
-                            key = place.AcceleratorKey
-                            mods = place.AcceleratorMods
-                        }
-                        None: {}
+        const got2 = montage.JsParse(cells.OrEmpty(text)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const o = got2.Clone()
+        for name in o.GetMembers().Items() {
+            const accel = montage.Str(o, name, "")
+            var key u32 = 0
+            var mods u32 = 0
+            if accel == "" {
+                discard map.Unset(name)
+            } else {
+                const found = sit.AcceleratorParse(accel)
+                match found {
+                    Some(place): {
+                        key = place.AcceleratorKey
+                        mods = place.AcceleratorMods
                     }
-                    if !found.IsNone() {
-                        map.Set(strings.Copy(name), strings.Copy(accel))
-                    }
+                    None: {}
+                }
+                if !found.IsNone() {
+                    map.Set(strings.Copy(name), strings.Copy(accel))
                 }
             }
         }

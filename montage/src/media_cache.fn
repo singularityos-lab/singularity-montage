@@ -270,7 +270,7 @@ fn MediaCacheComputePeaks(uri String) Peaks {
             break
         }
         data = got.Clone()
-        if true && data.Size() % 4 == 0 {
+        if data.Size() % 4 == 0 {
             p.SetValues(floatsOfBytes(data))
             return p.Clone()
         }

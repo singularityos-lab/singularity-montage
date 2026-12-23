@@ -95,7 +95,7 @@ fn QueueWindowShow(w MontageWindow) void {
                 stateValue = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Exporting %d%%"), format.I32(values.IntOfF64(job.Fraction() * 100.0))))
             }
             if subject == "done" {
-                stateValue = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Done in %.1f s"), values.Fixed(values.RealOfI64(job.Elapsed()) / 1e6, 1)))
+                stateValue = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Done in %.1f s"), i18n.FormatFixed(values.RealOfI64(job.Elapsed()) / 1e6, 1)))
             }
             if subject == "failed" {
                 stateValue = .Some(i18n.TrIn("singularity-montage", "Failed"))

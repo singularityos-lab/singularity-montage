@@ -517,7 +517,7 @@ struct TimelineView implements cells.Handle<TimelineView> {
                     vol.SetValue(db)
                 }
             }
-            self.SetHoverInfo(.Some(values.Fixed(db, 1) + " dB"))
+            self.SetHoverInfo(.Some(i18n.FormatFixed(db, 1) + " dB"))
             self.Area().QueueDraw()
             return
         }
@@ -923,7 +923,7 @@ struct TimelineView implements cells.Handle<TimelineView> {
             }
         }
         if t.Kind() == montage.TrackKind.Audio {
-            const db = values.Signed(values.Fixed(t.Volume().Value(), 0)) + " dB"
+            const db = values.Signed(i18n.FormatFixed(t.Volume().Value(), 0)) + " dB"
             cr.SetFontSize(11.0)
             const ext = cr.TextExtents(db)
             cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.6)
@@ -1132,7 +1132,7 @@ struct TimelineView implements cells.Handle<TimelineView> {
         cr.MoveTo(numeric.Max(x0, TimelineViewHeader()) + 5.0, top + 11.0)
         var name = self.Ctl().Project().ClipLabel(c)
         if c.SpeedChanged() {
-            name += "  " + values.Fixed(c.Params().GetValue("speed", c.InPoint(), 100.0) * f64.From(-1 if c.Reverse() else 1), 0) + "%"
+            name += "  " + i18n.FormatFixed(c.Params().GetValue("speed", c.InPoint(), 100.0) * f64.From(-1 if c.Reverse() else 1), 0) + "%"
         }
         if !c.Enabled() {
             name = i18n.TrIn("singularity-montage", "(disabled) ") + name

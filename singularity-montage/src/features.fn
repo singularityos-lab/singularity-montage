@@ -350,7 +350,7 @@ fn FeaturesInstall(w MontageWindow) void {
             w3.Project().Checkpoint(i18n.TrIn("singularity-montage", "Normalize Loudness"))
             w3.Ctl().Seq().SetNormalize(true)
             w3.Project().Commit()
-            w3.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "The export will be normalized to %.0f LUFS. Select audio clips to match them to each other."), values.Fixed(w3.Ctl().Seq().LoudnessTarget(), 0)))
+            w3.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "The export will be normalized to %.0f LUFS. Select audio clips to match them to each other."), i18n.FormatFixed(w3.Ctl().Seq().LoudnessTarget(), 0)))
             return
         }
         const target = w3.Ctl().Seq().LoudnessTarget()
@@ -386,7 +386,7 @@ fn FeaturesInstall(w MontageWindow) void {
             }
         }
         w3.Project().Commit()
-        w3.Say(i18n.Fill2(i18n.TrNIn("singularity-montage", "Matched %d clip to %.0f LUFS.", "Matched %d clips to %.0f LUFS.", done), format.I32(done), values.Fixed(target, 0)))
+        w3.Say(i18n.Fill2(i18n.TrNIn("singularity-montage", "Matched %d clip to %.0f LUFS.", "Matched %d clips to %.0f LUFS.", done), format.I32(done), i18n.FormatFixed(target, 0)))
     }))
     FeaturesAdd(w, "transcribe", NewHandler(fn(w3 MontageWindow) void {
         Transcribe(w3)

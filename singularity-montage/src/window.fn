@@ -838,7 +838,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         d.InsertValue("sidebar", appcore.VariantBoolean(self.base().SidebarVisible()))
         d.InsertValue("inspector", appcore.VariantBoolean(self.InspectorRevealer().GetRevealChild()))
         const found = self.InspectorStack().GetVisibleChildName()
-        d.InsertValue("workspace", appcore.VariantString(strings.Copy(found) if !false else ""))
+        d.InsertValue("workspace", appcore.VariantString(strings.Copy(found)))
         d.InsertValue("tool", appcore.VariantString(self.Ctl().Tool()))
         d.InsertValue("snapping", appcore.VariantBoolean(self.Ctl().Snapping()))
         d.InsertValue("linked", appcore.VariantBoolean(self.Ctl().Linked()))

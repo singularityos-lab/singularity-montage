@@ -91,7 +91,6 @@ fn Holder(project platform.File, seqId String) Option<String> {
             break
         }
         text = .Some(got.Text())
-        if !true return .None
         return .Some(cells.Split(cells.Strip(cells.OrEmpty(text)), "\n", 0).At(0))
     }
     match failure {

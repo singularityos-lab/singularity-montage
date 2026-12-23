@@ -83,7 +83,7 @@ fn SyncSelected(w MontageWindow) void {
         w2.Project().Commit()
         const report = cells.NewWriter()
         for i in range(0, offsets3.Size(), 1) {
-            report.Append((", " if i > 0 else "") + values.Signed(values.Fixed(values.RealOfI64(offsets3.At(i)) / values.RealOfI64(montage.Second()), 3)) + " s (" + values.Fixed(confidences3.At(i) * 100.0, 0) + "%)")
+            report.Append((", " if i > 0 else "") + values.Signed(i18n.FormatFixed(values.RealOfI64(offsets3.At(i)) / values.RealOfI64(montage.Second()), 3)) + " s (" + i18n.FormatFixed(confidences3.At(i) * 100.0, 0) + "%)")
         }
         w2.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "Synchronized %d clips to %s: %s"), format.I32(moved), w2.Project().ClipLabel(reference2), report.Text()))
     }))
