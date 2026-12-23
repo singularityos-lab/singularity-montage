@@ -54,8 +54,17 @@ fn TestKitPath(name String) String {
     return values.JoinPath([OutDir(), strings.Copy(name)])
 }
 
+/// Gives a variable of the test run its usual value unless the caller chose one.
+fn settle(name String, usual String) void {
+    discard gio.Setenv(name, usual, false)
+}
+
 fn TestKitInit(name String) void {
     cells.UseThreads()
+    settle("LC_ALL", "C.UTF-8")
+    settle("GSETTINGS_BACKEND", "memory")
+    settle("MONTAGE_FIXTURES", "tests/fixtures")
+    settle("MONTAGE_KEYFRAME_SAMPLE", "tests/fixtures/intro.keyframe")
     SetFailures(0)
     SetChecks(0)
     discard gio.Setenv("MONTAGE_DISABLE_HARDWARE", "1", true)

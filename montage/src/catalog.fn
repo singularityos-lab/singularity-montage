@@ -388,7 +388,7 @@ fn CatalogInstalledFilters() cells.List<EffectInfo> {
         if strings.StartsWith(name, "gl") || strings.StartsWith(name, "vulkan") || strings.StartsWith(name, "va") || strings.StartsWith(name, "cuda") continue
         if !media.FactoryTakes(name, "video/x-raw") continue
         const group = i18n.TrIn("singularity-montage", "frei0r Plugins") if strings.StartsWith(name, "frei0r") else i18n.TrIn("singularity-montage", "Installed Filters")
-        const info = NewEffectInfo("gst:" + name, factory.Title if factory.Title != "" else name, group, false)
+        const info = NewEffectInfo("gst:" + name, strings.Copy(factory.Title) if factory.Title != "" else name, group, false)
         discard info.T("props", i18n.TrIn("singularity-montage", "Properties"), "text", "", cells.Texts())
         r.Add(info.Clone())
     }

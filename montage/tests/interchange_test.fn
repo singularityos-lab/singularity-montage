@@ -112,7 +112,7 @@ fn TestRoundTrips() Result<bool, values.Fault> {
     const got11 = ZipArchiveRead(native) else fault { return .Err(fault) }
     const zip = got11.Clone()
     var hasOtio = false
-    for n in zip.Names().Keys().Items() {
+    for n in zip.Names().Items() {
         if strings.EndsWith(n, ".otio") {
             hasOtio = true
         }

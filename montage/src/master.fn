@@ -100,7 +100,7 @@ struct reachedBackend {
     input Option<streams.OutputStream>
 
     fn picture(self, frame values.Octets, span timeSpan) Result<bool, values.Fault> {
-        match self.whole {
+        match shareElement(self.whole) {
             Some(whole): {
                 const checked = checkMaster(whole) else fault { return .Err(fault) }
                 if checked && !pushInto(self.pictures, frame, span.from, span.to - span.from) return checkMaster(whole)
@@ -108,7 +108,7 @@ struct reachedBackend {
             }
             None: {}
         }
-        match self.input {
+        match copyInput(self.input) {
             Some(input): {
                 var written i64 = 0
                 match input.WriteAll(frame, &written, streams.NoCancellable()) {
@@ -126,21 +126,21 @@ struct reachedBackend {
     fn samples(self, sound samples.Singles, span timeSpan) Result<bool, values.Fault> {
         if self.sound.IsNone() return .Ok(true)
         if pushInto(self.sound, BytesOfFloats(sound), span.from, span.to - span.from) return .Ok(true)
-        match self.whole {
+        match shareElement(self.whole) {
             Some(whole): checkMaster(whole)
             None: .Ok(true)
         }
     }
 
     fn errors(self) String {
-        match self.program {
+        match copyProgram(self.program) {
             Some(program): ffmpegErrors(program)
             None: ""
         }
     }
 
     fn finish(self) Result<bool, values.Fault> {
-        match self.whole {
+        match shareElement(self.whole) {
             Some(whole): {
                 endOf(self.pictures)
                 endOf(self.sound)
@@ -151,7 +151,7 @@ struct reachedBackend {
             }
             None: {}
         }
-        match self.program {
+        match copyProgram(self.program) {
             Some(program): {
                 const words = ffmpegErrors(program)
                 if !program.Successful() return .Err(ffmpegFault(cells.Strip(words)))
@@ -162,14 +162,14 @@ struct reachedBackend {
     }
 
     fn abort(self) void {
-        match self.whole {
+        match shareElement(self.whole) {
             Some(whole): { discard whole.SetState(.Null) }
             None: {}
         }
-        match self.program {
+        match copyProgram(self.program) {
             Some(program): {
                 program.ForceExit()
-                match self.input {
+                match copyInput(self.input) {
                     Some(input): {
                         match input.Close(streams.NoCancellable()) {
                             Ok(_): {}
@@ -191,6 +191,20 @@ struct reachedBackend {
 fn shareElement(element Option<media.Element>) Option<media.Element> {
     match element {
         Some(known): .Some(known.Share())
+        None: .None
+    }
+}
+
+fn copyProgram(program Option<streams.Subprocess>) Option<streams.Subprocess> {
+    match program {
+        Some(known): .Some(known.Clone())
+        None: .None
+    }
+}
+
+fn copyInput(input Option<streams.OutputStream>) Option<streams.OutputStream> {
+    match input {
+        Some(known): .Some(known.Clone())
         None: .None
     }
 }

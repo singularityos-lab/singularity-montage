@@ -563,7 +563,7 @@ fn LoadLut(path String, ctx FxContext, id String) Lut3D {
     if !kept.table.IsNull() return kept.table.Clone()
     var resolved = strings.Copy(path)
     if !strings.StartsWith(path, "/") && !ctx.LutRoot().IsNone() {
-        resolved = values.JoinPath([cells.OrEmpty(ctx.LutRoot()), path])
+        resolved = values.JoinPath([cells.OrEmpty(ctx.LutRoot()), strings.Copy(path)])
     }
     const lut = Lut3DLoad(resolved) else fault {
         values.Warn("LUT " + path + ": " + fault.Message)

@@ -145,7 +145,7 @@ fn capsField(caps String, name String) Option<String> {
 
 fn readTag(m MediaItem, tags media.TagList, tag String, key String) void {
     match tags.Text(tag) {
-        Some(found): { m.Metadata().Set(key, found) }
+        Some(found): { m.Metadata().Set(strings.Copy(key), strings.Copy(found)) }
         None: {}
     }
 }

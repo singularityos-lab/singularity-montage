@@ -148,7 +148,7 @@ struct ZipArchive implements cells.Handle<ZipArchive> {
         .Ok(true)
     }
 
-    fn Names(self) cells.Set<String> {
+    fn Names(self) cells.List<String> {
         return self.Entries().Keys()
     }
 

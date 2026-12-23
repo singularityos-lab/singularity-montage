@@ -679,7 +679,7 @@ fn ReadBundle(file platform.File, extractDir platform.File) Result<Project, valu
     if !extractDir.QueryExists() {
         const got3 = platform.MakeDirectoryWithParents(extractDir) else fault { return .Err(fault) }
     }
-    for name in zip.Names().Keys().Items() {
+    for name in zip.Names().Items() {
         if !strings.StartsWith(name, "media/") || strings.Contains(name, "..") continue
         const target = extractDir.ResolveRelativePath(name)
         const parent = target.GetParent()

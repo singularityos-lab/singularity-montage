@@ -502,7 +502,7 @@ fn Load(file platform.File) Result<Project, values.Fault> {
             const got6 = ProjectParse(cells.OrEmpty(text)) else fault { return .Err(fault) }
             return .Ok(got6.Clone())
         }
-        for name in zip.Names().Keys().Items() {
+        for name in zip.Names().Items() {
             if strings.EndsWith(name, ".otio") {
                 const got6 = zip.Text(name) else fault { return .Err(fault) }
                 const got7 = OtioRead(cells.OrEmpty(got6), file) else fault { return .Err(fault) }

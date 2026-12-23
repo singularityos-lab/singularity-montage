@@ -1,6 +1,7 @@
 package montage
 
 import sinty.cells
+import sinty.drawing
 import sinty.jsondoc
 import sinty.numeric
 import sinty.platform
@@ -561,15 +562,15 @@ struct Renderer implements cells.Handle<Renderer> {
         keys.AddAll(self.Readers().Keys())
         keys.Sort(fn(a String, b String) i32 capture(self) {
             const found = values.ValueOr<i64>(self.ReaderUsed().Get(a), 0)
-            const ua = found if !values.IsGap(found) else 0
+            const ua = found
             const found2 = values.ValueOr<i64>(self.ReaderUsed().Get(b), 0)
-            const ub = found2 if !values.IsGap(found2) else 0
+            const ub = found2
             return -1 if ua < ub else (1 if ua > ub else 0)
         })
         var i = 0
         while i < keys.Size() - self.MaxReaders() {
             const found = values.ValueOr<i64>(self.ReaderUsed().Get(keys.At(i)), 0)
-            if (found if !values.IsGap(found) else 0) >= self.Counter() {
+            if found >= self.Counter() {
                 i += 1
                 continue
             }
