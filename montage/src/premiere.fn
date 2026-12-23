@@ -1,0 +1,236 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct indexData {
+    byId cells.Map<String, xmldoc.Node>
+    byUid cells.Map<String, xmldoc.Node>
+}
+
+struct Index implements cells.Handle<Index> {
+    cell cells.Cell<indexData>
+
+    fn Clone(self) Index { Index { cell = self.cell.Clone() } }
+
+    fn Same(self, other Index) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn ById(self) cells.Map<String, xmldoc.Node> { cells.Read(self.cell, fn(data indexData) cells.Map<String, xmldoc.Node> { data.byId.Clone() }) }
+
+    fn SetById(self, value cells.Map<String, xmldoc.Node>) void { self.cell.Edit(fn(&data indexData) void capture(value) { data.byId = value.Clone() }) }
+
+    fn ByUid(self) cells.Map<String, xmldoc.Node> { cells.Read(self.cell, fn(data indexData) cells.Map<String, xmldoc.Node> { data.byUid.Clone() }) }
+
+    fn SetByUid(self, value cells.Map<String, xmldoc.Node>) void { self.cell.Edit(fn(&data indexData) void capture(value) { data.byUid = value.Clone() }) }
+
+    fn Resolve(self, reference xmldoc.Node) xmldoc.Node {
+        if reference.IsNull() return xmldoc.NoNode()
+        const r = reference.Prop("ObjectRef")
+        if !r.IsNone() return values.ValueOr<xmldoc.Node>(self.ById().Get(cells.OrEmpty(r)), xmldoc.NoNode())
+        const u = reference.Prop("ObjectURef")
+        if !u.IsNone() return values.ValueOr<xmldoc.Node>(self.ByUid().Get(cells.OrEmpty(u)), xmldoc.NoNode())
+        return xmldoc.NoNode()
+    }
+}
+
+fn NoIndex() Index { Index { cell = cells.NullCell<indexData>() } }
+
+fn indexFields() indexData {
+
+    indexData {
+        byId = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+        byUid = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+    }
+}
+
+fn freshIndex() Index {
+
+    Index { cell = cells.NewCell(indexFields()) }
+}
+
+fn NewIndex() Index {
+    const made = freshIndex()
+    made
+}
+
+fn Ticks() i64 { 254016000000 }
+
+fn Ticks(v String) i64 {
+    return values.LongOfF64(values.RealOfI64(numeric.ParseInt64(cells.Strip(v))) / values.RealOfI64(Ticks()) * values.RealOfI64(Second()))
+}
+
+fn Gunzip(data values.Octets) Result<values.Octets, values.Fault> {
+    if data.Size() < 2 || i32.From(data.At(0)) != 0x1f || i32.From(data.At(1)) != 0x8b return .Ok(data.Copy())
+    const conv = streams.ZipSettings { Format = streams.ZipFormat.Gzip Level = -1 }
+    const stream = streams.InflateInput(streams.InputFromOctets(data.Copy()), conv.Format)
+    const outBuf = values.NewOctets(0)
+    const chunk = values.NewOctets(65536)
+    var n i64 = 0
+    while true {
+        const got = stream.Read(chunk, streams.NoCancellable()) else fault { return .Err(fault) }
+        n = got
+        if !(n > 0) break
+        outBuf.AddAll(chunk.Slice(0, values.IntOfI64(n)))
+    }
+    return .Ok(outBuf.Clone())
+}
+
+fn IndexAll(n xmldoc.Node, idx Index) void {
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        const id = c.Prop("ObjectID")
+        if !id.IsNone() {
+            idx.ById().Set(cells.OrEmpty(id), c)
+        }
+        const uid = c.Prop("ObjectUID")
+        if !uid.IsNone() {
+            idx.ByUid().Set(cells.OrEmpty(uid), c)
+        }
+        if !c.Children().IsNull() {
+            IndexAll(c, idx)
+        }
+        c = c.Next()
+    }
+}
+
+fn Path(n xmldoc.Node, spec String) xmldoc.Node {
+    var cur = n
+    for part in cells.Split(spec, "/", 0).Items() {
+        if cur.IsNull() return xmldoc.NoNode()
+        cur = Child(cur, part)
+    }
+    return cur
+}
+
+fn PremiereRead(raw values.Octets, origin platform.File) Result<Project, values.Fault> {
+    const got = Gunzip(raw) else fault { return .Err(fault) }
+    const data = got.Clone()
+    const sb = cells.NewWriter()
+    sb.Append(cells.Substring(data.Text(), 0, data.Size()))
+    const text = sb.Text()
+    const got2 = ParseXml(text) else fault { return .Err(fault) }
+    const doc = got2.Clone()
+    const p = EmptyProject(i18n.TrIn("singularity-montage", "Premiere Project"))
+    p.Sequences().Clear()
+    var skipped = 0
+    const root = doc.Root()
+    if root.IsNull() || root.Name() != "PremiereData" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This is not a Premiere Pro project.")))
+    }
+    const idx = NewIndex()
+    IndexAll(root, idx)
+    const mediaCache = cells.TextMap<MediaItem>(fn(value MediaItem) MediaItem { value.Clone() })
+    for n in Children(root, "Sequence").Items() {
+        if n.Prop("ObjectUID").IsNone() continue
+        const s = NewSequence(Text(n, "Name", i18n.TrIn("singularity-montage", "Sequence")))
+        p.Sequences().Add(s.Clone())
+        const groups = Child(n, "TrackGroups")
+        var vi = 0
+        var ai = 0
+        for tg in Children(groups, "TrackGroup").Items() {
+            const group = idx.Resolve(Child(tg, "Second"))
+            if group.IsNull() continue
+            const audio = group.Name() == "AudioTrackGroup"
+            if group.Name() != "VideoTrackGroup" && !audio continue
+            const inner = Child(group, "TrackGroup")
+            const rate = Text(inner, "FrameRate", "")
+            if !audio && rate != "" {
+                const fps = values.RealOfI64(Ticks()) / numeric.Max(1.0, values.ParseReal(rate))
+                if numeric.Abs(fps - 29.97) < 0.01 {
+                    s.SetFpsN(30000)
+                    s.SetFpsD(1001)
+                } else {
+                    if numeric.Abs(fps - 23.976) < 0.01 {
+                        s.SetFpsN(24000)
+                        s.SetFpsD(1001)
+                    } else {
+                        s.SetFpsN(numeric.MaxInt(1, values.IntOfF64(numeric.Round(fps))))
+                        s.SetFpsD(1)
+                    }
+                }
+            }
+            for tr in Children(Child(inner, "Tracks"), "Track").Items() {
+                const trackNode = idx.Resolve(tr)
+                if trackNode.IsNull() continue
+                var chosen i32 = 0
+                if audio {
+                    const before = ai
+                    ai += 1
+                    chosen = before
+                } else {
+                    const before2 = vi
+                    vi += 1
+                    chosen = before2
+                }
+                const t = EnsureTrack(s, TrackKind.Audio if audio else TrackKind.Video, chosen)
+                const items = Path(trackNode, "ClipTrack/ClipItems/TrackItems")
+                for ti in Children(items, "TrackItem").Items() {
+                    const item = idx.Resolve(ti)
+                    if item.IsNull() continue
+                    const cti = Child(item, "ClipTrackItem")
+                    const trackitem = Child(cti, "TrackItem")
+                    const start = Ticks(Text(trackitem, "Start", "0"))
+                    const end = Ticks(Text(trackitem, "End", "0"))
+                    const sub = idx.Resolve(Child(cti, "SubClip"))
+                    const clipNode = idx.Resolve(Child(sub, "Clip")) if !sub.IsNull() else xmldoc.NoNode()
+                    const clipInner = Child(clipNode, "Clip") if !clipNode.IsNull() else xmldoc.NoNode()
+                    const source = idx.Resolve(Child(clipInner, "Source")) if !clipInner.IsNull() else xmldoc.NoNode()
+                    const mediaRef = Path(source, "MediaSource/Media") if !source.IsNull() else xmldoc.NoNode()
+                    const mediaNode = idx.Resolve(mediaRef)
+                    if mediaNode.IsNull() || end <= start {
+                        skipped += 1
+                        continue
+                    }
+                    const filePath = Text(mediaNode, "ActualMediaFilePath", Text(mediaNode, "FilePath", ""))
+                    const key = cells.OrEmpty(values.EitherText(mediaNode.Prop("ObjectUID"), .Some(strings.Copy(filePath))))
+                    var m = values.ValueOr<MediaItem>(mediaCache.Get(key), NoMediaItem())
+                    if m.IsNull() {
+                        m = FindOrAdd(p, filePath, Text(mediaNode, "Title", values.BaseName(filePath)), 0, origin)
+                        mediaCache.Set(strings.Copy(key), m.Clone())
+                    }
+                    const c = NewClip()
+                    c.SetMedia(m.IdValue())
+                    c.SetTrack(t.IdValue())
+                    c.SetPosition(start)
+                    c.SetDuration(end - start)
+                    c.SetInPoint(Ticks(Text(clipInner, "InPoint", "0")))
+                    const speed = values.ParseReal(Text(clipInner, "PlaybackSpeed", "1"))
+                    if speed != 0.0 && speed != 1.0 {
+                        c.SetReverse(speed < 0.0)
+                        c.Params().Ensure("speed", 100.0).SetValue(numeric.Abs(speed) * 100.0)
+                    }
+                    const name = Text(sub, "Name", "") if !sub.IsNull() else ""
+                    if name != "" && name != m.Name() {
+                        c.SetName(strings.Copy(name))
+                    }
+                    s.Clips().Add(c.Clone())
+                }
+            }
+        }
+        Tidy(s)
+        LinkPairs(s)
+    }
+    if p.Sequences().Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The Premiere project has no sequences Montage can read.")))
+    }
+    p.SetActive(p.Sequences().At(0).IdValue())
+    if skipped > 0 {
+        p.SetNotes(i18n.Fill1(i18n.TrNIn("singularity-montage", "%d item of the Premiere project was skipped (effects, graphics or nested items are not read).", "%d items of the Premiere project were skipped (effects, graphics or nested items are not read).", skipped), format.I32(skipped)))
+    }
+    return .Ok(p)
+}

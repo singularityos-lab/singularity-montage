@@ -1,0 +1,469 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.samples
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct viewerData {
+    texture Option<sit.Texture>
+    compare Option<sit.Texture>
+    grid cells.List<sit.Texture>
+    gridActive i32
+    safeAreas bool
+    compareMode String
+    aspect f64
+    labelLeft String
+    labelRight String
+    caption String
+    timecode String
+    lastWidth i32
+    gridClickedEvent cells.Signal<i32>
+    widthChangedEvent cells.Signal<i32>
+}
+
+struct Viewer implements cells.Handle<Viewer> {
+    base sit.WidgetRef
+    cell cells.Cell<viewerData>
+
+    fn Clone(self) Viewer { Viewer { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other Viewer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Texture(self) Option<sit.Texture> { cells.Read(self.cell, fn(data viewerData) Option<sit.Texture> { data.texture }) }
+
+    fn SetTexture(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.texture = value }) }
+
+    fn Compare(self) Option<sit.Texture> { cells.Read(self.cell, fn(data viewerData) Option<sit.Texture> { data.compare }) }
+
+    fn SetCompare(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.compare = value }) }
+
+    fn Grid(self) cells.List<sit.Texture> { cells.Read(self.cell, fn(data viewerData) cells.List<sit.Texture> { data.grid.Clone() }) }
+
+    fn SetGrid(self, value cells.List<sit.Texture>) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.grid = value.Clone() }) }
+
+    fn GridActive(self) i32 { cells.Read(self.cell, fn(data viewerData) i32 { data.gridActive }) }
+
+    fn SetGridActive(self, value i32) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.gridActive = value }) }
+
+    fn SafeAreas(self) bool { cells.Read(self.cell, fn(data viewerData) bool { data.safeAreas }) }
+
+    fn SetSafeAreas(self, value bool) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.safeAreas = value }) }
+
+    fn CompareMode(self) String { cells.Read(self.cell, fn(data viewerData) String { strings.Copy(data.compareMode) }) }
+
+    fn SetCompareMode(self, value String) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.compareMode = strings.Copy(value) }) }
+
+    fn Aspect(self) f64 { cells.Read(self.cell, fn(data viewerData) f64 { data.aspect }) }
+
+    fn SetAspect(self, value f64) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.aspect = value }) }
+
+    fn LabelLeft(self) String { cells.Read(self.cell, fn(data viewerData) String { strings.Copy(data.labelLeft) }) }
+
+    fn SetLabelLeft(self, value String) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.labelLeft = strings.Copy(value) }) }
+
+    fn LabelRight(self) String { cells.Read(self.cell, fn(data viewerData) String { strings.Copy(data.labelRight) }) }
+
+    fn SetLabelRight(self, value String) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.labelRight = strings.Copy(value) }) }
+
+    fn Caption(self) String { cells.Read(self.cell, fn(data viewerData) String { strings.Copy(data.caption) }) }
+
+    fn SetCaption(self, value String) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.caption = strings.Copy(value) }) }
+
+    fn TimecodeKept(self) String { cells.Read(self.cell, fn(data viewerData) String { strings.Copy(data.timecode) }) }
+
+    fn SetTimecodeKept(self, value String) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.timecode = strings.Copy(value) }) }
+
+    fn LastWidth(self) i32 { cells.Read(self.cell, fn(data viewerData) i32 { data.lastWidth }) }
+
+    fn SetLastWidth(self, value i32) void { self.cell.Edit(fn(&data viewerData) void capture(value) { data.lastWidth = value }) }
+
+    fn OnGridClicked(self, $handler fn(i32) void) u64 { cells.Read(self.cell, fn(data viewerData) cells.Signal<i32> { data.gridClickedEvent.Clone() }).Connect($handler) }
+
+    fn EmitGridClicked(self, index i32) void { cells.Read(self.cell, fn(data viewerData) cells.Signal<i32> { data.gridClickedEvent.Clone() }).Emit(index) }
+
+    fn ForgetGridClicked(self, id u64) void { cells.Read(self.cell, fn(data viewerData) cells.Signal<i32> { data.gridClickedEvent.Clone() }).Disconnect(id) }
+
+    fn OnWidthChanged(self, $handler fn(i32) void) u64 { cells.Read(self.cell, fn(data viewerData) cells.Signal<i32> { data.widthChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitWidthChanged(self, width i32) void { cells.Read(self.cell, fn(data viewerData) cells.Signal<i32> { data.widthChangedEvent.Clone() }).Emit(width) }
+
+    fn ForgetWidthChanged(self, id u64) void { cells.Read(self.cell, fn(data viewerData) cells.Signal<i32> { data.widthChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data viewerData) cells.Signal<i32> { data.gridClickedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data viewerData) cells.Signal<i32> { data.widthChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Timecode(self) String {
+        return self.TimecodeKept()
+    }
+
+    fn SetTimecode(self, valueValue String) void {
+        self.SetTimecodeKept(strings.Copy(valueValue))
+        self.base.QueueDraw()
+    }
+
+    fn Current(self) Option<sit.Texture> {
+        return self.Texture()
+    }
+
+    fn ShowTexture(self, t Option<sit.Texture>) void {
+        self.SetTexture(t)
+        if !t.IsNone() && values.Must(t).GetHeight() > 0 {
+            self.SetAspect(f64.From(values.Must(t).GetWidth()) / f64.From(values.Must(t).GetHeight()))
+        }
+        self.base.QueueDraw()
+    }
+
+    fn ShowCompare(self, t Option<sit.Texture>) void {
+        self.SetCompare(t)
+        self.base.QueueDraw()
+    }
+
+    fn ShowGrid(self, list cells.List<sit.Texture>, active i32) void {
+        self.Grid().Clear()
+        if !list.IsNull() {
+            self.Grid().AddAll(list)
+        }
+        self.SetGridActive(active)
+        self.base.QueueDraw()
+    }
+
+    fn SizeAllocate(self, width i32, height i32, baseline i32) void {
+        unported("ui_viewer:73", "SizeAllocate wants x i32, y i32, width i32, height i32, baseline i32")
+        if width != self.LastWidth() {
+            self.SetLastWidth(width)
+            self.EmitWidthChanged(width)
+        }
+    }
+
+    fn FrameRect(self, &r sit.WidgetBounds) void {
+        const w = f64.From(self.base.GetWidth())
+        const h = f64.From(self.base.GetHeight())
+        var fw = w
+        var fh = w / self.Aspect()
+        if fh > h {
+            fh = h
+            fw = h * self.Aspect()
+        }
+        r = sit.WidgetBounds { X = values.Single((w - fw) / 2.0) Y = values.Single((h - fh) / 2.0) Width = values.Single(fw) Height = values.Single(fh) }
+    }
+
+    fn Snapshot(self, snap sit.Snapshot) void {
+        var r = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+        self.FrameRect(&r)
+        const bg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const parsed = sit.ParseRgba("#000000")
+        match parsed {
+            Some(color): { bg = color }
+            None: {}
+        }
+        discard parsed.IsSome()
+        const rounded = unported("ui_viewer:95", "new void (Sit.RoundedRect)")
+        unported("ui_viewer:96", "call Sit.RoundedRect.init_from_rect on Sit.RoundedRect")
+        unported("ui_viewer:97", "PushRoundedClip wants x f64, y f64, width f64, height f64, radius f64")
+        snap.AppendColor(bg, r.X, r.Y, r.Width, r.Height)
+        self.DrawFrame(snap, r)
+        snap.Pop()
+        if self.Grid().Size() > 0 return
+        const bottom = values.Single(r.Y + r.Height - f64.From(self.LabelHeight()) - 8.0)
+        self.DrawLabel(snap, self.Caption(), values.Single(r.X + 10.0), bottom)
+        if self.TimecodeKept() != "" {
+            const layout = self.base.CreatePangoLayout(self.TimecodeKept())
+            var tw = 0
+            var th = 0
+            const size = layout.PixelSize()
+            tw = size.Width
+            th = size.Height
+            self.DrawLabel(snap, self.TimecodeKept(), values.Single(r.X + r.Width - f64.From(tw) - 10.0), bottom)
+        }
+    }
+
+    fn LabelHeight(self) i32 {
+        var w = 0
+        var h = 0
+        const size = self.base.CreatePangoLayout("0").PixelSize()
+        w = size.Width
+        h = size.Height
+        return h
+    }
+
+    fn DrawFrame(self, snap sit.Snapshot, r sit.WidgetBounds) void {
+        if self.Grid().Size() > 0 {
+            const cols = values.IntOfF64(numeric.Ceil(numeric.Sqrt(f64.From(self.Grid().Size()))))
+            const rows = (self.Grid().Size() + cols - 1) / cols
+            const cw = values.Single(r.Width / f64.From(cols))
+            const ch = values.Single(r.Height / f64.From(rows))
+            var i = 0
+            while i < self.Grid().Size() {
+                const cell Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X + values.Single(f64.From(i % cols) * cw) + 2.0 Y = r.Y + values.Single(f64.From(i / cols) * ch) + 2.0 Width = values.Single(cw - 4.0) Height = values.Single(ch - 4.0) })
+                if !self.Grid().At(i).IsNone() {
+                    unported("ui_viewer:125", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+                }
+                if i == self.GridActive() {
+                    const accent = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+                    const parsed = sit.ParseRgba("#e0303a")
+                    match parsed {
+                        Some(color): { accent = color }
+                        None: {}
+                    }
+                    discard parsed.IsSome()
+                    const rr = unported("ui_viewer:129", "new void (Sit.RoundedRect)")
+                    unported("ui_viewer:130", "call Sit.RoundedRect.init_from_rect on Sit.RoundedRect")
+                    const items = cells.NewList<sit.Rgba>(fn(value sit.Rgba) sit.Rgba { value }, fn(left sit.Rgba, right sit.Rgba) bool { false })
+                    items.Add(accent)
+                    items.Add(accent)
+                    items.Add(accent)
+                    items.Add(accent)
+                    unported("ui_viewer:131", "AppendBorder wants x f64, y f64, width f64, height f64, radius f64, widths [4]f64, colors [4]Rgba")
+                }
+                self.DrawLabel(snap, format.I32(i + 1), values.Single(cell.X + 6.0), values.Single(cell.Y + 4.0))
+                i += 1
+            }
+            return
+        }
+        if !self.Texture().IsNone() && !self.Compare().IsNone() && self.CompareMode() == "side" {
+            const left Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X Y = r.Y + r.Height / 4.0 Width = r.Width / 2.0 - 2.0 Height = r.Height / 2.0 })
+            const right Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X + r.Width / 2.0 + 2.0 Y = r.Y + r.Height / 4.0 Width = r.Width / 2.0 - 2.0 Height = r.Height / 2.0 })
+            unported("ui_viewer:140", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+            unported("ui_viewer:141", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+            self.DrawLabel(snap, self.LabelLeft(), values.Single(left.X + 6.0), values.Single(left.Y + 4.0))
+            self.DrawLabel(snap, self.LabelRight(), values.Single(right.X + 6.0), values.Single(right.Y + 4.0))
+            return
+        }
+        if !self.Texture().IsNone() {
+            unported("ui_viewer:146", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+        }
+        if !self.Texture().IsNone() && !self.Compare().IsNone() {
+            const half Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = r.X Y = r.Y Width = r.Width / 2.0 Height = r.Height })
+            snap.PushClip(half.X, half.Y, half.Width, half.Height)
+            unported("ui_viewer:150", "call Sit.Snapshot.append_texture on Sit.Snapshot")
+            snap.Pop()
+            const line = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba("#ffffff")
+            match parsed {
+                Some(color): { line = color }
+                None: {}
+            }
+            discard parsed.IsSome()
+            const area = sit.WidgetBounds { X = r.X + r.Width / 2.0 - 1.0 Y = r.Y Width = 2.0 Height = r.Height }
+            snap.AppendColor(line, area.X, area.Y, area.Width, area.Height)
+            self.DrawLabel(snap, self.LabelLeft(), values.Single(r.X + 8.0), values.Single(r.Y + 6.0))
+            self.DrawLabel(snap, self.LabelRight(), values.Single(r.X + r.Width / 2.0 + 8.0), values.Single(r.Y + 6.0))
+        }
+        if self.SafeAreas() {
+            const cr = unported("ui_viewer:159", "AppendCairo wants x f64, y f64, width f64, height f64, draw fn(Canvas) void")
+            cr.SetSourceRgba(1.0, 1.0, 1.0, 0.6)
+            cr.SetLineWidth(1.0)
+            for k in samples.DoublesOf([0.05, 0.1]).Items() {
+                cr.Rectangle(r.X + r.Width * k, r.Y + r.Height * k, r.Width * (1.0 - 2.0 * k), r.Height * (1.0 - 2.0 * k))
+                cr.Stroke()
+            }
+        }
+    }
+
+    fn DrawLabel(self, snap sit.Snapshot, text String, x f64, y f64) void {
+        if text == "" return
+        const layout = self.base.CreatePangoLayout(text)
+        var w = 0
+        var h = 0
+        const size = layout.PixelSize()
+        w = size.Width
+        h = size.Height
+        const bg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const parsed = sit.ParseRgba("rgba(0,0,0,0.6)")
+        match parsed {
+            Some(color): { bg = color }
+            None: {}
+        }
+        discard parsed.IsSome()
+        const box = unported("ui_viewer:176", "new void (Sit.RoundedRect)")
+        unported("ui_viewer:177", "call Sit.RoundedRect.init_from_rect on Sit.RoundedRect")
+        unported("ui_viewer:178", "PushRoundedClip wants x f64, y f64, width f64, height f64, radius f64")
+        const area = unported("ui_viewer:179", "member Sit.RoundedRect.bounds of Sit.RoundedRect")
+        snap.AppendColor(bg, area.X, area.Y, area.Width, area.Height)
+        snap.Pop()
+        snap.Save()
+        const area2 = unported("ui_viewer:182", "call Graphene.Point.init on Graphene.Point")
+        snap.Translate(area2.X, area2.Y)
+        const white = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const parsed2 = sit.ParseRgba("#ffffff")
+        match parsed2 {
+            Some(color2): { white = color2 }
+            None: {}
+        }
+        discard parsed2.IsSome()
+        unported("ui_viewer:185", "call Sit.Snapshot.append_layout on Sit.Snapshot")
+        snap.Restore()
+    }
+}
+
+fn NoViewer() Viewer { Viewer { base = sit.NoWidget() cell = cells.NullCell<viewerData>() } }
+
+fn viewerFields() viewerData {
+
+    viewerData {
+        texture = .None
+        compare = .None
+        grid = cells.NewList<sit.Texture>(fn(value sit.Texture) sit.Texture { value }, fn(left sit.Texture, right sit.Texture) bool { false })
+        gridActive = -1
+        safeAreas = false
+        compareMode = "split"
+        aspect = 16.0 / 9.0
+        labelLeft = ""
+        labelRight = ""
+        caption = ""
+        timecode = ""
+        lastWidth = 0
+        gridClickedEvent = cells.NewSignal<i32>()
+        widthChangedEvent = cells.NewSignal<i32>()
+    }
+}
+
+fn freshViewer() Viewer {
+    const base = unported("src_ui_viewer.vala", "base widget Sit.Widget")
+    Viewer { base = base cell = cells.NewCell(viewerFields()) }
+}
+
+fn NewViewer() Viewer {
+    const made = freshViewer()
+    made.base.AddCssClass("montage-viewer")
+    made.base.SetOverflow(sit.Overflow.Hidden)
+    made.base.SetHexpand(true)
+    made.base.SetVexpand(true)
+    made.base.SetSizeRequest(240, 135)
+    const click = sit.NewGestureClick()
+    const owner = made.Clone()
+    discard click.OnPressed(fn(n i32, x f64, y f64) void capture($owner) {
+        if owner.Grid().Size() == 0 return
+        const cols = values.IntOfF64(numeric.Ceil(numeric.Sqrt(f64.From(owner.Grid().Size()))))
+        const rows = (owner.Grid().Size() + cols - 1) / cols
+        var r = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+        owner.FrameRect(&r)
+        const c = values.IntOfF64((x - r.X) / (r.Width / f64.From(cols)))
+        const rr = values.IntOfF64((y - r.Y) / (r.Height / f64.From(rows)))
+        const index = rr * cols + c
+        if index >= 0 && index < owner.Grid().Size() {
+            owner.EmitGridClicked(index)
+        }
+    })
+    made.base.AddController(click)
+    made.base.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-montage", "Video monitor")))
+    made
+}
+
+struct controlStripData {
+    made bool
+}
+
+struct ControlStrip implements cells.Handle<ControlStrip> {
+    native Option<sit.Box>
+    cell cells.Cell<controlStripData>
+
+    fn Clone(self) ControlStrip { ControlStrip { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ControlStrip) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn AddIconButton(self, iconName String, tooltip String) sit.Button {
+        const b = sit.NewButtonFromIconName(iconName)
+        b.SetTooltipText(tooltip)
+        b.AddCssClass("flat")
+        b.SetValign(sit.Align.Center)
+        self.base().Append(b)
+        return b
+    }
+
+    fn AddTextButton(self, label String, tooltip Option<String>) sit.Button {
+        const b = sit.NewButtonWithLabel(label)
+        b.AddCssClass("flat")
+        b.SetValign(sit.Align.Center)
+        if !tooltip.IsNone() {
+            b.SetTooltipText(cells.OrEmpty(tooltip))
+        }
+        self.base().Append(b)
+        return b
+    }
+
+    fn AddIconToggle(self, iconName String, tooltip String) sit.ToggleButton {
+        const b = sit.NewToggleButton()
+        b.SetIconName(iconName)
+        b.SetTooltipText(tooltip)
+        b.AddCssClass("flat")
+        b.SetValign(sit.Align.Center)
+        self.base().Append(b)
+        return b
+    }
+
+    fn AddTextToggle(self, label String, tooltip Option<String>) sit.ToggleButton {
+        const b = sit.NewToggleButtonWithLabel(label)
+        b.AddCssClass("flat")
+        b.SetValign(sit.Align.Center)
+        if !tooltip.IsNone() {
+            b.SetTooltipText(cells.OrEmpty(tooltip))
+        }
+        self.base().Append(b)
+        return b
+    }
+
+    fn AddNumericLabel(self) sit.Label {
+        const l = sit.NewLabel("")
+        l.AddCssClass("numeric")
+        l.SetValign(sit.Align.Center)
+        self.base().Append(l)
+        return l
+    }
+
+    fn AddSeparator(self) void {
+        const sep = sit.NewSeparator(sit.Orientation.Vertical)
+        sep.SetMarginBottom(6)
+        sep.SetMarginTop(sep.GetMarginBottom())
+        self.base().Append(sep)
+    }
+
+    fn AddSpacer(self) void {
+        const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+        spacer.SetHexpand(true)
+        self.base().Append(spacer)
+    }
+}
+
+fn NoControlStrip() ControlStrip { ControlStrip { native = .None cell = cells.NullCell<controlStripData>() } }
+
+fn controlStripFields() controlStripData {
+
+    controlStripData {
+        made = true
+    }
+}
+
+fn freshControlStrip() ControlStrip {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ControlStrip { native = .Some(base) cell = cells.NewCell(controlStripFields()) }
+}
+
+fn NewControlStrip(top i32, bottom i32) ControlStrip {
+    const made = freshControlStrip()
+    made.base().SetOrientation(sit.Orientation.Horizontal)
+    made.base().SetSpacing(6)
+    made.base().AddCssClass("sx-control-strip")
+    made.base().SetMarginStart(10)
+    made.base().SetMarginEnd(10)
+    made.base().SetMarginTop(top)
+    made.base().SetMarginBottom(bottom)
+    made
+}

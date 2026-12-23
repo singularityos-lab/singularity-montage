@@ -1,0 +1,518 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.samples
+import sinty.values
+import std.format
+import std.text as strings
+
+struct wordData {
+    text String
+    start i64
+    end i64
+}
+
+struct Word implements cells.Handle<Word> {
+    cell cells.Cell<wordData>
+
+    fn Clone(self) Word { Word { cell = self.cell.Clone() } }
+
+    fn Same(self, other Word) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data wordData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data wordData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Start(self) i64 { cells.Read(self.cell, fn(data wordData) i64 { data.start }) }
+
+    fn SetStart(self, value i64) void { self.cell.Edit(fn(&data wordData) void capture(value) { data.start = value }) }
+
+    fn End(self) i64 { cells.Read(self.cell, fn(data wordData) i64 { data.end }) }
+
+    fn SetEnd(self, value i64) void { self.cell.Edit(fn(&data wordData) void capture(value) { data.end = value }) }
+}
+
+fn NoWord() Word { Word { cell = cells.NullCell<wordData>() } }
+
+fn wordFields() wordData {
+
+    wordData {
+        text = ""
+        start = 0
+        end = 0
+    }
+}
+
+fn freshWord() Word {
+
+    Word { cell = cells.NewCell(wordFields()) }
+}
+
+fn NewWord(text String, start i64, end i64) Word {
+    const made = freshWord()
+    made.SetText(strings.Copy(text))
+    made.SetStart(start)
+    made.SetEnd(end)
+    made
+}
+
+struct speechBackendData {
+    made bool
+}
+
+enum speechBackendSort {
+    Plain
+    DictationBackend(cells.Cell<dictationBackendData>)
+    CommandSpeechBackend(cells.Cell<commandSpeechBackendData>)
+}
+
+methods speechBackendSort {
+    fn Clone(self) speechBackendSort {
+        match self {
+            Plain: .Plain
+            DictationBackend(held): .DictationBackend(held.Clone())
+            CommandSpeechBackend(held): .CommandSpeechBackend(held.Clone())
+        }
+    }
+
+    fn asDictationBackend(self, node SpeechBackend) DictationBackend {
+        match self {
+            DictationBackend(held): DictationBackend { base = node.Clone() cell = held.Clone() }
+            _: NoDictationBackend()
+        }
+    }
+
+    fn isDictationBackend(self) bool {
+        match self {
+            DictationBackend(_held): true
+            _: false
+        }
+    }
+
+    fn asCommandSpeechBackend(self, node SpeechBackend) CommandSpeechBackend {
+        match self {
+            CommandSpeechBackend(held): CommandSpeechBackend { base = node.Clone() cell = held.Clone() }
+            _: NoCommandSpeechBackend()
+        }
+    }
+
+    fn isCommandSpeechBackend(self) bool {
+        match self {
+            CommandSpeechBackend(_held): true
+            _: false
+        }
+    }
+}
+
+struct SpeechBackend implements cells.Handle<SpeechBackend> {
+    cell cells.Cell<speechBackendData>
+    sort speechBackendSort
+
+    fn Clone(self) SpeechBackend { SpeechBackend { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other SpeechBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String {
+        if self.IsCommandSpeechBackend() return self.AsCommandSpeechBackend().Name()
+        if self.IsDictationBackend() return self.AsDictationBackend().Name()
+        panic("abstract")
+    }
+
+    fn Recognize(self, wavPath String, language String) Result<String, values.Fault> {
+        if self.IsCommandSpeechBackend() return self.AsCommandSpeechBackend().Recognize(wavPath, language)
+        if self.IsDictationBackend() return self.AsDictationBackend().Recognize(wavPath, language)
+        panic("abstract")
+    }
+
+    fn AsDictationBackend(self) DictationBackend { self.sort.asDictationBackend(self) }
+
+    fn IsDictationBackend(self) bool { self.sort.isDictationBackend() }
+
+    fn AsCommandSpeechBackend(self) CommandSpeechBackend { self.sort.asCommandSpeechBackend(self) }
+
+    fn IsCommandSpeechBackend(self) bool { self.sort.isCommandSpeechBackend() }
+}
+
+fn NoSpeechBackend() SpeechBackend { SpeechBackend { cell = cells.NullCell<speechBackendData>() sort = .Plain } }
+
+fn speechBackendFields() speechBackendData {
+
+    speechBackendData {
+        made = true
+    }
+}
+
+struct dictationBackendData {
+    bus Option<Unported_GLib_DBusConnection>
+}
+
+struct DictationBackend implements cells.Handle<DictationBackend> {
+    base SpeechBackend
+    cell cells.Cell<dictationBackendData>
+
+    fn Clone(self) DictationBackend { DictationBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DictationBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Bus(self) Unported_GLib_DBusConnection { cells.Read(self.cell, fn(data dictationBackendData) Unported_GLib_DBusConnection { values.Must(data.bus) }) }
+
+    fn SetBus(self, value Unported_GLib_DBusConnection) void { self.cell.Edit(fn(&data dictationBackendData) void capture(value) { data.bus = .Some(value) }) }
+
+    fn Name(self) String {
+        return i18n.TrIn("singularity-montage", "Desktop dictation")
+    }
+
+    fn Recognize(self, wavPath String, language String) Result<String, values.Fault> {
+        const reply = unported("engine_transcribe:110", "call GLib.DBusConnection.call_sync on GLib.DBusConnection")
+        var text Option<String> = .None
+        text = .Some(reply.GetChildValue(0).GetString())
+        return .Ok(cells.Strip(cells.OrEmpty(text)))
+    }
+}
+
+fn NoDictationBackend() DictationBackend { DictationBackend { base = NoSpeechBackend() cell = cells.NullCell<dictationBackendData>() } }
+
+fn dictationBackendFields() dictationBackendData {
+
+    dictationBackendData {
+        bus = .None
+    }
+}
+
+fn freshDictationBackend() DictationBackend {
+    const cell0 = cells.NewCell(dictationBackendFields())
+    DictationBackend { base = SpeechBackend { cell = cells.NewCell(speechBackendFields()) sort = .DictationBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDictationBackend(bus Unported_GLib_DBusConnection) DictationBackend {
+    const made = freshDictationBackend()
+    made.SetBus(bus)
+    made
+}
+
+fn DictationBackendBusName() String { "dev.sinty.Dictation" }
+
+fn DictationBackendPresent(bus Unported_GLib_DBusConnection) bool {
+    var failure Option<values.Fault> = .None
+    while true {
+        var reply = unported("engine_transcribe:95", "call GLib.DBusConnection.call_sync on GLib.DBusConnection")
+        var owned = false
+        owned = reply.GetChildValue(0).GetBoolean()
+        if owned return true
+        reply = unported("engine_transcribe:100", "call GLib.DBusConnection.call_sync on GLib.DBusConnection")
+        const names = reply.GetChildValue(0)
+        var i u64 = 0
+        while i < values.UlongOfI32(names.NChildren()) {
+            if names.GetChildValue(values.IntOfU64(i)).GetString() == DictationBackendBusName() return true
+            i = values.AddU64(i, 1)
+        }
+        break
+    }
+    return false
+}
+
+struct commandSpeechBackendData {
+    template String
+}
+
+struct CommandSpeechBackend implements cells.Handle<CommandSpeechBackend> {
+    base SpeechBackend
+    cell cells.Cell<commandSpeechBackendData>
+
+    fn Clone(self) CommandSpeechBackend { CommandSpeechBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other CommandSpeechBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Template(self) String { cells.Read(self.cell, fn(data commandSpeechBackendData) String { strings.Copy(data.template) }) }
+
+    fn SetTemplate(self, value String) void { self.cell.Edit(fn(&data commandSpeechBackendData) void capture(value) { data.template = strings.Copy(value) }) }
+
+    fn Name(self) String {
+        return i18n.TrIn("singularity-montage", "Command")
+    }
+
+    fn Recognize(self, wavPath String, language String) Result<String, values.Fault> {
+        var argv = cells.NullList<String>()
+        unported("engine_transcribe:129", "function GLib.Shell.parse_argv")
+        for i in range(0, argv.Size(), 1) {
+            argv.Set(i, values.Replaced(values.Replaced(argv.At(i), "{file}", wavPath), "{language}", language))
+        }
+        var outText Option<String> = .None
+        var errText Option<String> = .None
+        var status = 0
+        unported("engine_transcribe:133", "function GLib.Process.spawn_sync")
+        if status != 0 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.TrIn("singularity-montage", "The speech command failed: %s"), cells.Strip(cells.OrEmpty(errText)))))
+        }
+        return .Ok(cells.Strip(cells.OrEmpty(outText)))
+    }
+}
+
+fn NoCommandSpeechBackend() CommandSpeechBackend { CommandSpeechBackend { base = NoSpeechBackend() cell = cells.NullCell<commandSpeechBackendData>() } }
+
+fn commandSpeechBackendFields() commandSpeechBackendData {
+
+    commandSpeechBackendData {
+        template = ""
+    }
+}
+
+fn freshCommandSpeechBackend() CommandSpeechBackend {
+    const cell0 = cells.NewCell(commandSpeechBackendFields())
+    CommandSpeechBackend { base = SpeechBackend { cell = cells.NewCell(speechBackendFields()) sort = .CommandSpeechBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewCommandSpeechBackend(template String) CommandSpeechBackend {
+    const made = freshCommandSpeechBackend()
+    made.SetTemplate(strings.Copy(template))
+    made
+}
+
+fn Serialize(words cells.List<Word>) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginArray()
+    for w in words.Items() {
+        b.BeginObject()
+        S(b, "w", w.Text())
+        I(b, "s", w.Start())
+        I(b, "e", w.End())
+        b.EndObject()
+    }
+    b.EndArray()
+    return JsWrite(b.GetRoot(), false)
+}
+
+fn TranscriptParse(text String) cells.List<Word> {
+    const r = cells.Handles<Word>()
+    if text == "" return r
+    var failure Option<values.Fault> = .None
+    while true {
+        const parser = jsondoc.NewParser()
+        const got = parser.LoadFromData(text) else fault {
+            failure = .Some(fault)
+            break
+        }
+        for n in parser.GetRoot().GetArray().GetElements().Items() {
+            const o = n.GetObject()
+            r.Add(NewWord(Str(o, "w", ""), Integer(o, "s", 0), Integer(o, "e", 0)))
+        }
+        break
+    }
+    return r
+}
+
+fn ToCues(words cells.List<Word>, maxChars i32, maxDuration i64) cells.List<Cue> {
+    const cues = cells.Handles<Cue>()
+    const line = cells.NewWriter()
+    var start i64 = -1
+    var end i64 = 0
+    var lines = 0
+    for w in words.Items() {
+        const sentenceEnd = line.Len() > 0 && (strings.EndsWith(line.Text(), ".") || strings.EndsWith(line.Text(), "?") || strings.EndsWith(line.Text(), "!"))
+        const gap = start >= 0 && w.Start() - end > 800000000
+        const currentLine = cells.Substring(line.Text(), values.LastIndexOf(line.Text(), "\n", 0) + 1, -1) if strings.Contains(line.Text(), "\n") else line.Text()
+        var full = cells.Length(currentLine) + cells.Length(w.Text()) + 1 > maxChars
+        if start >= 0 && (gap || full && lines >= 1 || w.End() - start > maxDuration || sentenceEnd && line.Len() > maxChars / 2) {
+            cues.Add(NewCue(start, end, line.Text()))
+            line.Truncate(0)
+            start = -1
+            lines = 0
+            full = false
+        }
+        if start < 0 {
+            start = w.Start()
+        }
+        if line.Len() > 0 {
+            if full {
+                line.Append("\n")
+                lines += 1
+            } else {
+                line.Append(" ")
+            }
+        }
+        line.Append(w.Text())
+        end = w.End()
+    }
+    if start >= 0 {
+        cues.Add(NewCue(start, end, line.Text()))
+    }
+    return cues
+}
+
+fn SpeechFind(command String) SpeechBackend {
+    if command != "" return NewCommandSpeechBackend(command).base.Clone()
+    var failure Option<values.Fault> = .None
+    while true {
+        const bus = unported("engine_transcribe:143", "function GLib.Bus.get_sync")
+        if DictationBackendPresent(bus) return NewDictationBackend(bus).base.Clone()
+        break
+    }
+    return NoSpeechBackend()
+}
+
+fn WriteWav(path String, samplesValue cells.List<i16>, rate i32) Result<bool, values.Fault> {
+    const b = values.NewOctets(0)
+    const dataLen = values.UintOfI32(samplesValue.Size() * 2)
+    b.AddAll(values.OctetsOfText("RIFF"))
+    SpeechPut32(b, values.AddU32(u32.From(36), dataLen))
+    b.AddAll(values.OctetsOfText("WAVEfmt "))
+    SpeechPut32(b, 16)
+    Put16(b, 1)
+    Put16(b, 1)
+    SpeechPut32(b, values.UintOfI32(rate))
+    SpeechPut32(b, values.UintOfI32(rate * 2))
+    Put16(b, 2)
+    Put16(b, 16)
+    b.AddAll(values.OctetsOfText("data"))
+    SpeechPut32(b, dataLen)
+    const bytes = values.NewOctets(values.IntOfU32(dataLen))
+    unported("engine_transcribe:166", "function GLib.Memory.copy")
+    b.AddAll(bytes)
+    const done = values.WriteFile(path, b) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn Put16(b values.Octets, v u32) void {
+    const x = values.OctetsOfInts([i32.From(values.ByteOfU32(v)), i32.From(values.ByteOfU32(v >> 8))])
+    b.AddAll(x)
+}
+
+fn SpeechPut32(b values.Octets, v u32) void {
+    const x = values.OctetsOfInts([i32.From(values.ByteOfU32(v)), i32.From(values.ByteOfU32(v >> 8)), i32.From(values.ByteOfU32(v >> 16)), i32.From(values.ByteOfU32(v >> 24))])
+    b.AddAll(x)
+}
+
+fn Transcribe(uri String, start i64, end i64, language String, backend SpeechBackend, tmpDir String, progress Progress) Result<cells.List<Word>, values.Fault> {
+    const rate = 16000
+    const reader = NewAudioReader(uri, 48000)
+    const s0 = start * 48000 / Second()
+    const s1 = end * 48000 / Second()
+    const frame = 480
+    const energy = cells.Reals()
+    var mono = cells.NewList<i16>(fn(value i16) i16 { value }, fn(left i16, right i16) bool { left == right })
+    const buf = samples.NewSingles(frame * 2 * 100)
+    var s = s0
+    while s < s1 {
+        const n = values.IntOfI64(values.MinLong(i64.From(frame * 100), s1 - s))
+        const done = reader.Read(s, n, buf) else fault { return .Err(fault) }
+        discard done
+        var i = 0
+        while i + 3 <= n {
+            const v = values.Single(values.Single(values.Single(values.Single(values.Single(values.Single(buf.At(i * 2) + buf.At(i * 2 + 1)) + buf.At((i + 1) * 2)) + buf.At((i + 1) * 2 + 1)) + buf.At((i + 2) * 2)) + buf.At((i + 2) * 2 + 1)) / 6.0)
+            mono.Add(values.ShortOfF64(values.Single(numeric.Clamp(v, -1.0, 1.0) * 32767.0)))
+            i += 3
+        }
+        var k = 0
+        while k * frame < n {
+            var sum = 0.0
+            var i2 = k * frame
+            while i2 < numeric.MinInt(n, (k + 1) * frame) {
+                sum += values.Single(buf.At(i2 * 2) * buf.At(i2 * 2))
+                i2 += 1
+            }
+            energy.Add(values.Single(numeric.Sqrt(sum / f64.From(frame))))
+            k += 1
+        }
+        s = s + i64.From(frame * 100)
+    }
+    reader.Close()
+    var noise = 1.0
+    const sorted = cells.Reals()
+    sorted.AddAll(energy)
+    sorted.Sort(fn(a f64, b f64) i32 {
+        -1 if a < b else (1 if a > b else 0)
+    })
+    if sorted.Size() > 0 {
+        noise = sorted.At(sorted.Size() / 10)
+    }
+    const threshold = values.Single(numeric.Max(0.004000000189989805, values.Single(noise * 3.0)))
+    const segments = cells.Ints()
+    var segStart = -1
+    var silent = 0
+    for i in range(0, energy.Size(), 1) {
+        const voice = energy.At(i) > threshold
+        if voice {
+            if segStart < 0 {
+                segStart = numeric.MaxInt(0, i - 10)
+            }
+            silent = 0
+        } else {
+            if segStart >= 0 {
+                silent += 1
+                if silent > 35 || i - segStart > 2500 {
+                    segments.Add(segStart)
+                    segments.Add(i - silent + 10)
+                    segStart = -1
+                    silent = 0
+                }
+            }
+        }
+    }
+    if segStart >= 0 {
+        segments.Add(segStart)
+        segments.Add(energy.Size())
+    }
+    const words = cells.Handles<Word>()
+    discard values.MakeDirectories(tmpDir)
+    for k in range(0, segments.Size(), 2) {
+        const a = segments.At(k)
+        const b = segments.At(k + 1)
+        if b - a < 15 continue
+        const from = a * frame / 3
+        const to = numeric.MinInt(mono.Size(), b * frame / 3)
+        const items = cells.NewList<i16>(fn(value i16) i16 { value }, fn(left i16, right i16) bool { left == right })
+        items.Resize(to - from, 0)
+        const chunk = items.Clone()
+        for i in range(from, to, 1) {
+            chunk.Set(i - from, mono.At(i))
+        }
+        const path = values.JoinPath([strings.Copy(tmpDir), "segment-" + format.I32(k / 2) + ".wav"])
+        const done = WriteWav(path, chunk, rate) else fault { return .Err(fault) }
+        discard done
+        const got = backend.Recognize(path, language) else fault { return .Err(fault) }
+        const text = strings.Copy(got)
+        discard values.RemoveFile(path)
+        const t0 = start + i64.From(a) * i64.From(frame) * Second() / 48000
+        const t1 = start + i64.From(b) * i64.From(frame) * Second() / 48000
+        const parts = cells.Texts()
+        for p in values.SplitSet(text, " \n\t").Items() {
+            if cells.Strip(p) != "" {
+                parts.Add(cells.Strip(p))
+            }
+        }
+        var totalChars = 0
+        for p2 in parts.Items() {
+            totalChars += cells.CharCount(p2) + 1
+        }
+        var cursor = t0
+        for p3 in parts.Items() {
+            const len = values.LongOfF64(values.RealOfI64(t1 - t0) * f64.From(cells.CharCount(p3) + 1) / f64.From(numeric.MaxInt(1, totalChars)))
+            words.Add(NewWord(p3, cursor, cursor + len))
+            cursor += len
+        }
+        if !progress.IsNull() {
+            discard progress.Call(f64.From(k + 2) / f64.From(segments.Size()))
+        }
+    }
+    return .Ok(words)
+}

@@ -1,0 +1,597 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import montage
+import sinty.numeric
+import sinty.platform
+import sinty.samples
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+fn SyncSelected(w MontageWindow) void {
+    const clips = cells.Handles<montage.Clip>()
+    const seenLinks = cells.TextSet()
+    for c in w.Ctl().SelectedClips().Items() {
+        if c.Kind() != montage.ClipKind.Media continue
+        const m = w.Project().FindMedia(c.Media())
+        if m.IsNull() || !m.HasAudio() continue
+        const key = c.Link() if c.Link() != "" else c.IdValue()
+        if !seenLinks.Add(strings.Copy(key)) continue
+        clips.Add(c.Clone())
+    }
+    if clips.Size() < 2 {
+        w.Say(i18n.TrIn("singularity-montage", "Select at least two clips that were recorded at the same time."))
+        return
+    }
+    clips.Sort(fn(a montage.Clip, b montage.Clip) i32 capture(w) {
+        w.Ctl().Seq().TrackIndex(a.Track()) - w.Ctl().Seq().TrackIndex(b.Track())
+    })
+    const reference = clips.At(0)
+    const refUri = w.Project().FindMedia(reference.Media()).Uri()
+    const uris = cells.Texts()
+    for i in range(1, clips.Size(), 1) {
+        uris.Add(w.Project().FindMedia(clips.At(i).Media()).Uri())
+    }
+    const offsets = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    const confidences = cells.Reals()
+    const uris2 = uris.Clone()
+    const offsets2 = offsets.Clone()
+    const refUri2 = strings.Copy(refUri)
+    const confidences2 = confidences.Clone()
+    const w2 = w.Clone()
+    const reference2 = reference.Clone()
+    const clips2 = clips.Clone()
+    const offsets3 = offsets.Clone()
+    const confidences3 = confidences.Clone()
+    TasksRun(w, i18n.TrIn("singularity-montage", "Synchronizing by audio"), NewWork(fn(p montage.Progress) void capture($uris2, $offsets2, $refUri2, $confidences2) {
+        for i in range(0, uris2.Size(), 1) {
+            var conf = 0.0
+            const got = montage.AudioOffset(refUri2, uris2.At(i), i64.From(30) * montage.Second(), &conf) else fault { panic(fault.Message) }
+            offsets2.Add(got)
+            confidences2.Add(conf)
+            discard p.Call(f64.From(i + 1) / f64.From(uris2.Size()))
+        }
+    }), NewDone(fn(err Option<String>) void capture($w2, $reference2, $clips2, $offsets3, $confidences3) {
+        if !err.IsNone() {
+            w2.Say(cells.OrEmpty(err))
+            return
+        }
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "Synchronize by Audio"))
+        const seq = w2.Ctl().Seq()
+        const r = seq.Clip(reference2.IdValue())
+        var moved = 0
+        for i in range(1, clips2.Size(), 1) {
+            const c2 = seq.Clip(clips2.At(i).IdValue())
+            if c2.IsNull() || r.IsNull() continue
+            const target = seq.Snap(r.Position() - r.InPoint() + offsets3.At(i - 1) + c2.InPoint())
+            const delta = target - c2.Position()
+            for l in seq.Linked(c2).Items() {
+                l.SetPosition(l.Position() + delta)
+                if l.Position() < 0 {
+                    w2.Ctl().Edits().TrimHeadRaw(l, -l.Position())
+                }
+            }
+            moved += 1
+        }
+        w2.Project().Commit()
+        const report = cells.NewWriter()
+        for i in range(0, offsets3.Size(), 1) {
+            report.Append((", " if i > 0 else "") + values.Signed(values.Fixed(values.RealOfI64(offsets3.At(i)) / values.RealOfI64(montage.Second()), 3)) + " s (" + values.Fixed(confidences3.At(i) * 100.0, 0) + "%)")
+        }
+        w2.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "Synchronized %d clips to %s: %s"), format.I32(moved), w2.Project().ClipLabel(reference2), report.Text()))
+    }))
+}
+
+fn MakeMulticam(w MontageWindow) void {
+    const media = cells.Handles<montage.MediaItem>()
+    for c in w.Ctl().SelectedClips().Items() {
+        const m = w.Project().FindMedia(c.Media())
+        if !m.IsNull() && m.HasVideo() && !media.Contains(m) {
+            media.Add(m.Clone())
+        }
+    }
+    if media.Size() < 2 {
+        w.Say(i18n.TrIn("singularity-montage", "Select clips from at least two cameras on the timeline."))
+        return
+    }
+    const uris = cells.Texts()
+    for m in media.Items() {
+        uris.Add(m.Uri())
+    }
+    const offsets = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    const offsets2 = offsets.Clone()
+    const uris2 = uris.Clone()
+    const media2 = media.Clone()
+    const w2 = w.Clone()
+    const offsets3 = offsets.Clone()
+    const media3 = media.Clone()
+    TasksRun(w, i18n.TrIn("singularity-montage", "Synchronizing cameras by audio"), NewWork(fn(p montage.Progress) void capture($offsets2, $uris2, $media2) {
+        offsets2.Add(0)
+        for i in range(1, uris2.Size(), 1) {
+            var conf = 0.0
+            var chosen i64 = 0
+            if media2.At(i).HasAudio() && media2.At(0).HasAudio() {
+                const got = montage.AudioOffset(uris2.At(0), uris2.At(i), i64.From(60) * montage.Second(), &conf) else fault { panic(fault.Message) }
+                chosen = got
+            } else {
+                chosen = 0
+            }
+            offsets2.Add(chosen)
+            discard p.Call(f64.From(i) / f64.From(uris2.Size()))
+        }
+    }), NewDone(fn(err Option<String>) void capture($w2, $offsets3, $media3) {
+        if !err.IsNone() {
+            w2.Say(cells.OrEmpty(err))
+            return
+        }
+        const mc = montage.NewMediaItem()
+        mc.SetKind("multicam")
+        mc.SetName(i18n.Fill1(i18n.TrIn("singularity-montage", "Multicamera %d"), format.I32(w2.Project().Media().Size() + 1)))
+        var minOff i64 = 0
+        var end i64 = 0
+        for o in offsets3.Items() {
+            minOff = values.MinLong(minOff, o)
+        }
+        for i in range(0, media3.Size(), 1) {
+            const off = offsets3.At(i) - minOff
+            mc.Angles().Add(montage.NewMulticamAngle(media3.At(i).IdValue(), media3.At(i).Name(), off))
+            end = values.MaxLong(end, off + media3.At(i).Duration())
+        }
+        mc.SetDuration(end)
+        mc.SetHasVideo(true)
+        mc.SetHasAudio(media3.At(0).HasAudio())
+        mc.SetWidth(media3.At(0).Width())
+        mc.SetHeight(media3.At(0).Height())
+        mc.SetFpsN(media3.At(0).FpsN())
+        mc.SetFpsD(media3.At(0).FpsD())
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "Create Multicamera Source"))
+        w2.Project().Media().Add(mc.Clone())
+        w2.Project().EmitMediaChanged()
+        w2.Project().Commit()
+        const clips = w2.Ctl().Edits().MakeMediaClips(mc, 0, mc.Duration(), w2.Ctl().TargetTrack(montage.TrackKind.Video), w2.Ctl().TargetTrack(montage.TrackKind.Audio) if mc.HasAudio() else .None)
+        var failure Option<values.Fault> = .None
+        while true {
+            const at = w2.Ctl().Seq().Duration()
+            const done = w2.Ctl().Edits().Place(clips, at, false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            w2.Ctl().Select(clips.At(0), false)
+            w2.Ctl().Seek(at)
+            Open(w2, clips.At(0))
+            w2.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "Created %s with %d angles. Play and press 1 to %d to cut between cameras."), mc.Name(), format.I32(media3.Size()), format.I32(media3.Size())))
+            break
+        }
+        match failure {
+            Some(e): {
+                w2.Say(e.Message)
+            }
+            None: {}
+        }
+    }))
+}
+
+@threadlocal
+var timerKept u32 = 0
+
+fn Timer() u32 { timerKept.With(fn(value u32) u32 { value }) }
+
+fn SetTimer(fresh u32) void {
+    timerKept.Edit(fn(&value u32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var readersKept cells.Map<String, montage.VideoReader> = cells.NullMap<String, montage.VideoReader>()
+
+fn Readers() cells.Map<String, montage.VideoReader> { readersKept.With(fn(value cells.Map<String, montage.VideoReader>) cells.Map<String, montage.VideoReader> { value.Clone() }) }
+
+fn SetReaders(fresh cells.Map<String, montage.VideoReader>) void {
+    readersKept.Edit(fn(&value cells.Map<String, montage.VideoReader>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn Open(w MontageWindow, c montage.Clip) void {
+    const m = w.Project().FindMedia(c.Media())
+    if m.IsNull() return
+    if Readers().IsNull() {
+        SetReaders(cells.TextMap<montage.VideoReader>(fn(value montage.VideoReader) montage.VideoReader { value.Clone() }))
+    }
+    const w2 = w.Clone()
+    discard w.SourceView().OnGridClicked(fn(index i32) void capture($w2) {
+        const clip = w2.Ctl().Primary()
+        if !clip.IsNull() && clip.Kind() == montage.ClipKind.Multicam {
+            Cut(w2.Ctl(), clip, w2.Ctl().Playhead(), index)
+        }
+    })
+    if Timer() != 0 {
+        discard sit.RemoveSource(Timer())
+    }
+    const w3 = w.Clone()
+    SetTimer(sit.AddTimeout(0, 180, fn() bool capture($w3) {
+        const clip = w3.Ctl().Primary()
+        if clip.IsNull() || clip.Kind() != montage.ClipKind.Multicam {
+            w3.SourceView().ShowGrid(cells.NullList<sit.Texture>(), -1)
+            SetTimer(0)
+            return false
+        }
+        const mm = w3.Project().FindMedia(clip.Media())
+        if mm.IsNull() return true
+        const t = values.ClampI64(w3.Ctl().Playhead(), clip.Position(), clip.End() - 1)
+        const src = clip.SourceTime(t)
+        const textures = cells.NewList<sit.Texture>(fn(value sit.Texture) sit.Texture { value }, fn(left sit.Texture, right sit.Texture) bool { false })
+        var i = 0
+        while i < mm.Angles().Size() {
+            const am = w3.Project().FindMedia(mm.Angles().At(i).MediaId())
+            var tex Option<sit.Texture> = .None
+            if !am.IsNull() && am.HasVideo() {
+                const key = am.Uri()
+                var reader = values.ValueOr<montage.VideoReader>(Readers().Get(key), montage.NoVideoReader())
+                if reader.IsNull() {
+                    const h = 180
+                    const wd = values.IntOfF64(180.0 * f64.From(am.Width()) / f64.From(numeric.MaxInt(1, am.Height()))) & (~1)
+                    reader = montage.NewVideoReader(am.PlaybackUri(true), wd, h, false)
+                    Readers().Set(strings.Copy(key), reader.Clone())
+                }
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = reader.FrameAt(values.MaxLong(0, src - mm.Angles().At(i).Offset())) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const f = got.Clone()
+                    if !f.IsNull() {
+                        tex = .Some(unported("ui_media_ops:163", "new Sit.MemoryTexture (Sit.MemoryTexture)"))
+                    }
+                    break
+                }
+            }
+            textures.Add(tex)
+            i += 1
+        }
+        w3.SourceView().ShowGrid(textures, clip.AngleAt(t - clip.Position()))
+        return true
+    }))
+}
+
+@threadlocal
+var pipelineKept Unported_Gst_Pipeline_ = .None
+
+fn Pipeline() Unported_Gst_Pipeline_ { pipelineKept.With(fn(value Unported_Gst_Pipeline_) Unported_Gst_Pipeline_ { value }) }
+
+fn SetPipeline(fresh Unported_Gst_Pipeline_) void {
+    pipelineKept.Edit(fn(&value Unported_Gst_Pipeline_) void capture(fresh) { value = fresh })
+}
+
+fn Active() bool {
+    return !Pipeline().IsNone()
+}
+
+fn Start(w MontageWindow) void {
+    if !Pipeline().IsNone() return
+    var dir = platform.FileForPath(values.JoinPath([cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Music), values.HomeDirectory()), "Montage Recordings"]))
+    var failure Option<values.Fault> = .None
+    while true {
+        if !w.Session().Origin().IsNull() {
+            dir = w.Session().Origin().GetParent().GetChild("Recordings")
+        }
+        if !dir.QueryExists() {
+            const got = platform.MakeDirectoryWithParents(dir) else fault {
+                failure = .Some(fault)
+                break
+            }
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            w.Say(e.Message)
+            return
+        }
+        None: {}
+    }
+    const file = dir.GetChild("Voiceover " + platform.DateTimeNowLocal().Format("%Y-%m-%d %H-%M-%S") + ".wav")
+    const start = w.Ctl().Playhead()
+    const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, false)
+    dialog.Window.SetTitle(i18n.TrIn("singularity-montage", "Voiceover"))
+    dialog.Window.SetTransientFor(w.Clone())
+    dialog.Window.SetDefaultSize(340, 220)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginBottom(18)
+    const big = sit.NewLabel("3")
+    big.AddCssClass("title-1")
+    const hint = sit.NewLabel(i18n.Fill1(i18n.TrIn("singularity-montage", "Recording starts after the countdown at %s."), montage.Clock(start)))
+    hint.SetWrap(true)
+    hint.AddCssClass("dim-label")
+    const stop = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Stop Recording"))
+    stop.AddCssClass("destructive-action")
+    stop.AddCssClass("pill")
+    stop.SetSensitive(false)
+    const cancel = dialog.AddCancelButton(i18n.TrIn("singularity-montage", "Cancel"))
+    box.Append(big)
+    box.Append(hint)
+    box.Append(stop)
+    box.Append(cancel)
+    dialog.Content.Append(box)
+    dialog.OpenDialog()
+    const count = values.NewIntVar(3)
+    const cancelled = values.NewFlagVar(false)
+    const cancelled2 = cancelled.Clone()
+    const w2 = w.Clone()
+    discard cancel.OnClicked(fn() void capture($cancelled2, $w2, start, dialog) {
+        cancelled2.Set(true)
+        Finish(w2, platform.NoFile(), start, dialog)
+    })
+    const cancelled3 = cancelled.Clone()
+    const count2 = count.Clone()
+    const w3 = w.Clone()
+    discard sit.AddTimeout(0, 1000, fn() bool capture($cancelled3, $count2, big, $w3, start, dialog, stop, cancel) {
+        if cancelled3.Get() return false
+        count2.Set(count2.Get() - 1)
+        if count2.Get() > 0 {
+            big.SetLabel(format.I32(count2.Get()))
+            return true
+        }
+        const source = cells.Or(values.EnvironmentText("MONTAGE_AUDIO_SOURCE"), "autoaudiosrc")
+        var failure2 Option<values.Fault> = .None
+        while true {
+            SetPipeline(.Some(unported("ui_media_ops:232", "cast from Gst.Element? to Gst.Pipeline")))
+            unported("ui_media_ops:233", "call Gst.Element.set_state on Gst.Pipeline?")
+            break
+        }
+        match failure2 {
+            Some(e): {
+                w3.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No microphone is available: %s"), e.Message))
+                Finish(w3, platform.NoFile(), start, dialog)
+                return false
+            }
+            None: {}
+        }
+        big.SetLabel(i18n.TrIn("singularity-montage", "Recording"))
+        stop.SetSensitive(true)
+        cancel.SetSensitive(false)
+        w3.Ctl().Program().SetVolume(0.0)
+        w3.Ctl().Program().Play(1.0)
+        return false
+    })
+    const w4 = w.Clone()
+    const file2 = file.Clone()
+    discard stop.OnClicked(fn() void capture($w4, $file2, start, dialog) {
+        Finish(w4, file2, start, dialog)
+    })
+}
+
+fn Finish(w MontageWindow, file platform.File, start i64, dialog sinty.AppDialog) void {
+    w.Ctl().Program().Pause()
+    w.Ctl().Program().SetVolume(1.0)
+    if !Pipeline().IsNone() {
+        unported("ui_media_ops:253", "call Gst.Element.send_event on Gst.Pipeline?")
+        unported("ui_media_ops:254", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+        unported("ui_media_ops:255", "call Gst.Element.set_state on Gst.Pipeline?")
+        SetPipeline(.None)
+    }
+    dialog.CloseDialog()
+    if file.IsNull() || !file.QueryExists() return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = montage.Probe(file.GetUri()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const m = got.Clone()
+        w.Project().Checkpoint(i18n.TrIn("singularity-montage", "Record Voiceover"))
+        var bin montage.Bin = .None
+        for b in w.Project().Bins().Items() {
+            if b.Name() == i18n.TrIn("singularity-montage", "Voiceover") {
+                bin = b.Clone()
+            }
+        }
+        if bin.IsNull() {
+            bin = montage.NewBin(i18n.TrIn("singularity-montage", "Voiceover"))
+            w.Project().Bins().Add(bin.Clone())
+        }
+        m.SetBin(bin.IdValue())
+        w.Project().Media().Add(m.Clone())
+        w.Project().EmitMediaChanged()
+        w.Project().Commit()
+        var track Option<String> = .None
+        for t in w.Ctl().Seq().TracksOf(montage.TrackKind.Audio).Items() {
+            var free = true
+            for c in w.Ctl().Seq().OnTrack(t.IdValue()).Items() {
+                if c.Position() < start + m.Duration() && c.End() > start {
+                    free = false
+                }
+            }
+            if free && !t.Locked() {
+                track = .Some(t.IdValue())
+                break
+            }
+        }
+        if track.IsNone() {
+            track = .Some(w.Ctl().Edits().AddTrack(montage.TrackKind.Audio).IdValue())
+        }
+        const clips = w.Ctl().Edits().MakeMediaClips(m, 0, m.Duration(), .None, track)
+        for c in clips.Items() {
+            c.SetRole("dialogue")
+        }
+        const done = w.Ctl().Edits().Place(clips, start, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Recorded %s of voiceover."), montage.Clock(m.Duration())))
+        break
+    }
+    match failure {
+        Some(e): {
+            w.Say(e.Message)
+        }
+        None: {}
+    }
+}
+
+@threadlocal
+var waveLinkMonitorsKept cells.Map<String, platform.FileMonitor> = cells.NullMap<String, platform.FileMonitor>()
+
+fn WaveLinkMonitors() cells.Map<String, platform.FileMonitor> { waveLinkMonitorsKept.With(fn(value cells.Map<String, platform.FileMonitor>) cells.Map<String, platform.FileMonitor> { value.Clone() }) }
+
+fn SetWaveLinkMonitors(fresh cells.Map<String, platform.FileMonitor>) void {
+    waveLinkMonitorsKept.Edit(fn(&value cells.Map<String, platform.FileMonitor>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn WaveLinkSend(w MontageWindow) void {
+    const c = w.Ctl().Primary()
+    const t = w.Ctl().Seq().Track(c.Track()) if !c.IsNull() else montage.NoTrack()
+    if c.IsNull() || t.IsNull() || t.Kind() != montage.TrackKind.Audio || c.Media() == "" {
+        w.Say(i18n.TrIn("singularity-montage", "Select an audio clip to edit in Wave."))
+        return
+    }
+    const m = w.Project().FindMedia(c.Media())
+    if m.IsNull() return
+    const handle = i64.From(2) * montage.Second()
+    const from = values.MaxLong(0, c.InPoint() - handle)
+    const to = values.MinLong(m.Duration(), c.InPoint() + c.SourceSpan() + handle)
+    const dir = w.Session().Origin().GetParent().GetChild("Audio Edits") if !w.Session().Origin().IsNull() else platform.FileForPath(values.JoinPath([cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Music), values.HomeDirectory()), "Montage Audio Edits"]))
+    const clipId = c.IdValue()
+    const name = values.Replaced(w.Project().ClipLabel(c), "/", "-") + " (Wave).wav"
+    const uri = m.Uri()
+    const target = values.NewVar<platform.File>(platform.NoFile(), fn(value platform.File) platform.File { value.Clone() })
+    const dir2 = dir.Clone()
+    const target2 = target.Clone()
+    const name2 = strings.Copy(name)
+    const uri2 = strings.Copy(uri)
+    const w2 = w.Clone()
+    const clipId2 = strings.Copy(clipId)
+    const target3 = target.Clone()
+    const c2 = c.Clone()
+    TasksRun(w, i18n.TrIn("singularity-montage", "Preparing the clip for Wave"), NewWork(fn(p montage.Progress) void capture($dir2, $target2, $name2, $uri2, from, to) {
+        if !dir2.QueryExists() {
+            const got = platform.MakeDirectoryWithParents(dir2) else fault { panic(fault.Message) }
+        }
+        target2.Set(dir2.GetChild(name2))
+        const reader = montage.NewAudioReader(uri2, 48000)
+        const s0 = from * 48000 / montage.Second()
+        const s1 = to * 48000 / montage.Second()
+        const pipeline = unported("ui_media_ops:318", "cast from Gst.Element? to Gst.Pipeline")
+        const src = unported("ui_media_ops:319", "cast from Gst.Element? to Gst.App.Src")
+        unported("ui_media_ops:320", "assignment to Gst.App.Src.caps")
+        unported("ui_media_ops:321", "call Gst.Element.set_state on Gst.Pipeline")
+        const buf = samples.NewSingles(48000 * 2)
+        var s = s0
+        while s < s1 {
+            const n = values.IntOfI64(values.MinLong(48000, s1 - s))
+            const done = reader.Read(s, n, buf) else fault { panic(fault.Message) }
+            discard done
+            const bytes = values.NewOctets(n * 8)
+            unported("ui_media_ops:327", "function GLib.Memory.copy")
+            const gb = unported("ui_media_ops:328", "new Gst.Buffer (Gst.Buffer.wrapped)")
+            unported("ui_media_ops:329", "assignment to Gst.Buffer.pts")
+            unported("ui_media_ops:330", "assignment to Gst.Buffer.duration")
+            unported("ui_media_ops:331", "call Gst.App.Src.push_buffer on Gst.App.Src")
+            discard p.Call(values.RealOfI64(s - s0) / values.RealOfI64(s1 - s0))
+            s = s + 48000
+        }
+        unported("ui_media_ops:334", "emission of Gst.App.Src.end_of_stream")
+        unported("ui_media_ops:335", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+        unported("ui_media_ops:336", "call Gst.Element.set_state on Gst.Pipeline")
+        reader.Close()
+    }), NewDone(fn(err Option<String>) void capture($w2, $clipId2, $target3, $c2, from) {
+        if !err.IsNone() {
+            w2.Say(cells.OrEmpty(err))
+            return
+        }
+        Relink(w2, clipId2, target3.Get(), c2.InPoint() - from)
+        WaveLinkWatch(w2, clipId2, target3.Get(), c2.InPoint() - from)
+        Launch(w2, target3.Get())
+    }))
+}
+
+fn Launch(w MontageWindow, f platform.File) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const wave = unported("ui_media_ops:351", "new GLib.DesktopAppInfo (GLib.DesktopAppInfo)")
+        if !wave.IsNull() {
+            const list = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+            list.Add(f.Clone())
+            unported("ui_media_ops:355", "call GLib.AppInfo.launch on GLib.DesktopAppInfo")
+            w.Say(i18n.TrIn("singularity-montage", "Opened in Wave. Save there and the clip updates here."))
+            return
+        }
+        const app = unported("ui_media_ops:359", "function GLib.AppInfo.get_default_for_type")
+        if app.IsNone() {
+            w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No audio editor is installed. The file is in %s."), cells.OrEmpty(f.GetParent().GetPath())))
+            return
+        }
+        const list = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+        list.Add(f.Clone())
+        unported("ui_media_ops:366", "call GLib.AppInfo.launch on GLib.AppInfo?")
+        w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Opened in %s. Save there and the clip updates here."), unported("ui_media_ops:367", "call GLib.AppInfo.get_display_name on GLib.AppInfo?")))
+        break
+    }
+    match failure {
+        Some(e): {
+            w.Say(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn Relink(w MontageWindow, clipId String, f platform.File, offset i64) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = montage.Probe(f.GetUri()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        var m = got.Clone()
+        const c = w.Ctl().Seq().Clip(clipId)
+        if c.IsNull() return
+        w.Project().Checkpoint(i18n.TrIn("singularity-montage", "Relink to Wave Edit"))
+        const existing = w.Project().MediaByUri(m.Uri())
+        if !existing.IsNull() {
+            existing.SetDuration(m.Duration())
+            m = existing.Clone()
+        } else {
+            w.Project().Media().Add(m.Clone())
+        }
+        for l in w.Ctl().Seq().Linked(c).Items() {
+            const lt = w.Ctl().Seq().Track(l.Track())
+            if lt.IsNull() || lt.Kind() != montage.TrackKind.Audio || l.IdValue() != c.IdValue() continue
+            l.SetMedia(m.IdValue())
+            l.SetInPoint(offset)
+            l.Params().Texts().Set("wave-file", f.GetUri())
+        }
+        w.Project().EmitMediaChanged()
+        w.Project().Commit()
+        break
+    }
+    match failure {
+        Some(e): {
+            w.Say(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn WaveLinkWatch(w MontageWindow, clipId String, f platform.File, offset i64) void {
+    if WaveLinkMonitors().IsNull() {
+        SetWaveLinkMonitors(cells.TextMap<platform.FileMonitor>(fn(value platform.FileMonitor) platform.FileMonitor { value.Clone() }))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MonitorFile(f, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const monitor = got.Clone()
+        unported("ui_media_ops:404", "signal GLib.FileMonitor.changed")
+        WaveLinkMonitors().Set(strings.Copy(clipId), monitor.Clone())
+        break
+    }
+}

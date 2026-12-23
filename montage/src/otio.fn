@@ -1,0 +1,722 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.keyframes
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+fn Rational(b jsondoc.Builder, name String, t i64, rate f64) void {
+    b.SetMemberName(name)
+    b.BeginObject()
+    S(b, "OTIO_SCHEMA", "RationalTime.1")
+    D(b, "rate", rate)
+    D(b, "value", numeric.Round(values.RealOfI64(t) * rate / values.RealOfI64(Second()) * 1000.0) / 1000.0)
+    b.EndObject()
+}
+
+fn Range(b jsondoc.Builder, name String, start i64, duration i64, rate f64) void {
+    b.SetMemberName(name)
+    b.BeginObject()
+    S(b, "OTIO_SCHEMA", "TimeRange.1")
+    Rational(b, "start_time", start, rate)
+    Rational(b, "duration", duration, rate)
+    b.EndObject()
+}
+
+fn ColorName(c i32) String {
+    const names = cells.TextsOf(["PURPLE", "RED", "ORANGE", "YELLOW", "GREEN", "MAGENTA", "CYAN", "PINK"])
+    return names.At(numeric.ClampInt(c, 0, 7))
+}
+
+fn ColorIndex(name String) i32 {
+    const names = cells.TextsOf(["PURPLE", "RED", "ORANGE", "YELLOW", "GREEN", "MAGENTA", "CYAN", "PINK"])
+    for i in range(0, names.Size(), 1) {
+        if names.At(i) == values.Up(name) return i
+    }
+    return 0
+}
+
+fn Marker(b jsondoc.Builder, m Marker, rate f64) void {
+    b.BeginObject()
+    S(b, "OTIO_SCHEMA", "Marker.2")
+    S(b, "name", m.Name())
+    S(b, "comment", m.Comment())
+    S(b, "color", "YELLOW" if m.Kind() == "chapter" else ColorName(m.Color()))
+    Range(b, "marked_range", m.Time(), m.Duration(), rate)
+    b.SetMemberName("metadata")
+    b.BeginObject()
+    b.SetMemberName("montage")
+    b.BeginObject()
+    S(b, "kind", m.Kind())
+    b.EndObject()
+    b.EndObject()
+    b.EndObject()
+}
+
+fn TransitionType(kind String) String {
+    if kind == "dissolve" || kind == "additive" || kind == "constant-gain" return "SMPTE_Dissolve"
+    return "Custom_Transition"
+}
+
+fn OtioWrite(p Project, s Sequence) String {
+    const b = jsondoc.NewBuilder()
+    WriteTimeline(b, p, s)
+    return JsWrite(b.GetRoot(), true)
+}
+
+fn WriteTimeline(b jsondoc.Builder, p Project, s Sequence) void {
+    const rate = f64.From(s.FpsN()) / f64.From(s.FpsD())
+    b.BeginObject()
+    S(b, "OTIO_SCHEMA", "Timeline.1")
+    S(b, "name", s.Name())
+    Rational(b, "global_start_time", 0, rate)
+    b.SetMemberName("metadata")
+    b.BeginObject()
+    b.SetMemberName("montage")
+    b.BeginObject()
+    I(b, "width", i64.From(s.Width()))
+    I(b, "height", i64.From(s.Height()))
+    I(b, "fps-n", i64.From(s.FpsN()))
+    I(b, "fps-d", i64.From(s.FpsD()))
+    S(b, "color-space", s.ColorSpace())
+    S(b, "id", s.IdValue())
+    b.EndObject()
+    b.EndObject()
+    b.SetMemberName("tracks")
+    WriteStack(b, p, s, rate, "tracks", 0, s.Duration())
+    b.EndObject()
+}
+
+fn WriteStack(b jsondoc.Builder, p Project, s Sequence, rate f64, name String, start i64, duration i64) void {
+    b.BeginObject()
+    S(b, "OTIO_SCHEMA", "Stack.1")
+    S(b, "name", name)
+    b.SetMemberName("source_range")
+    if start > 0 || duration != s.Duration() {
+        b.BeginObject()
+        S(b, "OTIO_SCHEMA", "TimeRange.1")
+        Rational(b, "start_time", start, rate)
+        Rational(b, "duration", duration, rate)
+        b.EndObject()
+    } else {
+        b.AddNullValue()
+    }
+    b.SetMemberName("markers")
+    b.BeginArray()
+    for m in s.Markers().Items() {
+        Marker(b, m, rate)
+    }
+    b.EndArray()
+    b.SetMemberName("effects")
+    b.BeginArray()
+    b.EndArray()
+    b.SetMemberName("metadata")
+    b.BeginObject()
+    b.EndObject()
+    b.SetMemberName("children")
+    b.BeginArray()
+    for t in s.Tracks().Items() {
+        if t.Kind() == TrackKind.Subtitle continue
+        OtioWriteTrack(b, p, s, t, rate)
+    }
+    b.EndArray()
+    b.EndObject()
+}
+
+fn OtioWriteTrack(b jsondoc.Builder, p Project, s Sequence, t Track, rate f64) void {
+    b.BeginObject()
+    S(b, "OTIO_SCHEMA", "Track.1")
+    S(b, "name", t.Name())
+    S(b, "kind", "Audio" if t.Kind() == TrackKind.Audio else "Video")
+    F(b, "enabled", !t.Muted() if t.Kind() == TrackKind.Audio else t.Visible())
+    b.SetMemberName("source_range")
+    b.AddNullValue()
+    b.SetMemberName("markers")
+    b.BeginArray()
+    b.EndArray()
+    b.SetMemberName("effects")
+    b.BeginArray()
+    b.EndArray()
+    b.SetMemberName("metadata")
+    b.BeginObject()
+    b.SetMemberName("montage")
+    t.Write(b)
+    b.EndObject()
+    b.SetMemberName("children")
+    b.BeginArray()
+    var cursor i64 = 0
+    var previous = NoClip()
+    for c in s.OnTrack(t.IdValue()).Items() {
+        if c.Position() > cursor {
+            b.BeginObject()
+            S(b, "OTIO_SCHEMA", "Gap.1")
+            S(b, "name", "")
+            Range(b, "source_range", 0, c.Position() - cursor, rate)
+            b.SetMemberName("effects")
+            b.BeginArray()
+            b.EndArray()
+            b.SetMemberName("markers")
+            b.BeginArray()
+            b.EndArray()
+            b.SetMemberName("metadata")
+            b.BeginObject()
+            b.EndObject()
+            b.EndObject()
+            previous = NoClip()
+        }
+        const tr = s.TransitionBetween(previous.IdValue(), c.IdValue()) if !previous.IsNull() else NoTransition()
+        if !tr.IsNull() {
+            const start = tr.StartAt(c.Position())
+            b.BeginObject()
+            S(b, "OTIO_SCHEMA", "Transition.1")
+            S(b, "name", tr.Kind())
+            S(b, "transition_type", TransitionType(tr.Kind()))
+            Rational(b, "in_offset", c.Position() - start, rate)
+            Rational(b, "out_offset", start + tr.Duration() - c.Position(), rate)
+            b.SetMemberName("metadata")
+            b.BeginObject()
+            b.SetMemberName("montage")
+            tr.Write(b)
+            b.EndObject()
+            b.EndObject()
+        }
+        WriteClip(b, p, s, c, rate)
+        cursor = c.End()
+        previous = c.Clone()
+    }
+    b.EndArray()
+    b.EndObject()
+}
+
+fn WriteClip(b jsondoc.Builder, p Project, s Sequence, c Clip, rate f64) void {
+    if c.Kind() == ClipKind.Sequence {
+        const n = p.FindSequence(c.Sequence())
+        if !n.IsNull() {
+            WriteStack(b, p, n, rate, n.Name(), c.InPoint(), c.Duration())
+            return
+        }
+    }
+    b.BeginObject()
+    S(b, "OTIO_SCHEMA", "Clip.2")
+    S(b, "name", p.ClipLabel(c))
+    F(b, "enabled", c.Enabled())
+    const span = c.SourceSpan()
+    Range(b, "source_range", c.InPoint(), c.Duration() if c.SpeedChanged() else span, rate)
+    b.SetMemberName("media_references")
+    b.BeginObject()
+    b.SetMemberName("DEFAULT_MEDIA")
+    b.BeginObject()
+    const m = p.FindMedia(c.Media())
+    if c.Kind() == ClipKind.Media && !m.IsNull() {
+        S(b, "OTIO_SCHEMA", "ExternalReference.1")
+        S(b, "name", m.Name())
+        S(b, "target_url", m.Uri())
+        if !m.Still() {
+            Range(b, "available_range", 0, m.Duration(), rate)
+        }
+    } else {
+        if c.Kind() == ClipKind.Color || c.Kind() == ClipKind.Title || c.Kind() == ClipKind.Adjustment {
+            S(b, "OTIO_SCHEMA", "GeneratorReference.1")
+            S(b, "name", c.Kind().Key())
+            S(b, "generator_kind", "SolidColor" if c.Kind() == ClipKind.Color else ("Title" if c.Kind() == ClipKind.Title else "Adjustment"))
+            b.SetMemberName("parameters")
+            b.BeginObject()
+            if c.Kind() == ClipKind.Color {
+                S(b, "color", c.Color())
+            }
+            if c.Kind() == ClipKind.Title && !c.Title().IsNull() && c.Title().Layers().Size() > 0 {
+                S(b, "text", Expand(c.Title().Layers().At(0).Text(), c.Title()))
+            }
+            b.EndObject()
+        } else {
+            S(b, "OTIO_SCHEMA", "MissingReference.1")
+            S(b, "name", "")
+        }
+    }
+    b.SetMemberName("metadata")
+    b.BeginObject()
+    b.EndObject()
+    b.EndObject()
+    b.EndObject()
+    S(b, "active_media_reference_key", "DEFAULT_MEDIA")
+    b.SetMemberName("effects")
+    b.BeginArray()
+    if c.SpeedChanged() && !values.ValueOr<keyframes.AnimatedValue>(c.Params().Values().Get("speed"), keyframes.NoAnimatedValue()).Animated() {
+        b.BeginObject()
+        S(b, "OTIO_SCHEMA", "LinearTimeWarp.1")
+        S(b, "name", "speed")
+        S(b, "effect_name", "LinearTimeWarp")
+        D(b, "time_scalar", c.Params().GetValue("speed", c.InPoint(), 100.0) / 100.0 * f64.From(-1 if c.Reverse() else 1))
+        b.EndObject()
+    }
+    for e in c.Effects().Items() {
+        b.BeginObject()
+        S(b, "OTIO_SCHEMA", "Effect.1")
+        S(b, "name", e.Type())
+        S(b, "effect_name", e.Type())
+        b.SetMemberName("metadata")
+        b.BeginObject()
+        b.EndObject()
+        b.EndObject()
+    }
+    b.EndArray()
+    b.SetMemberName("markers")
+    b.BeginArray()
+    for mk in c.Markers().Items() {
+        const shifted = mk.Copy()
+        shifted.SetTime(mk.Time() + c.InPoint())
+        Marker(b, shifted, rate)
+    }
+    b.EndArray()
+    b.SetMemberName("metadata")
+    b.BeginObject()
+    b.SetMemberName("montage")
+    c.Write(b)
+    if !m.IsNull() {
+        b.SetMemberName("montage_media")
+        m.Write(b)
+    }
+    b.EndObject()
+    b.EndObject()
+}
+
+fn OtioRt(o jsondoc.Object, fallbackRate f64) i64 {
+    if o.IsNull() return 0
+    const rate = Num(o, "rate", fallbackRate)
+    const valueValue = Num(o, "value", 0.0)
+    return values.LongOfF64(numeric.Round(valueValue / numeric.Max(1e-9, rate) * values.RealOfI64(Second())))
+}
+
+fn RtRate(o jsondoc.Object, fallback f64) f64 {
+    return Num(o, "rate", fallback) if !o.IsNull() else fallback
+}
+
+fn TrRange(o jsondoc.Object, &start i64, &duration i64) void {
+    duration = 0
+    start = (duration + 0)
+    if o.IsNull() return
+    start = OtioRt(Obj(o, "start_time"), 25.0)
+    duration = OtioRt(Obj(o, "duration"), 25.0)
+}
+
+fn OtioRead(text String, origin platform.File) Result<Project, values.Fault> {
+    const got = JsParse(text) else fault { return .Err(fault) }
+    const root = got.Clone()
+    const schema = Str(root, "OTIO_SCHEMA", "")
+    const p = NewProject()
+    p.Sequences().Clear()
+    if strings.StartsWith(schema, "SerializableCollection") {
+        for child in Objects(root, "children").Items() {
+            if strings.StartsWith(Str(child, "OTIO_SCHEMA", ""), "Timeline") {
+                discard ReadTimeline(p, child, origin)
+            }
+        }
+    } else {
+        if strings.StartsWith(schema, "Timeline") {
+            discard ReadTimeline(p, root, origin)
+        } else {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This OpenTimelineIO file has no timeline.")))
+        }
+    }
+    if p.Sequences().Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This OpenTimelineIO file has no timeline.")))
+    }
+    p.SetActive(p.Sequences().At(0).IdValue())
+    return .Ok(p)
+}
+
+fn ReadTimeline(p Project, o jsondoc.Object, origin platform.File) Sequence {
+    const s = NewSequence(Str(o, "name", i18n.TrIn("singularity-montage", "Imported Timeline")))
+    const meta = Obj(o, "metadata")
+    const mm = Obj(meta, "montage") if !meta.IsNull() else jsondoc.NoObject()
+    const rate = RtRate(Obj(o, "global_start_time"), 25.0)
+    if !mm.IsNull() {
+        s.SetWidth(values.IntOfI64(Integer(mm, "width", 1920)))
+        s.SetHeight(values.IntOfI64(Integer(mm, "height", 1080)))
+        s.SetFpsN(values.IntOfI64(Integer(mm, "fps-n", 25)))
+        s.SetFpsD(values.IntOfI64(Integer(mm, "fps-d", 1)))
+        s.SetColorSpace(Str(mm, "color-space", "rec709"))
+    } else {
+        SetRate(s, rate)
+    }
+    p.Sequences().Add(s.Clone())
+    const stack = Obj(o, "tracks")
+    if !stack.IsNull() {
+        ReadStack(p, s, stack, origin)
+    }
+    return s
+}
+
+fn SetRate(s Sequence, rate f64) void {
+    if numeric.Abs(rate - 29.97) < 0.01 {
+        s.SetFpsN(30000)
+        s.SetFpsD(1001)
+    } else {
+        if numeric.Abs(rate - 23.976) < 0.01 {
+            s.SetFpsN(24000)
+            s.SetFpsD(1001)
+        } else {
+            if numeric.Abs(rate - 59.94) < 0.01 {
+                s.SetFpsN(60000)
+                s.SetFpsD(1001)
+            } else {
+                s.SetFpsN(numeric.MaxInt(1, values.IntOfF64(numeric.Round(rate))))
+                s.SetFpsD(1)
+            }
+        }
+    }
+}
+
+fn ReadStack(p Project, s Sequence, stack jsondoc.Object, origin platform.File) void {
+    for m in Objects(stack, "markers").Items() {
+        s.Markers().Add(ReadMarker(m, 0))
+    }
+    var vcount = 0
+    var acount = 0
+    for to in Objects(stack, "children").Items() {
+        const schema = Str(to, "OTIO_SCHEMA", "")
+        if !strings.StartsWith(schema, "Track") continue
+        const audio = Str(to, "kind", "") == "Audio"
+        var t = NoTrack()
+        const tm = Obj(to, "metadata")
+        const mt = Obj(tm, "montage") if !tm.IsNull() else jsondoc.NoObject()
+        if !mt.IsNull() {
+            t = TrackRead(mt)
+        } else {
+            t = NewTrack(Str(to, "name", "A" + format.I32(acount + 1) if audio else "V" + format.I32(vcount + 1)), TrackKind.Audio if audio else TrackKind.Video)
+            if !Flag(to, "enabled", true) {
+                if audio {
+                    t.SetMuted(true)
+                } else {
+                    t.SetVisible(false)
+                }
+            }
+        }
+        if t.Name() == "" {
+            t.SetName("A" + format.I32(acount + 1) if audio else "V" + format.I32(vcount + 1))
+        }
+        if !s.Track(t.IdValue()).IsNull() {
+            t.SetIdValue(NewId())
+        }
+        if audio {
+            acount += 1
+        } else {
+            vcount += 1
+        }
+        s.Tracks().Add(t.Clone())
+        OtioReadTrack(p, s, t, to, origin)
+    }
+    if vcount == 0 {
+        s.Tracks().Insert(0, NewTrack("V1", TrackKind.Video))
+    }
+    if acount == 0 {
+        s.Tracks().Add(NewTrack("A1", TrackKind.Audio))
+    }
+    const v = cells.Handles<Track>()
+    const a = cells.Handles<Track>()
+    for t in s.Tracks().Items() {
+        if t.Kind() == TrackKind.Audio {
+            a.Add(t.Clone())
+        } else {
+            v.Add(t.Clone())
+        }
+    }
+    s.Tracks().Clear()
+    s.Tracks().AddAll(v)
+    s.Tracks().AddAll(a)
+}
+
+fn ReadMarker(o jsondoc.Object, offset i64) Marker {
+    var start i64 = 0
+    var duration i64 = 0
+    TrRange(Obj(o, "marked_range"), &start, &duration)
+    const m = NewMarker(start + offset, Str(o, "name", ""))
+    m.SetDuration(duration)
+    m.SetComment(Str(o, "comment", ""))
+    m.SetColor(ColorIndex(Str(o, "color", "PURPLE")))
+    const meta = Obj(o, "metadata")
+    const mm = Obj(meta, "montage") if !meta.IsNull() else jsondoc.NoObject()
+    if !mm.IsNull() {
+        m.SetKind(Str(mm, "kind", "comment"))
+    }
+    return m
+}
+
+fn MediaFor(p Project, url String, name String, available i64, origin platform.File) MediaItem {
+    var uri = strings.Copy(url)
+    if platform.UriPeekScheme(url).IsNone() {
+        const baseDir = origin.GetParent() if !origin.IsNull() else platform.NoFile()
+        uri = platform.FileForPath(url).GetUri() if strings.StartsWith(url, "/") || baseDir.IsNull() else baseDir.ResolveRelativePath(url).GetUri()
+    }
+    const existing = p.MediaByUri(uri)
+    if !existing.IsNull() return existing
+    var m = NoMediaItem()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = Probe(uri) else fault {
+            failure = .Some(fault)
+            break
+        }
+        m = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            m = NewMediaItem()
+            m.SetUri(strings.Copy(uri))
+            m.SetName(cells.OrEmpty(.Some(strings.Copy(name)) if name != "" else values.EitherText(platform.FileForUri(uri).GetBasename(), .Some(strings.Copy(uri)))))
+            m.SetDuration(available if available > 0 else i64.From(3600) * Second())
+            m.SetHasVideo(true)
+            m.SetHasAudio(true)
+            m.SetWidth(1920)
+            m.SetHeight(1080)
+        }
+        None: {}
+    }
+    p.Media().Add(m.Clone())
+    return m
+}
+
+fn OtioReadTrack(p Project, s Sequence, t Track, to jsondoc.Object, origin platform.File) void {
+    var cursor i64 = 0
+    var previous = NoClip()
+    var pendingTransition = jsondoc.NoObject()
+    for item in Objects(to, "children").Items() {
+        const schema = Str(item, "OTIO_SCHEMA", "")
+        if strings.StartsWith(schema, "Gap") {
+            var st i64 = 0
+            var du i64 = 0
+            TrRange(Obj(item, "source_range"), &st, &du)
+            cursor += du
+            previous = NoClip()
+            continue
+        }
+        if strings.StartsWith(schema, "Transition") {
+            pendingTransition = item.Clone()
+            continue
+        }
+        var c = NoClip()
+        if strings.StartsWith(schema, "Stack") {
+            const nested = NewSequence(Str(item, "name", i18n.TrIn("singularity-montage", "Nested")))
+            nested.SetWidth(s.Width())
+            nested.SetHeight(s.Height())
+            nested.SetFpsN(s.FpsN())
+            nested.SetFpsD(s.FpsD())
+            p.Sequences().Add(nested.Clone())
+            ReadStack(p, nested, item, origin)
+            c = NewClip()
+            c.SetKind(ClipKind.Sequence)
+            c.SetSequence(nested.IdValue())
+            var st i64 = 0
+            var du i64 = 0
+            TrRange(Obj(item, "source_range"), &st, &du)
+            c.SetInPoint(st)
+            c.SetDuration(du if du > 0 else nested.Duration())
+        } else {
+            if strings.StartsWith(schema, "Clip") {
+                c = ReadClip(p, item, origin)
+            }
+        }
+        if c.IsNull() || c.Duration() <= 0 continue
+        c.SetTrack(t.IdValue())
+        c.SetPosition(cursor)
+        if !s.Clip(c.IdValue()).IsNull() {
+            c.SetIdValue(NewId())
+        }
+        s.Clips().Add(c.Clone())
+        if !pendingTransition.IsNull() {
+            var tr = NewTransition()
+            const tm = Obj(pendingTransition, "metadata")
+            const mt = Obj(tm, "montage") if !tm.IsNull() else jsondoc.NoObject()
+            if !mt.IsNull() {
+                tr = TransitionRead(mt)
+            }
+            const inOff = OtioRt(Obj(pendingTransition, "in_offset"), 25.0)
+            const outOff = OtioRt(Obj(pendingTransition, "out_offset"), 25.0)
+            tr.SetIdValue(NewId())
+            tr.SetTrack(t.IdValue())
+            tr.SetFromClip(previous.IdValue() if !previous.IsNull() else "")
+            tr.SetToClip(c.IdValue())
+            tr.SetDuration(inOff + outOff)
+            tr.SetAlign(0 if inOff == outOff else (-1 if inOff > outOff else 1))
+            if mt.IsNull() {
+                tr.SetKind("dissolve" if Str(pendingTransition, "transition_type", "") == "SMPTE_Dissolve" else "dissolve")
+            }
+            if tr.Duration() > 0 {
+                s.Transitions().Add(tr.Clone())
+            }
+            pendingTransition = jsondoc.NoObject()
+        }
+        cursor += c.Duration()
+        previous = c.Clone()
+    }
+}
+
+fn ReadClip(p Project, o jsondoc.Object, origin platform.File) Clip {
+    const meta = Obj(o, "metadata")
+    const mc = Obj(meta, "montage") if !meta.IsNull() else jsondoc.NoObject()
+    var st i64 = 0
+    var du i64 = 0
+    TrRange(Obj(o, "source_range"), &st, &du)
+    if !mc.IsNull() {
+        const c = ClipRead(mc)
+        const mm = Obj(meta, "montage_media")
+        if !mm.IsNull() && c.Media() != "" {
+            const media = MediaItemRead(mm)
+            const existing = p.MediaByUri(media.Uri())
+            if !existing.IsNull() {
+                c.SetMedia(existing.IdValue())
+            } else {
+                if p.FindMedia(media.IdValue()).IsNull() {
+                    p.Media().Add(media.Clone())
+                }
+            }
+        }
+        return c
+    }
+    const c = NewClip()
+    c.SetName(Str(o, "name", ""))
+    c.SetEnabled(Flag(o, "enabled", true))
+    c.SetInPoint(st)
+    c.SetDuration(du)
+    const refs = Obj(o, "media_references")
+    const key = Str(o, "active_media_reference_key", "DEFAULT_MEDIA")
+    const r = Obj(refs, key) if !refs.IsNull() else Obj(o, "media_reference")
+    if r.IsNull() return NoClip()
+    const rs = Str(r, "OTIO_SCHEMA", "")
+    if strings.StartsWith(rs, "ExternalReference") {
+        var ast i64 = 0
+        var adu i64 = 0
+        TrRange(Obj(r, "available_range"), &ast, &adu)
+        const m = MediaFor(p, Str(r, "target_url", ""), Str(r, "name", ""), adu, origin)
+        c.SetMedia(m.IdValue())
+        if ast > 0 {
+            c.SetInPoint(c.InPoint() - ast)
+        }
+        if c.InPoint() < 0 {
+            c.SetInPoint(0)
+        }
+    } else {
+        if strings.StartsWith(rs, "GeneratorReference") {
+            const kind = Str(r, "generator_kind", "")
+            const par = Obj(r, "parameters")
+            if kind == "SolidColor" {
+                c.SetKind(ClipKind.Color)
+                if !par.IsNull() {
+                    c.SetColor(Str(par, "color", "#000000ff"))
+                }
+            } else {
+                c.SetKind(ClipKind.Title)
+                c.SetTitle(Builtin().At(0).Data().Copy())
+                c.Title().Fields().Set("title", Str(par, "text", c.Name()) if !par.IsNull() else c.Name())
+            }
+        } else {
+            return NoClip()
+        }
+    }
+    for e in Objects(o, "effects").Items() {
+        if strings.StartsWith(Str(e, "OTIO_SCHEMA", ""), "LinearTimeWarp") {
+            const scalar = Num(e, "time_scalar", 1.0)
+            if scalar < 0.0 {
+                c.SetReverse(true)
+            }
+            c.Params().Ensure("speed", 100.0).SetValue(numeric.Abs(scalar) * 100.0)
+            c.SetDuration(values.LongOfF64(values.RealOfI64(du) / numeric.Max(0.01, numeric.Abs(scalar))))
+        }
+    }
+    for mk in Objects(o, "markers").Items() {
+        const m = ReadMarker(mk, -c.InPoint())
+        c.Markers().Add(m.Clone())
+    }
+    return c
+}
+
+fn WriteBundle(p Project, s Sequence, file platform.File) Result<bool, values.Fault> {
+    const zip = NewZipArchive()
+    const done = zip.AddText("version.txt", "1.0.0", false) else fault { return .Err(fault) }
+    discard done
+    const copy = p.Duplicate()
+    const seq = copy.FindSequence(s.IdValue())
+    const used = cells.TextSet()
+    for c in seq.Clips().Items() {
+        if c.Media() != "" {
+            discard used.Add(c.Media())
+        }
+    }
+    for id in used.Keys().Items() {
+        const m = copy.FindMedia(id)
+        if m.IsNull() || m.Kind() != "file" continue
+        const src = platform.FileForUri(m.Uri())
+        if !src.QueryExists() continue
+        var data = values.NoOctets()
+        const got = src.LoadContents() else fault { return .Err(fault) }
+        data = got
+        const name = "media/" + m.IdValue() + "-" + cells.OrEmpty(src.GetBasename())
+        const done2 = zip.Add(name, data, false) else fault { return .Err(fault) }
+        discard done2
+        m.SetUri(strings.Copy(name))
+    }
+    const done2 = zip.AddText("content.otio", OtioWrite(copy, seq), true) else fault { return .Err(fault) }
+    discard done2
+    const done3 = zip.Save(file) else fault { return .Err(fault) }
+    discard done3
+    .Ok(true)
+}
+
+fn ReadBundle(file platform.File, extractDir platform.File) Result<Project, values.Fault> {
+    const got = ZipArchiveRead(file) else fault { return .Err(fault) }
+    const zip = got.Clone()
+    const got2 = zip.Text("content.otio") else fault { return .Err(fault) }
+    const content = cells.CopyOption(got2)
+    if content.IsNone() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The bundle has no content.otio.")))
+    }
+    if !extractDir.QueryExists() {
+        const got3 = platform.MakeDirectoryWithParents(extractDir) else fault { return .Err(fault) }
+    }
+    for name in zip.Names().Keys().Items() {
+        if !strings.StartsWith(name, "media/") || strings.Contains(name, "..") continue
+        const target = extractDir.ResolveRelativePath(name)
+        const parent = target.GetParent()
+        if !parent.QueryExists() {
+            const got3 = platform.MakeDirectoryWithParents(parent) else fault { return .Err(fault) }
+        }
+        const got3 = zip.Get(name) else fault { return .Err(fault) }
+        const got4 = target.ReplaceContents(got3) else fault { return .Err(fault) }
+    }
+    const got3 = OtioRead(cells.OrEmpty(content), extractDir.GetChild("content.otio")) else fault { return .Err(fault) }
+    return .Ok(got3.Clone())
+}
+
+fn InterchangeMerge(into Project, from Project) void {
+    into.Checkpoint(i18n.TrIn("singularity-montage", "Import Timeline"))
+    const mediaMap = cells.TextTable()
+    for m in from.Media().Items() {
+        const existing = into.MediaByUri(m.Uri())
+        if !existing.IsNull() {
+            mediaMap.Set(m.IdValue(), existing.IdValue())
+        } else {
+            into.Media().Add(m.Clone())
+            mediaMap.Set(m.IdValue(), m.IdValue())
+        }
+    }
+    for s in from.Sequences().Items() {
+        for c in s.Clips().Items() {
+            if mediaMap.Has(c.Media()) {
+                c.SetMedia(cells.OrEmpty(mediaMap.Get(c.Media())))
+            }
+        }
+        if !into.FindSequence(s.IdValue()).IsNull() {
+            s.SetIdValue(NewId())
+        }
+        into.Sequences().Add(s.Clone())
+    }
+    into.SetActive(from.Sequences().At(0).IdValue())
+    into.EmitMediaChanged()
+    into.Commit()
+}

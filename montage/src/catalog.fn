@@ -1,0 +1,440 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.keyframes
+import sinty.values
+import std.text as strings
+
+struct paramSpecData {
+    name String
+    label String
+    min f64
+    max f64
+    fallback f64
+    step f64
+    unit String
+}
+
+struct ParamSpec implements cells.Handle<ParamSpec> {
+    cell cells.Cell<paramSpecData>
+
+    fn Clone(self) ParamSpec { ParamSpec { cell = self.cell.Clone() } }
+
+    fn Same(self, other ParamSpec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data paramSpecData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data paramSpecData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data paramSpecData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data paramSpecData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Min(self) f64 { cells.Read(self.cell, fn(data paramSpecData) f64 { data.min }) }
+
+    fn SetMin(self, value f64) void { self.cell.Edit(fn(&data paramSpecData) void capture(value) { data.min = value }) }
+
+    fn Max(self) f64 { cells.Read(self.cell, fn(data paramSpecData) f64 { data.max }) }
+
+    fn SetMax(self, value f64) void { self.cell.Edit(fn(&data paramSpecData) void capture(value) { data.max = value }) }
+
+    fn Fallback(self) f64 { cells.Read(self.cell, fn(data paramSpecData) f64 { data.fallback }) }
+
+    fn SetFallback(self, value f64) void { self.cell.Edit(fn(&data paramSpecData) void capture(value) { data.fallback = value }) }
+
+    fn Step(self) f64 { cells.Read(self.cell, fn(data paramSpecData) f64 { data.step }) }
+
+    fn SetStep(self, value f64) void { self.cell.Edit(fn(&data paramSpecData) void capture(value) { data.step = value }) }
+
+    fn Unit(self) String { cells.Read(self.cell, fn(data paramSpecData) String { strings.Copy(data.unit) }) }
+
+    fn SetUnit(self, value String) void { self.cell.Edit(fn(&data paramSpecData) void capture(value) { data.unit = strings.Copy(value) }) }
+}
+
+fn NoParamSpec() ParamSpec { ParamSpec { cell = cells.NullCell<paramSpecData>() } }
+
+fn paramSpecFields() paramSpecData {
+
+    paramSpecData {
+        name = ""
+        label = ""
+        min = 0.0
+        max = 0.0
+        fallback = 0.0
+        step = 0.0
+        unit = ""
+    }
+}
+
+fn freshParamSpec() ParamSpec {
+
+    ParamSpec { cell = cells.NewCell(paramSpecFields()) }
+}
+
+fn NewParamSpec(name String, label String, min f64, max f64, fallback f64, step f64, unit String) ParamSpec {
+    const made = freshParamSpec()
+    made.SetName(strings.Copy(name))
+    made.SetLabel(strings.Copy(label))
+    made.SetMin(min)
+    made.SetMax(max)
+    made.SetFallback(fallback)
+    made.SetStep(step)
+    made.SetUnit(strings.Copy(unit))
+    made
+}
+
+struct textSpecData {
+    name String
+    label String
+    kind String
+    fallback String
+    choices cells.List<String>
+}
+
+struct TextSpec implements cells.Handle<TextSpec> {
+    cell cells.Cell<textSpecData>
+
+    fn Clone(self) TextSpec { TextSpec { cell = self.cell.Clone() } }
+
+    fn Same(self, other TextSpec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data textSpecData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data textSpecData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data textSpecData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data textSpecData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data textSpecData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data textSpecData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Fallback(self) String { cells.Read(self.cell, fn(data textSpecData) String { strings.Copy(data.fallback) }) }
+
+    fn SetFallback(self, value String) void { self.cell.Edit(fn(&data textSpecData) void capture(value) { data.fallback = strings.Copy(value) }) }
+
+    fn Choices(self) cells.List<String> { cells.Read(self.cell, fn(data textSpecData) cells.List<String> { data.choices.Clone() }) }
+
+    fn SetChoices(self, value cells.List<String>) void { self.cell.Edit(fn(&data textSpecData) void capture(value) { data.choices = value.Clone() }) }
+}
+
+fn NoTextSpec() TextSpec { TextSpec { cell = cells.NullCell<textSpecData>() } }
+
+fn textSpecFields() textSpecData {
+
+    textSpecData {
+        name = ""
+        label = ""
+        kind = ""
+        fallback = ""
+        choices = cells.NullList<String>()
+    }
+}
+
+fn freshTextSpec() TextSpec {
+
+    TextSpec { cell = cells.NewCell(textSpecFields()) }
+}
+
+fn NewTextSpec(name String, label String, kind String, fallback String, choices cells.List<String>) TextSpec {
+    const made = freshTextSpec()
+    made.SetName(strings.Copy(name))
+    made.SetLabel(strings.Copy(label))
+    made.SetKind(strings.Copy(kind))
+    made.SetFallback(strings.Copy(fallback))
+    made.SetChoices(choices.Copy())
+    made
+}
+
+struct effectInfoData {
+    typeValue String
+    label String
+    category String
+    audio bool
+    params cells.List<ParamSpec>
+    texts cells.List<TextSpec>
+}
+
+struct EffectInfo implements cells.Handle<EffectInfo> {
+    cell cells.Cell<effectInfoData>
+
+    fn Clone(self) EffectInfo { EffectInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other EffectInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Type(self) String { cells.Read(self.cell, fn(data effectInfoData) String { strings.Copy(data.typeValue) }) }
+
+    fn SetType(self, value String) void { self.cell.Edit(fn(&data effectInfoData) void capture(value) { data.typeValue = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data effectInfoData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data effectInfoData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Category(self) String { cells.Read(self.cell, fn(data effectInfoData) String { strings.Copy(data.category) }) }
+
+    fn SetCategory(self, value String) void { self.cell.Edit(fn(&data effectInfoData) void capture(value) { data.category = strings.Copy(value) }) }
+
+    fn Audio(self) bool { cells.Read(self.cell, fn(data effectInfoData) bool { data.audio }) }
+
+    fn SetAudio(self, value bool) void { self.cell.Edit(fn(&data effectInfoData) void capture(value) { data.audio = value }) }
+
+    fn Params(self) cells.List<ParamSpec> { cells.Read(self.cell, fn(data effectInfoData) cells.List<ParamSpec> { data.params.Clone() }) }
+
+    fn SetParams(self, value cells.List<ParamSpec>) void { self.cell.Edit(fn(&data effectInfoData) void capture(value) { data.params = value.Clone() }) }
+
+    fn Texts(self) cells.List<TextSpec> { cells.Read(self.cell, fn(data effectInfoData) cells.List<TextSpec> { data.texts.Clone() }) }
+
+    fn SetTexts(self, value cells.List<TextSpec>) void { self.cell.Edit(fn(&data effectInfoData) void capture(value) { data.texts = value.Clone() }) }
+
+    fn P(self, name String, label String, min f64, max f64, fallback f64, step f64, unit String) EffectInfo {
+        self.Params().Add(NewParamSpec(name, label, min, max, fallback, step, unit))
+        return self.Clone()
+    }
+
+    fn T(self, name String, label String, kind String, fallback String, choices cells.List<String>) EffectInfo {
+        self.Texts().Add(NewTextSpec(name, label, kind, fallback, choices))
+        return self.Clone()
+    }
+
+    fn Spec(self, name String) ParamSpec {
+        for s in self.Params().Items() {
+            if s.Name() == name return s.Clone()
+        }
+        return NoParamSpec()
+    }
+
+    fn Create(self) Effect {
+        const e = NewEffect(self.Type())
+        for s in self.Params().Items() {
+            e.Params().Values().Set(s.Name(), keyframes.NewAnimatedValue(s.Fallback()))
+        }
+        for s2 in self.Texts().Items() {
+            e.Params().Texts().Set(s2.Name(), s2.Fallback())
+        }
+        return e
+    }
+}
+
+fn NoEffectInfo() EffectInfo { EffectInfo { cell = cells.NullCell<effectInfoData>() } }
+
+fn effectInfoFields() effectInfoData {
+
+    effectInfoData {
+        typeValue = ""
+        label = ""
+        category = ""
+        audio = false
+        params = cells.Handles<ParamSpec>()
+        texts = cells.Handles<TextSpec>()
+    }
+}
+
+fn freshEffectInfo() EffectInfo {
+
+    EffectInfo { cell = cells.NewCell(effectInfoFields()) }
+}
+
+fn NewEffectInfo(typeValue String, label String, category String, audio bool) EffectInfo {
+    const made = freshEffectInfo()
+    made.SetType(strings.Copy(typeValue))
+    made.SetLabel(strings.Copy(label))
+    made.SetCategory(strings.Copy(category))
+    made.SetAudio(audio)
+    made
+}
+
+struct catalogData {
+    made bool
+}
+
+struct Catalog implements cells.Handle<Catalog> {
+    cell cells.Cell<catalogData>
+
+    fn Clone(self) Catalog { Catalog { cell = self.cell.Clone() } }
+
+    fn Same(self, other Catalog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCatalog() Catalog { Catalog { cell = cells.NullCell<catalogData>() } }
+
+fn catalogFields() catalogData {
+
+    catalogData {
+        made = true
+    }
+}
+
+fn freshCatalog() Catalog {
+
+    Catalog { cell = cells.NewCell(catalogFields()) }
+}
+
+fn NewCatalog() Catalog {
+    const made = freshCatalog()
+    made
+}
+
+@threadlocal
+var catalogListKept cells.List<EffectInfo> = cells.NullList<EffectInfo>()
+
+fn CatalogList() cells.List<EffectInfo> { catalogListKept.With(fn(value cells.List<EffectInfo>) cells.List<EffectInfo> { value.Clone() }) }
+
+fn SetCatalogList(fresh cells.List<EffectInfo>) void {
+    catalogListKept.Edit(fn(&value cells.List<EffectInfo>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var catalogClipSpecsKept cells.List<ParamSpec> = cells.NullList<ParamSpec>()
+
+fn CatalogClipSpecs() cells.List<ParamSpec> { catalogClipSpecsKept.With(fn(value cells.List<ParamSpec>) cells.List<ParamSpec> { value.Clone() }) }
+
+fn SetCatalogClipSpecs(fresh cells.List<ParamSpec>) void {
+    catalogClipSpecsKept.Edit(fn(&value cells.List<ParamSpec>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn CatalogAll() cells.List<EffectInfo> {
+    if CatalogList().IsNull() {
+        CatalogBuild()
+    }
+    return CatalogList()
+}
+
+fn CatalogFind(typeValue String) EffectInfo {
+    for e in CatalogAll().Items() {
+        if e.Type() == typeValue return e.Clone()
+    }
+    if strings.StartsWith(typeValue, "gst:") {
+        const info = NewEffectInfo(typeValue, cells.Substring(typeValue, 4, -1), i18n.TrIn("singularity-montage", "Installed Filters"), false)
+        discard info.T("props", i18n.TrIn("singularity-montage", "Properties"), "text", "", cells.Texts())
+        return info
+    }
+    return NoEffectInfo()
+}
+
+fn CatalogDefaultOf(e Effect, name String) f64 {
+    const info = CatalogFind(e.Type())
+    const s = info.Spec(name) if !info.IsNull() else NoParamSpec()
+    return s.Fallback() if !s.IsNull() else 0.0
+}
+
+fn CatalogBuild() void {
+    SetCatalogList(cells.Handles<EffectInfo>())
+    const color = i18n.TrIn("singularity-montage", "Colour")
+    const keying = i18n.TrIn("singularity-montage", "Keying")
+    const stylize = i18n.TrIn("singularity-montage", "Blur and Stylize")
+    const shape = i18n.TrIn("singularity-montage", "Masks and Motion")
+    const audio = i18n.TrIn("singularity-montage", "Audio")
+    CatalogList().Add(NewEffectInfo("color.primary", i18n.TrIn("singularity-montage", "Primary Correction"), color, false).P("exposure", i18n.TrIn("singularity-montage", "Exposure"), -5.0, 5.0, 0.0, 0.05, i18n.TrIn("singularity-montage", "stops")).P("contrast", i18n.TrIn("singularity-montage", "Contrast"), 0.0, 3.0, 1.0, 0.01, "").P("temperature", i18n.TrIn("singularity-montage", "Temperature"), -100.0, 100.0, 0.0, 1.0, "").P("tint", i18n.TrIn("singularity-montage", "Tint"), -100.0, 100.0, 0.0, 1.0, "").P("saturation", i18n.TrIn("singularity-montage", "Saturation"), 0.0, 300.0, 100.0, 1.0, "%").P("vibrance", i18n.TrIn("singularity-montage", "Vibrance"), -100.0, 100.0, 0.0, 1.0, "").P("highlights", i18n.TrIn("singularity-montage", "Highlights"), -100.0, 100.0, 0.0, 1.0, "").P("shadows", i18n.TrIn("singularity-montage", "Shadows"), -100.0, 100.0, 0.0, 1.0, "").P("whites", i18n.TrIn("singularity-montage", "Whites"), -100.0, 100.0, 0.0, 1.0, "").P("blacks", i18n.TrIn("singularity-montage", "Blacks"), -100.0, 100.0, 0.0, 1.0, ""))
+    const wheels = NewEffectInfo("color.wheels", i18n.TrIn("singularity-montage", "Colour Wheels"), color, false)
+    for w in cells.TextsOf(["lift", "gamma", "gain", "offset"]).Items() {
+        const name = i18n.TrIn("singularity-montage", "Shadows") if w == "lift" else (i18n.TrIn("singularity-montage", "Midtones") if w == "gamma" else (i18n.TrIn("singularity-montage", "Highlights") if w == "gain" else i18n.TrIn("singularity-montage", "Offset")))
+        discard wheels.P(w + "-r", name + " " + i18n.TrIn("singularity-montage", "Red"), -1.0, 1.0, 0.0, 0.005, "")
+        discard wheels.P(w + "-g", name + " " + i18n.TrIn("singularity-montage", "Green"), -1.0, 1.0, 0.0, 0.005, "")
+        discard wheels.P(w + "-b", name + " " + i18n.TrIn("singularity-montage", "Blue"), -1.0, 1.0, 0.0, 0.005, "")
+        discard wheels.P(w + "-l", name + " " + i18n.TrIn("singularity-montage", "Level"), -1.0, 1.0, 0.0, 0.005, "")
+    }
+    CatalogList().Add(wheels.Clone())
+    CatalogList().Add(NewEffectInfo("color.curves", i18n.TrIn("singularity-montage", "Curves"), color, false).T("master", i18n.TrIn("singularity-montage", "Master"), "curve", "0,0;1,1", cells.Texts()).T("red", i18n.TrIn("singularity-montage", "Red"), "curve", "0,0;1,1", cells.Texts()).T("green", i18n.TrIn("singularity-montage", "Green"), "curve", "0,0;1,1", cells.Texts()).T("blue", i18n.TrIn("singularity-montage", "Blue"), "curve", "0,0;1,1", cells.Texts()).T("hue-sat", i18n.TrIn("singularity-montage", "Hue vs Saturation"), "hue-curve", "", cells.Texts()).T("hue-hue", i18n.TrIn("singularity-montage", "Hue vs Hue"), "hue-curve", "", cells.Texts()).T("luma-sat", i18n.TrIn("singularity-montage", "Luma vs Saturation"), "curve", "", cells.Texts()))
+    CatalogList().Add(NewEffectInfo("color.lut", i18n.TrIn("singularity-montage", "LUT"), color, false).T("file", i18n.TrIn("singularity-montage", "LUT File"), "file", "", cells.Texts()).P("intensity", i18n.TrIn("singularity-montage", "Intensity"), 0.0, 100.0, 100.0, 1.0, "%"))
+    CatalogList().Add(NewEffectInfo("color.match", i18n.TrIn("singularity-montage", "Colour Match"), color, false).P("gain-r", i18n.TrIn("singularity-montage", "Red Gain"), 0.0, 4.0, 1.0, 0.01, "").P("gain-g", i18n.TrIn("singularity-montage", "Green Gain"), 0.0, 4.0, 1.0, 0.01, "").P("gain-b", i18n.TrIn("singularity-montage", "Blue Gain"), 0.0, 4.0, 1.0, 0.01, "").P("offset-r", i18n.TrIn("singularity-montage", "Red Offset"), -1.0, 1.0, 0.0, 0.005, "").P("offset-g", i18n.TrIn("singularity-montage", "Green Offset"), -1.0, 1.0, 0.0, 0.005, "").P("offset-b", i18n.TrIn("singularity-montage", "Blue Offset"), -1.0, 1.0, 0.0, 0.005, "").T("reference", i18n.TrIn("singularity-montage", "Reference"), "label", "", cells.Texts()))
+    CatalogList().Add(NewEffectInfo("color.bw", i18n.TrIn("singularity-montage", "Black and White"), color, false).P("amount", i18n.TrIn("singularity-montage", "Amount"), 0.0, 100.0, 100.0, 1.0, "%"))
+    CatalogList().Add(NewEffectInfo("key.chroma", i18n.TrIn("singularity-montage", "Chroma Key"), keying, false).T("color", i18n.TrIn("singularity-montage", "Key Colour"), "color", "#00ff00ff", cells.Texts()).P("tolerance", i18n.TrIn("singularity-montage", "Tolerance"), 0.0, 100.0, 30.0, 1.0, "").P("softness", i18n.TrIn("singularity-montage", "Edge Softness"), 0.0, 100.0, 10.0, 1.0, "").P("spill", i18n.TrIn("singularity-montage", "Spill Suppression"), 0.0, 100.0, 60.0, 1.0, "").P("choke", i18n.TrIn("singularity-montage", "Choke"), -10.0, 10.0, 0.0, 0.5, "px").P("feather", i18n.TrIn("singularity-montage", "Edge Feather"), 0.0, 20.0, 1.0, 0.5, "px").P("matte", i18n.TrIn("singularity-montage", "Show Matte"), 0.0, 1.0, 0.0, 1.0, ""))
+    CatalogList().Add(NewEffectInfo("key.luma", i18n.TrIn("singularity-montage", "Luma Key"), keying, false).P("low", i18n.TrIn("singularity-montage", "Low"), 0.0, 100.0, 0.0, 1.0, "").P("high", i18n.TrIn("singularity-montage", "High"), 0.0, 100.0, 20.0, 1.0, "").P("softness", i18n.TrIn("singularity-montage", "Softness"), 0.0, 100.0, 5.0, 1.0, "").P("invert", i18n.TrIn("singularity-montage", "Invert"), 0.0, 1.0, 0.0, 1.0, ""))
+    CatalogList().Add(NewEffectInfo("mask", i18n.TrIn("singularity-montage", "Mask"), shape, false).T("path", i18n.TrIn("singularity-montage", "Shape"), "path", "25,25;75,25;75,75;25,75", cells.Texts()).T("mode", i18n.TrIn("singularity-montage", "Mode"), "choice", "add", cells.TextsOf(["add", "subtract", "intersect"])).P("feather", i18n.TrIn("singularity-montage", "Feather"), 0.0, 200.0, 10.0, 1.0, "px").P("expansion", i18n.TrIn("singularity-montage", "Expansion"), -100.0, 100.0, 0.0, 1.0, "px").P("opacity", i18n.TrIn("singularity-montage", "Mask Opacity"), 0.0, 100.0, 100.0, 1.0, "%").P("invert", i18n.TrIn("singularity-montage", "Inverted"), 0.0, 1.0, 0.0, 1.0, "").P("track-x", i18n.TrIn("singularity-montage", "Tracked X"), -10000.0, 10000.0, 0.0, 0.1, "px").P("track-y", i18n.TrIn("singularity-montage", "Tracked Y"), -10000.0, 10000.0, 0.0, 0.1, "px"))
+    CatalogList().Add(NewEffectInfo("stabilize", i18n.TrIn("singularity-montage", "Stabilizer"), shape, false).P("smoothness", i18n.TrIn("singularity-montage", "Smoothness"), 0.0, 100.0, 50.0, 1.0, "%").P("crop", i18n.TrIn("singularity-montage", "Crop to Hide Edges"), 0.0, 1.0, 1.0, 1.0, "").T("data", i18n.TrIn("singularity-montage", "Analysis"), "hidden", "", cells.Texts()))
+    CatalogList().Add(NewEffectInfo("blur", i18n.TrIn("singularity-montage", "Gaussian Blur"), stylize, false).P("radius", i18n.TrIn("singularity-montage", "Blurriness"), 0.0, 100.0, 8.0, 0.5, "px"))
+    CatalogList().Add(NewEffectInfo("sharpen", i18n.TrIn("singularity-montage", "Sharpen"), stylize, false).P("amount", i18n.TrIn("singularity-montage", "Amount"), 0.0, 300.0, 60.0, 1.0, "%").P("radius", i18n.TrIn("singularity-montage", "Radius"), 0.5, 10.0, 1.5, 0.1, "px"))
+    CatalogList().Add(NewEffectInfo("vignette", i18n.TrIn("singularity-montage", "Vignette"), stylize, false).P("amount", i18n.TrIn("singularity-montage", "Amount"), -100.0, 100.0, 40.0, 1.0, "").P("size", i18n.TrIn("singularity-montage", "Size"), 10.0, 150.0, 80.0, 1.0, "%").P("softness", i18n.TrIn("singularity-montage", "Softness"), 1.0, 100.0, 50.0, 1.0, ""))
+    CatalogList().Add(NewEffectInfo("mosaic", i18n.TrIn("singularity-montage", "Mosaic"), stylize, false).P("size", i18n.TrIn("singularity-montage", "Cell Size"), 2.0, 200.0, 16.0, 1.0, "px"))
+    CatalogList().Add(NewEffectInfo("invert", i18n.TrIn("singularity-montage", "Invert"), stylize, false).P("amount", i18n.TrIn("singularity-montage", "Amount"), 0.0, 100.0, 100.0, 1.0, "%"))
+    CatalogList().Add(NewEffectInfo("glow", i18n.TrIn("singularity-montage", "Glow"), stylize, false).P("threshold", i18n.TrIn("singularity-montage", "Threshold"), 0.0, 100.0, 70.0, 1.0, "").P("radius", i18n.TrIn("singularity-montage", "Radius"), 1.0, 100.0, 20.0, 1.0, "px").P("intensity", i18n.TrIn("singularity-montage", "Intensity"), 0.0, 300.0, 80.0, 1.0, "%"))
+    CatalogList().Add(NewEffectInfo("audio.gain", i18n.TrIn("singularity-montage", "Gain"), audio, true).P("gain", i18n.TrIn("singularity-montage", "Gain"), -60.0, 24.0, 0.0, 0.1, "dB"))
+    CatalogList().Add(NewEffectInfo("audio.eq", i18n.TrIn("singularity-montage", "Equalizer"), audio, true).P("highpass", i18n.TrIn("singularity-montage", "Low Cut"), 0.0, 500.0, 0.0, 1.0, "Hz").P("low-gain", i18n.TrIn("singularity-montage", "Low"), -18.0, 18.0, 0.0, 0.5, "dB").P("low-freq", i18n.TrIn("singularity-montage", "Low Frequency"), 40.0, 500.0, 120.0, 1.0, "Hz").P("mid-gain", i18n.TrIn("singularity-montage", "Mid"), -18.0, 18.0, 0.0, 0.5, "dB").P("mid-freq", i18n.TrIn("singularity-montage", "Mid Frequency"), 200.0, 8000.0, 1000.0, 1.0, "Hz").P("mid-q", i18n.TrIn("singularity-montage", "Mid Width"), 0.2, 8.0, 1.0, 0.05, "").P("high-gain", i18n.TrIn("singularity-montage", "High"), -18.0, 18.0, 0.0, 0.5, "dB").P("high-freq", i18n.TrIn("singularity-montage", "High Frequency"), 2000.0, 16000.0, 8000.0, 10.0, "Hz").P("lowpass", i18n.TrIn("singularity-montage", "High Cut"), 0.0, 22000.0, 0.0, 10.0, "Hz"))
+    CatalogList().Add(NewEffectInfo("audio.compressor", i18n.TrIn("singularity-montage", "Compressor"), audio, true).P("threshold", i18n.TrIn("singularity-montage", "Threshold"), -60.0, 0.0, -18.0, 0.5, "dB").P("ratio", i18n.TrIn("singularity-montage", "Ratio"), 1.0, 20.0, 4.0, 0.1, "").P("attack", i18n.TrIn("singularity-montage", "Attack"), 0.1, 200.0, 10.0, 0.1, "ms").P("release", i18n.TrIn("singularity-montage", "Release"), 5.0, 2000.0, 120.0, 1.0, "ms").P("knee", i18n.TrIn("singularity-montage", "Knee"), 0.0, 24.0, 6.0, 0.5, "dB").P("makeup", i18n.TrIn("singularity-montage", "Makeup"), 0.0, 24.0, 0.0, 0.5, "dB"))
+    CatalogList().Add(NewEffectInfo("audio.limiter", i18n.TrIn("singularity-montage", "Limiter"), audio, true).P("ceiling", i18n.TrIn("singularity-montage", "Ceiling"), -24.0, 0.0, -1.0, 0.1, "dB").P("release", i18n.TrIn("singularity-montage", "Release"), 5.0, 1000.0, 60.0, 1.0, "ms"))
+    CatalogList().Add(NewEffectInfo("audio.gate", i18n.TrIn("singularity-montage", "Noise Gate"), audio, true).P("threshold", i18n.TrIn("singularity-montage", "Threshold"), -90.0, 0.0, -50.0, 0.5, "dB").P("range", i18n.TrIn("singularity-montage", "Range"), -90.0, 0.0, -40.0, 0.5, "dB").P("attack", i18n.TrIn("singularity-montage", "Attack"), 0.1, 100.0, 2.0, 0.1, "ms").P("release", i18n.TrIn("singularity-montage", "Release"), 5.0, 2000.0, 150.0, 1.0, "ms"))
+    CatalogList().Add(NewEffectInfo("audio.denoise", i18n.TrIn("singularity-montage", "Noise Reduction"), audio, true).P("reduction", i18n.TrIn("singularity-montage", "Reduction"), 0.0, 40.0, 18.0, 0.5, "dB").P("sensitivity", i18n.TrIn("singularity-montage", "Sensitivity"), 0.5, 4.0, 1.5, 0.05, "").T("profile", i18n.TrIn("singularity-montage", "Noise Profile"), "hidden", "", cells.Texts()))
+}
+
+fn CatalogInstalledFilters() cells.List<EffectInfo> {
+    const r = cells.Handles<EffectInfo>()
+    const registry = unported("engine_catalog:198", "function Gst.Registry.get")
+    const features = unported("engine_catalog:199", "call Gst.Registry.get_feature_list on Gst.Registry")
+    for feature in features.Items() {
+        const f = unported("engine_catalog:201", "cast from Gst.PluginFeature to Gst.ElementFactory")
+        const klass = cells.Or(unported("engine_catalog:202", "call Gst.ElementFactory.get_metadata on Gst.ElementFactory"), "")
+        if !strings.Contains(klass, "Filter") || !strings.Contains(klass, "Video") || strings.Contains(klass, "Converter") || strings.Contains(klass, "Scaler") continue
+        if strings.Contains(klass, "Decoder") || strings.Contains(klass, "Encoder") || strings.Contains(klass, "Parser") || strings.Contains(klass, "Hardware") continue
+        const name = unported("engine_catalog:205", "call Gst.Object.get_name on Gst.ElementFactory")
+        if strings.StartsWith(cells.OrEmpty(name), "gl") || strings.StartsWith(cells.OrEmpty(name), "vulkan") || strings.StartsWith(cells.OrEmpty(name), "va") || strings.StartsWith(cells.OrEmpty(name), "cuda") continue
+        if !CatalogSinkAcceptsRaw(f) continue
+        const info = NewEffectInfo("gst:" + cells.OrEmpty(name), cells.OrEmpty(values.EitherText(unported("engine_catalog:208", "call Gst.ElementFactory.get_metadata on Gst.ElementFactory"), cells.CopyOption(name))), i18n.TrIn("singularity-montage", "frei0r Plugins") if strings.StartsWith(cells.OrEmpty(name), "frei0r") else i18n.TrIn("singularity-montage", "Installed Filters"), false)
+        discard info.T("props", i18n.TrIn("singularity-montage", "Properties"), "text", "", cells.Texts())
+        r.Add(info.Clone())
+    }
+    r.Sort(fn(a EffectInfo, b EffectInfo) i32 {
+        strings.Compare(a.Label(), b.Label())
+    })
+    return r
+}
+
+fn CatalogSinkAcceptsRaw(f Unported_Gst_ElementFactory) bool {
+    for tpl in unported("engine_catalog:218", "call Gst.ElementFactory.get_static_pad_templates on Gst.ElementFactory").Items() {
+        if !unported("engine_catalog:219", "member Gst.StaticPadTemplate.direction of Gst.StaticPadTemplate?").Same(unported("engine_catalog:219", "enum value Gst.PadDirection.SINK")) continue
+        const caps = unported("engine_catalog:220", "call Gst.StaticPadTemplate.get_caps on Gst.StaticPadTemplate?")
+        if unported("engine_catalog:221", "call Gst.Caps.is_any on Gst.Caps") return true
+        var i u32 = 0
+        while i < unported("engine_catalog:222", "call Gst.Caps.get_size on Gst.Caps") {
+            if unported("engine_catalog:223", "call Gst.Structure.get_name on Gst.Structure") == "video/x-raw" && unported("engine_catalog:223", "call Gst.CapsFeatures.contains on Gst.CapsFeatures?") return true
+            i = values.AddU32(i, 1)
+        }
+    }
+    return false
+}
+
+fn CatalogClipParams() cells.List<ParamSpec> {
+    if !CatalogClipSpecs().IsNull() return CatalogClipSpecs()
+    SetCatalogClipSpecs(cells.Handles<ParamSpec>())
+    CatalogClipSpecs().Add(NewParamSpec("x", i18n.TrIn("singularity-montage", "Position X"), -20000.0, 20000.0, 0.0, 1.0, "px"))
+    CatalogClipSpecs().Add(NewParamSpec("y", i18n.TrIn("singularity-montage", "Position Y"), -20000.0, 20000.0, 0.0, 1.0, "px"))
+    CatalogClipSpecs().Add(NewParamSpec("scale", i18n.TrIn("singularity-montage", "Scale"), 0.0, 2000.0, 100.0, 0.5, "%"))
+    CatalogClipSpecs().Add(NewParamSpec("scale-x", i18n.TrIn("singularity-montage", "Width"), 0.0, 2000.0, 100.0, 0.5, "%"))
+    CatalogClipSpecs().Add(NewParamSpec("scale-y", i18n.TrIn("singularity-montage", "Height"), 0.0, 2000.0, 100.0, 0.5, "%"))
+    CatalogClipSpecs().Add(NewParamSpec("rotation", i18n.TrIn("singularity-montage", "Rotation"), -3600.0, 3600.0, 0.0, 0.5, "°"))
+    CatalogClipSpecs().Add(NewParamSpec("anchor-x", i18n.TrIn("singularity-montage", "Anchor X"), -20000.0, 20000.0, 0.0, 1.0, "px"))
+    CatalogClipSpecs().Add(NewParamSpec("anchor-y", i18n.TrIn("singularity-montage", "Anchor Y"), -20000.0, 20000.0, 0.0, 1.0, "px"))
+    CatalogClipSpecs().Add(NewParamSpec("opacity", i18n.TrIn("singularity-montage", "Opacity"), 0.0, 100.0, 100.0, 1.0, "%"))
+    CatalogClipSpecs().Add(NewParamSpec("crop-left", i18n.TrIn("singularity-montage", "Crop Left"), 0.0, 100.0, 0.0, 0.5, "%"))
+    CatalogClipSpecs().Add(NewParamSpec("crop-right", i18n.TrIn("singularity-montage", "Crop Right"), 0.0, 100.0, 0.0, 0.5, "%"))
+    CatalogClipSpecs().Add(NewParamSpec("crop-top", i18n.TrIn("singularity-montage", "Crop Top"), 0.0, 100.0, 0.0, 0.5, "%"))
+    CatalogClipSpecs().Add(NewParamSpec("crop-bottom", i18n.TrIn("singularity-montage", "Crop Bottom"), 0.0, 100.0, 0.0, 0.5, "%"))
+    CatalogClipSpecs().Add(NewParamSpec("volume", i18n.TrIn("singularity-montage", "Volume"), -60.0, 24.0, 0.0, 0.1, "dB"))
+    CatalogClipSpecs().Add(NewParamSpec("pan", i18n.TrIn("singularity-montage", "Pan"), -100.0, 100.0, 0.0, 1.0, ""))
+    CatalogClipSpecs().Add(NewParamSpec("speed", i18n.TrIn("singularity-montage", "Speed"), 1.0, 10000.0, 100.0, 1.0, "%"))
+    return CatalogClipSpecs()
+}
+
+fn CatalogClipDefault(name String) f64 {
+    for s in CatalogClipParams().Items() {
+        if s.Name() == name return s.Fallback()
+    }
+    return 0.0
+}

@@ -1,0 +1,151 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+
+fn Mp4ChaptersBe32(d values.Octets, at i64) u32 {
+    return (((u32.From(d.At(values.IntOfI64(at))) << 24) | (u32.From(d.At(values.IntOfI64(at + 1))) << 16)) | (u32.From(d.At(values.IntOfI64(at + 2))) << 8)) | u32.From(d.At(values.IntOfI64(at + 3)))
+}
+
+fn Mp4ChaptersPut32(b values.Octets, v u32) void {
+    const x = values.OctetsOfInts([i32.From(values.ByteOfU32(v >> 24)), i32.From(values.ByteOfU32(v >> 16)), i32.From(values.ByteOfU32(v >> 8)), i32.From(values.ByteOfU32(v))])
+    b.AddAll(x)
+}
+
+fn Put64(b values.Octets, v u64) void {
+    Mp4ChaptersPut32(b, values.UintOfU64(v >> 32))
+    Mp4ChaptersPut32(b, values.UintOfU64(v))
+}
+
+fn Fourcc(d values.Octets, at i64) String {
+    const sb = cells.NewWriter()
+    for i in range(0, 4, 1) {
+        sb.Append(values.ByteText(d.At(values.IntOfI64(at + i64.From(i)))))
+    }
+    return sb.Text()
+}
+
+fn Chpl(chapters cells.List<Marker>) values.Octets {
+    const b = values.NewOctets(0)
+    Mp4ChaptersPut32(b, 0)
+    b.AddAll(values.OctetsOfText("chpl"))
+    Mp4ChaptersPut32(b, 0x01000000)
+    Mp4ChaptersPut32(b, 0)
+    const count = values.OctetsOfInts([i32.From(values.ByteOfI32(numeric.MinInt(255, chapters.Size())))])
+    b.AddAll(count)
+    var i = 0
+    while i < numeric.MinInt(255, chapters.Size()) {
+        const m = chapters.At(i)
+        Put64(b, values.UlongOfI64(m.Time() / 100))
+        const title = m.Name() if m.Name() != "" else "Chapter " + format.I32(i + 1)
+        const bytes = values.OctetsOfText(title)
+        const len = numeric.MinInt(255, bytes.Size())
+        const l = values.OctetsOfInts([i32.From(values.ByteOfI32(len))])
+        b.AddAll(l)
+        b.AddAll(bytes.Slice(0, len))
+        i += 1
+    }
+    const data = b.Clone()
+    data.Set(0, values.ByteOfI32(data.Size() >> 24))
+    data.Set(1, values.ByteOfI32(data.Size() >> 16))
+    data.Set(2, values.ByteOfI32(data.Size() >> 8))
+    data.Set(3, values.ByteOfI32(data.Size()))
+    return data.Copy()
+}
+
+fn Inject(file platform.File, chapters cells.List<Marker>) Result<bool, values.Fault> {
+    if chapters.Size() == 0 return .Ok(true)
+    var d = values.NoOctets()
+    const got = file.LoadContents() else fault { return .Err(fault) }
+    d = got
+    var pos i64 = 0
+    var moov i64 = -1
+    var moovSize i64 = 0
+    var moovHeader i64 = 8
+    var mdat i64 = -1
+    while pos + 8 <= i64.From(d.Size()) {
+        var size = i64.From(Mp4ChaptersBe32(d, pos))
+        const typeValue = Fourcc(d, pos + 4)
+        var header i64 = 8
+        if size == 1 {
+            if pos + 16 > i64.From(d.Size()) {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The MP4 file is damaged.")))
+            }
+            size = values.LongOfU64(values.ShlU64(u64.From(Mp4ChaptersBe32(d, pos + 8)), 32) | u64.From(Mp4ChaptersBe32(d, pos + 12)))
+            header = 16
+        } else {
+            if size == 0 {
+                size = i64.From(d.Size()) - pos
+            }
+        }
+        if size < header || size > i64.From(d.Size()) - pos {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The MP4 file is damaged.")))
+        }
+        if typeValue == "moov" {
+            moov = pos
+            moovSize = size
+            moovHeader = header
+        }
+        if typeValue == "mdat" {
+            mdat = pos
+        }
+        pos += size
+    }
+    if moov < 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The MP4 file has no movie header.")))
+    }
+    if mdat > moov {
+        return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-montage", "Chapters need the movie header after the media data.")))
+    }
+    const children = values.NewOctets(0)
+    var p = moov + moovHeader
+    var udta i64 = -1
+    var udtaSize i64 = 0
+    while p + 8 <= moov + moovSize {
+        const size = i64.From(Mp4ChaptersBe32(d, p))
+        if size < 8 || size > moov + moovSize - p break
+        if Fourcc(d, p + 4) == "udta" {
+            udta = p
+            udtaSize = size
+        } else {
+            children.AddAll(d.Slice(values.IntOfI64(p), values.IntOfI64(p + size)))
+        }
+        p += size
+    }
+    const chapterBox = Chpl(chapters)
+    const newUdta = values.NewOctets(0)
+    Mp4ChaptersPut32(newUdta, 0)
+    newUdta.AddAll(values.OctetsOfText("udta"))
+    if udta >= 0 {
+        var q = udta + 8
+        while q + 8 <= udta + udtaSize {
+            const size = i64.From(Mp4ChaptersBe32(d, q))
+            if size < 8 || size > udta + udtaSize - q break
+            if Fourcc(d, q + 4) != "chpl" {
+                newUdta.AddAll(d.Slice(values.IntOfI64(q), values.IntOfI64(q + size)))
+            }
+            q += size
+        }
+    }
+    newUdta.AddAll(chapterBox)
+    const udtaBytes = newUdta.Clone()
+    udtaBytes.Set(0, values.ByteOfI32(udtaBytes.Size() >> 24))
+    udtaBytes.Set(1, values.ByteOfI32(udtaBytes.Size() >> 16))
+    udtaBytes.Set(2, values.ByteOfI32(udtaBytes.Size() >> 8))
+    udtaBytes.Set(3, values.ByteOfI32(udtaBytes.Size()))
+    children.AddAll(udtaBytes)
+    const result = values.NewOctets(0)
+    result.AddAll(d.Slice(0, values.IntOfI64(moov)))
+    Mp4ChaptersPut32(result, values.UintOfI32(children.Size() + 8))
+    result.AddAll(values.OctetsOfText("moov"))
+    result.AddAll(children)
+    if moov + moovSize < i64.From(d.Size()) {
+        result.AddAll(d.Slice(values.IntOfI64(moov + moovSize), d.Size()))
+    }
+    const got2 = file.ReplaceContents(result) else fault { return .Err(fault) }
+    .Ok(true)
+}

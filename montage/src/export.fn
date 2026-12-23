@@ -1,0 +1,1692 @@
+package montage
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.samples
+import sinty.sounds
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct exportJobFinished {
+    ok bool
+    error Option<String>
+}
+
+struct exportQueueJobFinished {
+    job ExportJob
+    ok bool
+    error Option<String>
+}
+
+struct exportPresetData {
+    id String
+    name String
+    category String
+    container String
+    vcodec String
+    acodec String
+    width i32
+    height i32
+    fpsN i32
+    fpsD i32
+    vbitrate i32
+    quality i32
+    abitrate i32
+    depth i32
+    transfer String
+    maxSizeMb i32
+    reframe String
+}
+
+struct ExportPreset implements cells.Handle<ExportPreset> {
+    cell cells.Cell<exportPresetData>
+
+    fn Clone(self) ExportPreset { ExportPreset { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExportPreset) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data exportPresetData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data exportPresetData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Category(self) String { cells.Read(self.cell, fn(data exportPresetData) String { strings.Copy(data.category) }) }
+
+    fn SetCategory(self, value String) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.category = strings.Copy(value) }) }
+
+    fn Container(self) String { cells.Read(self.cell, fn(data exportPresetData) String { strings.Copy(data.container) }) }
+
+    fn SetContainer(self, value String) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.container = strings.Copy(value) }) }
+
+    fn Vcodec(self) String { cells.Read(self.cell, fn(data exportPresetData) String { strings.Copy(data.vcodec) }) }
+
+    fn SetVcodec(self, value String) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.vcodec = strings.Copy(value) }) }
+
+    fn Acodec(self) String { cells.Read(self.cell, fn(data exportPresetData) String { strings.Copy(data.acodec) }) }
+
+    fn SetAcodec(self, value String) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.acodec = strings.Copy(value) }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.height = value }) }
+
+    fn FpsN(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.fpsN }) }
+
+    fn SetFpsN(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.fpsN = value }) }
+
+    fn FpsD(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.fpsD }) }
+
+    fn SetFpsD(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.fpsD = value }) }
+
+    fn Vbitrate(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.vbitrate }) }
+
+    fn SetVbitrate(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.vbitrate = value }) }
+
+    fn Quality(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.quality }) }
+
+    fn SetQuality(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.quality = value }) }
+
+    fn Abitrate(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.abitrate }) }
+
+    fn SetAbitrate(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.abitrate = value }) }
+
+    fn Depth(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.depth }) }
+
+    fn SetDepth(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.depth = value }) }
+
+    fn Transfer(self) String { cells.Read(self.cell, fn(data exportPresetData) String { strings.Copy(data.transfer) }) }
+
+    fn SetTransfer(self, value String) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.transfer = strings.Copy(value) }) }
+
+    fn MaxSizeMb(self) i32 { cells.Read(self.cell, fn(data exportPresetData) i32 { data.maxSizeMb }) }
+
+    fn SetMaxSizeMb(self, value i32) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.maxSizeMb = value }) }
+
+    fn Reframe(self) String { cells.Read(self.cell, fn(data exportPresetData) String { strings.Copy(data.reframe) }) }
+
+    fn SetReframe(self, value String) void { self.cell.Edit(fn(&data exportPresetData) void capture(value) { data.reframe = strings.Copy(value) }) }
+
+    fn Extension(self) String {
+        const subject = self.Container()
+        if subject == "matroska" return "mkv"
+        if subject == "webm" return "webm"
+        if subject == "mov" return "mov"
+        if subject == "png-seq" return "png"
+        if subject == "tiff-seq" return "tif"
+        if subject == "exr-seq" return "exr"
+        if subject == "wav" return "wav"
+        if subject == "flac" return "flac"
+        if subject == "mp3" return "mp3"
+        if subject == "ogg" return "opus"
+        return "mp4"
+    }
+
+    fn ImageSequence(self) bool {
+        return strings.EndsWith(self.Container(), "-seq")
+    }
+
+    fn AudioOnly(self) bool {
+        return self.Vcodec() == "none"
+    }
+
+    fn Master(self) bool {
+        return self.Vcodec() == "prores" || self.Vcodec() == "prores4444" || self.Vcodec() == "dnxhr" || self.Vcodec() == "ffv1"
+    }
+
+    fn Copy(self) ExportPreset {
+        const p = NewExportPreset(self.IdValue(), self.Name(), self.Category())
+        p.SetContainer(self.Container())
+        p.SetVcodec(self.Vcodec())
+        p.SetAcodec(self.Acodec())
+        p.SetWidth(self.Width())
+        p.SetHeight(self.Height())
+        p.SetFpsN(self.FpsN())
+        p.SetFpsD(self.FpsD())
+        p.SetVbitrate(self.Vbitrate())
+        p.SetQuality(self.Quality())
+        p.SetAbitrate(self.Abitrate())
+        p.SetDepth(self.Depth())
+        p.SetTransfer(self.Transfer())
+        p.SetMaxSizeMb(self.MaxSizeMb())
+        p.SetReframe(self.Reframe())
+        return p
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        S(b, "name", self.Name())
+        S(b, "category", self.Category())
+        S(b, "container", self.Container())
+        S(b, "vcodec", self.Vcodec())
+        S(b, "acodec", self.Acodec())
+        I(b, "width", i64.From(self.Width()))
+        I(b, "height", i64.From(self.Height()))
+        I(b, "fps-n", i64.From(self.FpsN()))
+        I(b, "fps-d", i64.From(self.FpsD()))
+        I(b, "vbitrate", i64.From(self.Vbitrate()))
+        I(b, "quality", i64.From(self.Quality()))
+        I(b, "abitrate", i64.From(self.Abitrate()))
+        I(b, "depth", i64.From(self.Depth()))
+        S(b, "transfer", self.Transfer())
+        I(b, "max-size", i64.From(self.MaxSizeMb()))
+        S(b, "reframe", self.Reframe())
+        b.EndObject()
+    }
+}
+
+fn NoExportPreset() ExportPreset { ExportPreset { cell = cells.NullCell<exportPresetData>() } }
+
+fn exportPresetFields() exportPresetData {
+
+    exportPresetData {
+        id = ""
+        name = ""
+        category = ""
+        container = "mp4"
+        vcodec = "h264"
+        acodec = "aac"
+        width = 0
+        height = 0
+        fpsN = 0
+        fpsD = 1
+        vbitrate = 0
+        quality = 70
+        abitrate = 192
+        depth = 8
+        transfer = "sdr"
+        maxSizeMb = 0
+        reframe = "fit"
+    }
+}
+
+fn freshExportPreset() ExportPreset {
+
+    ExportPreset { cell = cells.NewCell(exportPresetFields()) }
+}
+
+fn NewExportPreset(id String, name String, category String) ExportPreset {
+    const made = freshExportPreset()
+    made.SetIdValue(strings.Copy(id))
+    made.SetName(strings.Copy(name))
+    made.SetCategory(strings.Copy(category))
+    made
+}
+
+fn ExportPresetRead(o jsondoc.Object) ExportPreset {
+    const p = NewExportPreset(Str(o, "id", NewId()), Str(o, "name", i18n.TrIn("singularity-montage", "Custom")), Str(o, "category", i18n.TrIn("singularity-montage", "Custom")))
+    p.SetContainer(Str(o, "container", "mp4"))
+    p.SetVcodec(Str(o, "vcodec", "h264"))
+    p.SetAcodec(Str(o, "acodec", "aac"))
+    p.SetWidth(values.IntOfI64(Integer(o, "width", 0)))
+    p.SetHeight(values.IntOfI64(Integer(o, "height", 0)))
+    p.SetFpsN(values.IntOfI64(Integer(o, "fps-n", 0)))
+    p.SetFpsD(values.IntOfI64(Integer(o, "fps-d", 1)))
+    p.SetVbitrate(values.IntOfI64(Integer(o, "vbitrate", 0)))
+    p.SetQuality(values.IntOfI64(Integer(o, "quality", 70)))
+    p.SetAbitrate(values.IntOfI64(Integer(o, "abitrate", 192)))
+    p.SetDepth(values.IntOfI64(Integer(o, "depth", 8)))
+    p.SetTransfer(Str(o, "transfer", "sdr"))
+    p.SetMaxSizeMb(values.IntOfI64(Integer(o, "max-size", 0)))
+    p.SetReframe(Str(o, "reframe", "fit"))
+    return p
+}
+
+struct exportSettingsData {
+    preset ExportPreset
+    output platform.File
+    start i64
+    end i64
+    hardware bool
+    subtitles String
+    chapters bool
+    normalize bool
+    loudnessTarget f64
+    truePeak f64
+    sequenceId Option<String>
+}
+
+struct ExportSettings implements cells.Handle<ExportSettings> {
+    cell cells.Cell<exportSettingsData>
+
+    fn Clone(self) ExportSettings { ExportSettings { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExportSettings) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Preset(self) ExportPreset { cells.Read(self.cell, fn(data exportSettingsData) ExportPreset { data.preset.Clone() }) }
+
+    fn SetPreset(self, value ExportPreset) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.preset = value.Clone() }) }
+
+    fn Output(self) platform.File { cells.Read(self.cell, fn(data exportSettingsData) platform.File { data.output.Clone() }) }
+
+    fn SetOutput(self, value platform.File) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.output = value.Clone() }) }
+
+    fn Start(self) i64 { cells.Read(self.cell, fn(data exportSettingsData) i64 { data.start }) }
+
+    fn SetStart(self, value i64) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.start = value }) }
+
+    fn End(self) i64 { cells.Read(self.cell, fn(data exportSettingsData) i64 { data.end }) }
+
+    fn SetEnd(self, value i64) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.end = value }) }
+
+    fn Hardware(self) bool { cells.Read(self.cell, fn(data exportSettingsData) bool { data.hardware }) }
+
+    fn SetHardware(self, value bool) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.hardware = value }) }
+
+    fn Subtitles(self) String { cells.Read(self.cell, fn(data exportSettingsData) String { strings.Copy(data.subtitles) }) }
+
+    fn SetSubtitles(self, value String) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.subtitles = strings.Copy(value) }) }
+
+    fn Chapters(self) bool { cells.Read(self.cell, fn(data exportSettingsData) bool { data.chapters }) }
+
+    fn SetChapters(self, value bool) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.chapters = value }) }
+
+    fn Normalize(self) bool { cells.Read(self.cell, fn(data exportSettingsData) bool { data.normalize }) }
+
+    fn SetNormalize(self, value bool) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.normalize = value }) }
+
+    fn LoudnessTarget(self) f64 { cells.Read(self.cell, fn(data exportSettingsData) f64 { data.loudnessTarget }) }
+
+    fn SetLoudnessTarget(self, value f64) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.loudnessTarget = value }) }
+
+    fn TruePeak(self) f64 { cells.Read(self.cell, fn(data exportSettingsData) f64 { data.truePeak }) }
+
+    fn SetTruePeak(self, value f64) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.truePeak = value }) }
+
+    fn SequenceId(self) Option<String> { cells.Read(self.cell, fn(data exportSettingsData) Option<String> { cells.CopyOption(data.sequenceId) }) }
+
+    fn SetSequenceId(self, value Option<String>) void { self.cell.Edit(fn(&data exportSettingsData) void capture(value) { data.sequenceId = cells.CopyOption(value) }) }
+}
+
+fn NoExportSettings() ExportSettings { ExportSettings { cell = cells.NullCell<exportSettingsData>() } }
+
+fn exportSettingsFields() exportSettingsData {
+
+    exportSettingsData {
+        preset = NoExportPreset()
+        output = platform.NoFile()
+        start = 0
+        end = -1
+        hardware = true
+        subtitles = "none"
+        chapters = true
+        normalize = false
+        loudnessTarget = -14.0
+        truePeak = -1.0
+        sequenceId = .None
+    }
+}
+
+fn freshExportSettings() ExportSettings {
+
+    ExportSettings { cell = cells.NewCell(exportSettingsFields()) }
+}
+
+fn NewExportSettings() ExportSettings {
+    const made = freshExportSettings()
+    made
+}
+
+struct exportJobData {
+    id String
+    settings ExportSettings
+    project Project
+    seq Sequence
+    stateValue String
+    fraction f64
+    message String
+    encoderUsed String
+    started i64
+    elapsed i64
+    cancelled i32
+    progressEvent cells.Signal<f64>
+    finishedEvent cells.Signal<exportJobFinished>
+}
+
+struct ExportJob implements cells.Handle<ExportJob> {
+    cell cells.Cell<exportJobData>
+
+    fn Clone(self) ExportJob { ExportJob { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExportJob) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data exportJobData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Settings(self) ExportSettings { cells.Read(self.cell, fn(data exportJobData) ExportSettings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value ExportSettings) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn Project(self) Project { cells.Read(self.cell, fn(data exportJobData) Project { data.project.Clone() }) }
+
+    fn SetProject(self, value Project) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Seq(self) Sequence { cells.Read(self.cell, fn(data exportJobData) Sequence { data.seq.Clone() }) }
+
+    fn SetSeq(self, value Sequence) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.seq = value.Clone() }) }
+
+    fn State(self) String { cells.Read(self.cell, fn(data exportJobData) String { strings.Copy(data.stateValue) }) }
+
+    fn SetState(self, value String) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.stateValue = strings.Copy(value) }) }
+
+    fn Fraction(self) f64 { cells.Read(self.cell, fn(data exportJobData) f64 { data.fraction }) }
+
+    fn SetFraction(self, value f64) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.fraction = value }) }
+
+    fn Message(self) String { cells.Read(self.cell, fn(data exportJobData) String { strings.Copy(data.message) }) }
+
+    fn SetMessage(self, value String) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.message = strings.Copy(value) }) }
+
+    fn EncoderUsed(self) String { cells.Read(self.cell, fn(data exportJobData) String { strings.Copy(data.encoderUsed) }) }
+
+    fn SetEncoderUsed(self, value String) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.encoderUsed = strings.Copy(value) }) }
+
+    fn Started(self) i64 { cells.Read(self.cell, fn(data exportJobData) i64 { data.started }) }
+
+    fn SetStarted(self, value i64) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.started = value }) }
+
+    fn Elapsed(self) i64 { cells.Read(self.cell, fn(data exportJobData) i64 { data.elapsed }) }
+
+    fn SetElapsed(self, value i64) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.elapsed = value }) }
+
+    fn Cancelled(self) i32 { cells.Read(self.cell, fn(data exportJobData) i32 { data.cancelled }) }
+
+    fn SetCancelled(self, value i32) void { self.cell.Edit(fn(&data exportJobData) void capture(value) { data.cancelled = value }) }
+
+    fn OnProgress(self, $handler fn(f64) void) u64 { cells.Read(self.cell, fn(data exportJobData) cells.Signal<f64> { data.progressEvent.Clone() }).Connect($handler) }
+
+    fn EmitProgress(self, fraction f64) void { cells.Read(self.cell, fn(data exportJobData) cells.Signal<f64> { data.progressEvent.Clone() }).Emit(fraction) }
+
+    fn ForgetProgress(self, id u64) void { cells.Read(self.cell, fn(data exportJobData) cells.Signal<f64> { data.progressEvent.Clone() }).Disconnect(id) }
+
+    fn OnFinished(self, $handler fn(bool, Option<String>) void) u64 { cells.Read(self.cell, fn(data exportJobData) cells.Signal<exportJobFinished> { data.finishedEvent.Clone() }).Connect(fn(value exportJobFinished) void capture($handler) { handler(value.ok, value.error) }) }
+
+    fn EmitFinished(self, ok bool, error Option<String>) void { cells.Read(self.cell, fn(data exportJobData) cells.Signal<exportJobFinished> { data.finishedEvent.Clone() }).Emit(exportJobFinished { ok = ok error = cells.CopyOption(error) }) }
+
+    fn ForgetFinished(self, id u64) void { cells.Read(self.cell, fn(data exportJobData) cells.Signal<exportJobFinished> { data.finishedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data exportJobData) cells.Signal<f64> { data.progressEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data exportJobData) cells.Signal<exportJobFinished> { data.finishedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Title(self) String {
+        return cells.Or(self.Settings().Output().GetBasename(), i18n.TrIn("singularity-montage", "Export"))
+    }
+
+    fn IsCancelled(self) bool {
+        return unported("engine_export:400", "function GLib.AtomicInt.get") != 0
+    }
+
+    fn Cancel(self) void {
+        unported("engine_export:396", "function GLib.AtomicInt.set")
+    }
+
+    fn Report(self, f f64) void {
+        self.SetFraction(f)
+        const owner = self.Clone()
+        discard sit.AddIdle(200, fn() bool capture($owner) {
+            owner.EmitProgress(owner.Fraction())
+            return false
+        })
+    }
+
+    fn RunSync(self) Result<bool, values.Fault> {
+        self.SetStarted(values.MonotonicMicros())
+        self.SetState("running")
+        var left Option<values.Fault> = .None
+        while true {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Execute() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                self.SetState("done")
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.SetState("cancelled" if self.IsCancelled() else "failed")
+                    self.SetMessage(strings.Copy(e.Message))
+                    left = .Some(e.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        self.SetElapsed(values.MonotonicMicros() - self.Started())
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Run(self) void {
+        const failure = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        var failure2 Option<values.Fault> = .None
+        while true {
+            unported("engine_export:429", "function Singularity.Async.run")
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        self.EmitFinished(failure.Get().IsNone(), failure.Get())
+    }
+
+    fn RangeStart(self) i64 {
+        return self.Seq().Snap(values.MaxLong(0, self.Settings().Start()))
+    }
+
+    fn RangeEnd(self) i64 {
+        const e i64 = self.Settings().End() if self.Settings().End() > 0 else self.Seq().Duration()
+        return values.MaxLong(self.RangeStart() + self.Seq().Frame(), self.Seq().Snap(e))
+    }
+
+    fn OutputSize(self, &w i32, &h i32) void {
+        w = self.Settings().Preset().Width() if self.Settings().Preset().Width() > 0 else self.Seq().Width()
+        h = self.Settings().Preset().Height() if self.Settings().Preset().Height() > 0 else self.Seq().Height()
+        w = w & (~1)
+        h = h & (~1)
+    }
+
+    fn FpsN(self) i32 {
+        return self.Settings().Preset().FpsN() if self.Settings().Preset().FpsN() > 0 else self.Seq().FpsN()
+    }
+
+    fn FpsD(self) i32 {
+        return self.Settings().Preset().FpsD() if self.Settings().Preset().FpsN() > 0 else self.Seq().FpsD()
+    }
+
+    fn MakeRenderer(self, w i32, h i32) Renderer {
+        const sx = f64.From(w) / f64.From(self.Seq().Width())
+        const sy = f64.From(h) / f64.From(self.Seq().Height())
+        const scale = numeric.Max(sx, sy) if self.Settings().Preset().Reframe() == "fill" else numeric.Min(sx, sy)
+        const r = NewRenderer(self.Project(), self.Seq(), scale, false)
+        r.SetBurnSubtitles(self.Settings().Subtitles() == "burn")
+        if self.Settings().Preset().Transfer() != "sdr" {
+            r.SetWorking("rec2020")
+        }
+        return r
+    }
+
+    fn Frame(self, r Renderer, t i64, w i32, h i32) rasters.FloatImage {
+        const img = r.Render(t)
+        if img.Width() == w && img.Height() == h return img
+        const canvas = rasters.NewFloatImage(w, h)
+        var p = ZeroPlacement()
+        p.ScaleY = 1.0
+        p.ScaleX = p.ScaleY
+        p.Opacity = 1.0
+        Place(canvas, img, p, rasters.BlendMode.Normal)
+        return canvas
+    }
+
+    fn MeasureLoudness(self, &peak f64) f64 {
+        const mixer = NewAudioMixer(self.Project(), self.Seq(), self.Seq().SampleRate(), false)
+        mixer.SetMeter(sounds.NewLoudnessMeter(f64.From(self.Seq().SampleRate()), 2))
+        const s0 = mixer.ToSample(self.RangeStart())
+        const s1 = mixer.ToSample(self.RangeEnd())
+        const block = 4096
+        const buf = samples.NewSingles(block * 2)
+        var s = s0
+        while s < s1 && !self.IsCancelled() {
+            const n = values.IntOfI64(values.MinLong(i64.From(block), s1 - s))
+            mixer.Render(s, n, buf)
+            self.Report(0.15 * values.RealOfI64(s - s0) / numeric.Max(1.0, values.RealOfI64(s1 - s0)))
+            s = s + i64.From(block)
+        }
+        mixer.Close()
+        peak = mixer.Meter().TruePeakDb()
+        return mixer.Meter().Integrated()
+    }
+
+    fn GainForTarget(self) f64 {
+        if !self.Settings().Normalize() || self.Settings().Preset().Vcodec() != "none" && self.Settings().Preset().Acodec() == "none" return 0.0
+        var peak = 0.0
+        const measured = self.MeasureLoudness(&peak)
+        if measured < -100.0 return 0.0
+        var gain = self.Settings().LoudnessTarget() - measured
+        if peak + gain > self.Settings().TruePeak() {
+            gain = self.Settings().TruePeak() - peak
+        }
+        self.SetMessage(i18n.Fill2(i18n.TrIn("singularity-montage", "Measured %.1f LUFS, applied %+.1f dB"), values.Fixed(measured, 1), values.Signed(values.Fixed(gain, 1))))
+        return gain
+    }
+
+    fn Execute(self) Result<bool, values.Fault> {
+        const p = self.Settings().Preset()
+        const parent = self.Settings().Output().GetParent()
+        if !parent.IsNull() && !parent.QueryExists() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.TrIn("singularity-montage", "The destination folder does not exist.")))
+        }
+        for m in self.Project().Media().Items() {
+            if m.Kind() == "file" && self.Settings().Output().Equal(platform.FileForUri(m.Uri())) {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "The output cannot replace a source file.")))
+            }
+        }
+        const gain = self.GainForTarget()
+        if p.ImageSequence() {
+            const done = self.ExportImages() else fault { return .Err(fault) }
+            discard done
+        } else {
+            if p.Master() {
+                const done = self.ExportMaster(gain) else fault { return .Err(fault) }
+                discard done
+            } else {
+                const done = self.ExportGst(gain) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        if self.IsCancelled() {
+            return .Err(values.NewFault("GLib.IOError.CANCELLED", i18n.TrIn("singularity-montage", "Export cancelled.")))
+        }
+        if self.Settings().Subtitles() == "srt" || self.Settings().Subtitles() == "vtt" {
+            const done = self.WriteSidecar() else fault { return .Err(fault) }
+            discard done
+        }
+        if self.Settings().Chapters() && (p.Container() == "mp4" || p.Container() == "mov") {
+            const done = Inject(self.Settings().Output(), self.Chapters()) else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn Chapters(self) cells.List<Marker> {
+        const r = cells.Handles<Marker>()
+        const s = self.RangeStart()
+        const e = self.RangeEnd()
+        for m in self.Seq().Markers().Items() {
+            if m.Kind() == "chapter" && m.Time() >= s && m.Time() < e {
+                const c = m.Copy()
+                c.SetTime(c.Time() - s)
+                r.Add(c.Clone())
+            }
+        }
+        return r
+    }
+
+    fn WriteSidecar(self) Result<bool, values.Fault> {
+        const cues = cells.Handles<Cue>()
+        const s = self.RangeStart()
+        const e = self.RangeEnd()
+        for c in SubtitlesAll(self.Seq()).Items() {
+            if c.End() <= s || c.Start() >= e continue
+            cues.Add(NewCue(values.MaxLong(0, c.Start() - s), values.MinLong(e, c.End()) - s, c.Text()))
+        }
+        var basePath = self.Settings().Output().GetPath()
+        const dot = values.LastIndexOf(cells.OrEmpty(basePath), ".", 0)
+        if dot > 0 {
+            basePath = .Some(cells.Substring(cells.OrEmpty(basePath), 0, dot))
+        }
+        if self.Settings().Subtitles() == "srt" {
+            const done = values.WriteFile(cells.OrEmpty(basePath) + ".srt", values.OctetsOfText(ToSrt(cues))) else fault { return .Err(fault) }
+            discard done
+        } else {
+            const done = values.WriteFile(cells.OrEmpty(basePath) + ".vtt", values.OctetsOfText(ToVtt(cues))) else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn ExportImages(self) Result<bool, values.Fault> {
+        var w = 0
+        var h = 0
+        self.OutputSize(&w, &h)
+        const r = self.MakeRenderer(w, h)
+        const s = self.RangeStart()
+        const e = self.RangeEnd()
+        const np = self.FpsN()
+        const nd = self.FpsD()
+        const frames = ToFrames(e - s + FrameDuration(np, nd) / 2, np, nd)
+        const path = self.Settings().Output().GetPath()
+        const dot = values.LastIndexOf(cells.OrEmpty(path), ".", 0)
+        const stem Option<String> = .Some(cells.Substring(cells.OrEmpty(path), 0, dot)) if dot > 0 else cells.CopyOption(path)
+        const ext = self.Settings().Preset().Extension()
+        var i i64 = 0
+        while i < frames && !self.IsCancelled() {
+            const t = s + FromFrames(i, np, nd)
+            const img = self.Frame(r, t, w, h)
+            const file = cells.OrEmpty(stem) + "_" + values.PadZero(format.I64(i), 6) + "." + ext
+            const subject = self.Settings().Preset().Container()
+            if subject == "tiff-seq" {
+                const done = Tiff(img, file, self.Settings().Preset().Transfer()) else fault { return .Err(fault) }
+                discard done
+            }
+            if subject == "exr-seq" {
+                const done = Exr(img, file, r.Working()) else fault { return .Err(fault) }
+                discard done
+            }
+            if subject != "tiff-seq" && subject != "exr-seq" {
+                const done = Png(img, file, true, self.Settings().Preset().Transfer()) else fault { return .Err(fault) }
+                discard done
+            }
+            self.Report(0.15 + 0.85 * values.RealOfI64(i + 1) / values.RealOfI64(frames))
+            i = i + 1
+        }
+        r.Close()
+        self.SetEncoderUsed(self.Settings().Preset().Container())
+        .Ok(true)
+    }
+
+    fn ExportMaster(self, gain f64) Result<bool, values.Fault> {
+        var w = 0
+        var h = 0
+        self.OutputSize(&w, &h)
+        const tmp = self.Staging()
+        const s = self.RangeStart()
+        const e = self.RangeEnd()
+        const frames = ToFrames(e - s + self.Seq().Frame() / 2, self.FpsN(), self.FpsD())
+        var audioFile Option<String> = .None
+        if AudioFirst(self.Settings().Preset().Vcodec()) {
+            audioFile = self.Settings().Output().GetParent().GetChild(".montage-" + NewId() + ".f32").GetPath()
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.RenderAudioFile(cells.OrEmpty(audioFile), gain, s, frames) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(err): {
+                    discard values.RemoveFile(cells.OrEmpty(audioFile))
+                    return .Err(err.Clone())
+                }
+                None: {}
+            }
+        }
+        var writer = NoWriter()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = Open(cells.OrEmpty(tmp.GetPath()), self.Settings().Preset().Vcodec(), w, h, self.FpsN(), self.FpsD(), self.Seq().SampleRate(), audioFile) else fault {
+                failure = .Some(fault)
+                break
+            }
+            writer = got.Clone()
+            break
+        }
+        match failure {
+            Some(err): {
+                if !audioFile.IsNone() {
+                    discard values.RemoveFile(cells.OrEmpty(audioFile))
+                }
+                return .Err(err.Clone())
+            }
+            None: {}
+        }
+        self.SetEncoderUsed(writer.Encoder())
+        const r = self.MakeRenderer(w, h)
+        const mixer = NewAudioMixer(self.Project(), self.Seq(), self.Seq().SampleRate(), false)
+        mixer.SetMasterGainDb(gain)
+        var sample = mixer.ToSample(s)
+        var left Option<values.Fault> = .None
+        while true {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                var i i64 = 0
+                while i < frames && !self.IsCancelled() {
+                    const t = s + FromFrames(i, self.FpsN(), self.FpsD())
+                    const img = self.Frame(r, t, w, h)
+                    const words = ColorPipelineEncodeRgba16(img, "sdr")
+                    if self.Settings().Preset().Vcodec() == "prores4444" {
+                        for k in range(0, w * h, 1) {
+                            words.Set(k * 4 + 3, values.UshortOfF64(values.Single(numeric.Clamp(img.Data().At(k * 4 + 3), 0.0, 1.0) * 65535.0)))
+                        }
+                    }
+                    const done = writer.Video(words) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done
+                    if !audioFile.IsNone() {
+                        self.Report(0.15 + 0.85 * values.RealOfI64(i + 1) / values.RealOfI64(frames))
+                        i = i + 1
+                        continue
+                    }
+                    const next = mixer.ToSample(s + FromFrames(i + 1, self.FpsN(), self.FpsD()))
+                    const count = values.IntOfI64(next - sample)
+                    const audio = samples.NewSingles(count * 2)
+                    mixer.Render(sample, count, audio)
+                    sample = next
+                    const done2 = writer.Audio(audio, count) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done2
+                    self.Report(0.15 + 0.85 * values.RealOfI64(i + 1) / values.RealOfI64(frames))
+                    i = i + 1
+                }
+                if !failure2.IsNone() break
+                break
+            }
+            match failure2 {
+                Some(err): {
+                    writer.Abort()
+                    discard values.RemoveFile(cells.OrEmpty(tmp.GetPath()))
+                    if !audioFile.IsNone() {
+                        discard values.RemoveFile(cells.OrEmpty(audioFile))
+                    }
+                    left = .Some(err.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        r.Close()
+        mixer.Close()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        var left2 Option<values.Fault> = .None
+        while true {
+            const done = writer.Finish() else fault {
+                left2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        if !audioFile.IsNone() {
+            discard values.RemoveFile(cells.OrEmpty(audioFile))
+        }
+        match left2 {
+            Some(raised2): {
+                return .Err(raised2)
+            }
+            None: {}
+        }
+        if self.IsCancelled() {
+            const got = tmp.Delete() else fault { return .Err(fault) }
+            return .Ok(true)
+        }
+        const got = platform.MoveFile(tmp, self.Settings().Output(), 1) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn RenderAudioFile(self, path String, gain f64, s i64, frames i64) Result<bool, values.Fault> {
+        const mixer = NewAudioMixer(self.Project(), self.Seq(), self.Seq().SampleRate(), false)
+        mixer.SetMasterGainDb(gain)
+        const got = streams.ReplaceFile(cells.OrEmpty(platform.FileForPath(path).GetPath())) else fault { return .Err(fault) }
+        const stream = got.Clone()
+        var sample = mixer.ToSample(s)
+        var left Option<values.Fault> = .None
+        while true {
+            var i i64 = 0
+            while i < frames && !self.IsCancelled() {
+                const next = mixer.ToSample(s + FromFrames(i + 1, self.FpsN(), self.FpsD()))
+                const count = values.IntOfI64(next - sample)
+                if count <= 0 {
+                    i = i + 1
+                    continue
+                }
+                const audio = samples.NewSingles(count * 2)
+                mixer.Render(sample, count, audio)
+                sample = next
+                const bytes = values.NewOctets(count * 8)
+                unported("engine_export:668", "function GLib.Memory.copy")
+                var written u64 = 0
+                var count2 i64 = 0
+                const got2 = stream.WriteAll(bytes, &count2, streams.NoCancellable()) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                written = values.UlongOfI64(count2)
+                self.Report(0.15 * values.RealOfI64(i + 1) / values.RealOfI64(frames))
+                i = i + 1
+            }
+            if !left.IsNone() break
+            const got2 = stream.Close(streams.NoCancellable()) else fault {
+                left = .Some(fault)
+                break
+            }
+            break
+        }
+        mixer.Close()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Staging(self) platform.File {
+        const parent = self.Settings().Output().GetParent()
+        return parent.GetChild(".montage-" + NewId() + "." + self.Settings().Preset().Extension())
+    }
+
+    fn MuxFor(self, container String) String {
+        if container == "matroska" return "matroskamux"
+        if container == "webm" return "webmmux"
+        if container == "mov" return "qtmux"
+        if container == "wav" return "wavenc"
+        if container == "flac" return ""
+        if container == "mp3" return ""
+        if container == "ogg" return "oggmux"
+        return "mp4mux"
+    }
+
+    fn ExportGst(self, gain f64) Result<bool, values.Fault> {
+        const p = self.Settings().Preset()
+        var w = 0
+        var h = 0
+        self.OutputSize(&w, &h)
+        const video = !p.AudioOnly()
+        const audio = p.Acodec() != "none"
+        const s = self.RangeStart()
+        const e = self.RangeEnd()
+        var kbps = p.Vbitrate()
+        if p.MaxSizeMb() > 0 {
+            const seconds = values.RealOfI64(e - s) / values.RealOfI64(Second())
+            kbps = values.IntOfF64(f64.From(p.MaxSizeMb()) * 8192.0 * 0.95 / numeric.Max(1.0, seconds)) - (p.Abitrate() if audio else 0)
+            kbps = numeric.MaxInt(300, kbps)
+        }
+        const desc = cells.NewWriter()
+        const mux = self.MuxFor(p.Container())
+        var vencName Option<String> = .Some("")
+        if video {
+            const name = Pick(p.Vcodec(), self.Settings().Hardware())
+            if name.IsNone() {
+                return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.Fill1(i18n.TrIn("singularity-montage", "No encoder for %s is installed. Install the GStreamer plugin for it or choose a free format such as WebM."), values.Up(p.Vcodec()))))
+            }
+            vencName = cells.CopyOption(name)
+            const wide = p.Depth() > 8
+            var formatValue = ("I420_10LE" if strings.StartsWith(p.Vcodec(), "h26") else "I420_10LE") if wide else "I420"
+            if strings.StartsWith(cells.OrEmpty(name), "x264") && p.Vcodec() == "h264-lossless" {
+                formatValue = "Y444"
+            }
+            if strings.StartsWith(cells.OrEmpty(name), "va") || strings.StartsWith(cells.OrEmpty(name), "vulkan") || strings.StartsWith(cells.OrEmpty(name), "nv") || strings.StartsWith(cells.OrEmpty(name), "qsv") {
+                formatValue = "P010_10LE" if wide else "NV12"
+            }
+            const colorimetry = ",colorimetry=bt2100-pq" if p.Transfer() == "pq" else (",colorimetry=bt2100-hlg" if p.Transfer() == "hlg" else ",colorimetry=bt709")
+            desc.Append("appsrc name=vsrc format=time block=true max-bytes=" + format.U32(values.UintOfI32(w * h * 16)) + " ! videoconvert ! video/x-raw,format=" + formatValue + colorimetry + " ! " + cells.OrEmpty(name) + " name=venc ! ")
+            const parser = ParserFor(p.Vcodec())
+            if parser != "" {
+                desc.Append(parser + " ! ")
+            }
+            desc.Append("queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! mux.video_%u ")
+        }
+        if audio {
+            const aname = .None if p.Acodec() == "pcm" else Audio(p.Acodec())
+            if p.Acodec() != "pcm" && aname.IsNone() {
+                return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.Fill1(i18n.TrIn("singularity-montage", "No %s audio encoder is installed."), values.Up(p.Acodec()))))
+            }
+            desc.Append("appsrc name=asrc format=time block=true ! audioconvert ! audioresample ! ")
+            if p.Acodec() == "pcm" {
+                desc.Append("audio/x-raw,format=S24LE ! ")
+            } else {
+                desc.Append(cells.OrEmpty(aname) + " name=aenc ! ")
+            }
+            if p.Acodec() == "mp3" {
+                desc.Append("mpegaudioparse ! ")
+            }
+            if p.Acodec() == "aac" {
+                desc.Append("aacparse ! ")
+            }
+            if p.Acodec() == "flac" {
+                desc.Append("flacparse ! ")
+            }
+            desc.Append("queue ! output. " if mux == "" else ("queue ! mux. " if mux == "wavenc" || mux == "oggmux" else "queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! mux.audio_%u "))
+        }
+        const embed = self.Settings().Subtitles() == "embed" && video && (mux == "matroskamux" || mux == "mp4mux" || mux == "qtmux")
+        if self.Settings().Subtitles() == "embed" && !embed {
+            self.Settings().SetSubtitles("vtt")
+        }
+        if embed {
+            desc.Append("appsrc name=tsrc format=time block=false caps=text/x-raw,format=utf8 ! queue ! mux.subtitle_%u ")
+        }
+        if mux != "" {
+            desc.Append((mux + " faststart=false" if mux == "mp4mux" || mux == "qtmux" else strings.Copy(mux)) + " name=mux ! filesink name=output")
+        } else {
+            desc.Append("filesink name=output")
+        }
+        const pipeline = unported("engine_export:744", "cast from Gst.Element? to Gst.Pipeline")
+        const tmp = self.Staging()
+        unported("engine_export:746", "call GLib.Object.set on Gst.Element?")
+        self.SetEncoderUsed(cells.OrEmpty(cells.CopyOption(vencName) if !cells.IsText(vencName, "") else .Some(p.Acodec())))
+        var vsrc Unported_Gst_App_Src_ = .None
+        var asrc Unported_Gst_App_Src_ = .None
+        var tsrc Unported_Gst_App_Src_ = .None
+        const np = self.FpsN()
+        const nd = self.FpsD()
+        if video {
+            vsrc = .Some(unported("engine_export:751", "cast from Gst.Element? to Gst.App.Src"))
+            unported("engine_export:752", "assignment to Gst.App.Src.caps")
+            const venc = unported("engine_export:755", "call Gst.Bin.get_by_name on Gst.Pipeline")
+            Configure(values.Must(venc), p.Vcodec(), p, kbps)
+        }
+        if audio {
+            asrc = .Some(unported("engine_export:759", "cast from Gst.Element? to Gst.App.Src"))
+            unported("engine_export:760", "assignment to Gst.App.Src.caps")
+            const aenc = unported("engine_export:761", "call Gst.Bin.get_by_name on Gst.Pipeline")
+            if !aenc.IsNone() {
+                const spec = unported("engine_export:763", "call GLib.ObjectClass.find_property on GLib.ObjectClass")
+                if !spec.IsNone() && p.Acodec() != "flac" {
+                    const bps = p.Abitrate() if p.Acodec() == "mp3" else p.Abitrate() * 1000
+                    if unported("engine_export:766", "member GLib.ParamSpec.value_type of GLib.ParamSpec?").Same(jsondoc.ValueKind.Int) {
+                        unported("engine_export:766", "call GLib.Object.set on Gst.Element?")
+                    } else {
+                        if unported("engine_export:767", "member GLib.ParamSpec.value_type of GLib.ParamSpec?") == unported("engine_export:767", "typeof") {
+                            unported("engine_export:767", "call GLib.Object.set on Gst.Element?")
+                        }
+                    }
+                }
+            }
+        }
+        if embed {
+            tsrc = .Some(unported("engine_export:771", "cast from Gst.Element? to Gst.App.Src"))
+        }
+        const muxElement = unported("engine_export:772", "call Gst.Bin.get_by_name on Gst.Pipeline")
+        if self.Settings().Chapters() && unported("engine_export:773", "type test Gst.TocSetter") {
+            const marks = self.Chapters()
+            if marks.Size() > 0 {
+                const toc = unported("engine_export:776", "new Gst.Toc (Gst.Toc)")
+                const edition = unported("engine_export:777", "new Gst.TocEntry (Gst.TocEntry)")
+                for i in range(0, marks.Size(), 1) {
+                    const chapter = unported("engine_export:779", "new Gst.TocEntry (Gst.TocEntry)")
+                    const cend i64 = marks.At(i + 1).Time() if i + 1 < marks.Size() else e - s
+                    unported("engine_export:781", "call Gst.TocEntry.set_start_stop_times on Gst.TocEntry")
+                    const tags = unported("engine_export:782", "new Gst.TagList (Gst.TagList.empty)")
+                    unported("engine_export:783", "call Gst.TagList.add on Gst.TagList")
+                    unported("engine_export:784", "call Gst.TocEntry.set_tags on Gst.TocEntry")
+                    unported("engine_export:785", "call Gst.TocEntry.append_sub_entry on Gst.TocEntry")
+                }
+                unported("engine_export:787", "call Gst.Toc.append_entry on Gst.Toc")
+                unported("engine_export:788", "call Gst.TocSetter.set_toc on Gst.TocSetter")
+            }
+        }
+        if unported("engine_export:791", "type test Gst.TagSetter") {
+            const tags = unported("engine_export:792", "new Gst.TagList (Gst.TagList.empty)")
+            unported("engine_export:793", "call Gst.TagList.add on Gst.TagList")
+            unported("engine_export:794", "call Gst.TagList.add on Gst.TagList")
+            unported("engine_export:795", "call Gst.TagSetter.merge_tags on Gst.TagSetter")
+        }
+        if unported("engine_export:797", "call Gst.Element.set_state on Gst.Pipeline").Same(unported("engine_export:797", "enum value Gst.StateChangeReturn.FAILURE")) {
+            unported("engine_export:798", "call Gst.Element.set_state on Gst.Pipeline")
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "The encoder pipeline could not start.")))
+        }
+        const bus = unported("engine_export:801", "call Gst.Pipeline.get_bus on Gst.Pipeline")
+        const r = self.MakeRenderer(w, h) if video else NoRenderer()
+        const mixer = NewAudioMixer(self.Project(), self.Seq(), self.Seq().SampleRate(), false)
+        mixer.SetMasterGainDb(gain)
+        const frames i64 = ToFrames(e - s + FrameDuration(np, nd) / 2, np, nd) if video else 0
+        var sample = mixer.ToSample(s)
+        const lastSample = mixer.ToSample(e)
+        var failure Option<String> = .None
+        var cancelledNow = false
+        var left Option<values.Fault> = .None
+        while true {
+            if !tsrc.IsNone() {
+                for c in SubtitlesAll(self.Seq()).Items() {
+                    if c.End() <= s || c.Start() >= e continue
+                    const buf = unported("engine_export:814", "new Gst.Buffer (Gst.Buffer.wrapped)")
+                    unported("engine_export:815", "assignment to Gst.Buffer.pts")
+                    unported("engine_export:816", "assignment to Gst.Buffer.duration")
+                    unported("engine_export:817", "call Gst.App.Src.push_buffer on Gst.App.Src?")
+                }
+                unported("engine_export:819", "emission of Gst.App.Src.end_of_stream")
+            }
+            var i i64 = 0
+            while !self.IsCancelled() {
+                const msg = unported("engine_export:823", "call Gst.Bus.pop_filtered on Gst.Bus")
+                if !msg.IsNone() {
+                    var err = values.NoFault()
+                    var debug Option<String> = .None
+                    unported("engine_export:827", "call Gst.Message.parse_error on Gst.Message?")
+                    failure = .Some(strings.Copy(err.Message))
+                    break
+                }
+                const moreVideo = video && i < frames
+                const moreAudio = audio && sample < lastSample
+                if !moreVideo && !moreAudio break
+                const t = s + FromFrames(i, np, nd)
+                if moreVideo {
+                    const img = self.Frame(r, t, w, h)
+                    var buf Unported_Gst_Buffer_ = .None
+                    if p.Depth() > 8 {
+                        const words = ColorPipelineEncodeRgba16(img, p.Transfer())
+                        const bytes = values.NewOctets(words.Size() * 2)
+                        unported("engine_export:841", "function GLib.Memory.copy")
+                        buf = .Some(unported("engine_export:842", "new Gst.Buffer (Gst.Buffer.wrapped)"))
+                    } else {
+                        buf = .Some(unported("engine_export:844", "new Gst.Buffer (Gst.Buffer.wrapped)"))
+                    }
+                    unported("engine_export:846", "assignment to Gst.Buffer.pts")
+                    unported("engine_export:847", "assignment to Gst.Buffer.duration")
+                    if !unported("engine_export:848", "call Gst.App.Src.push_buffer on Gst.App.Src?").Same(unported("engine_export:848", "enum value Gst.FlowReturn.OK")) break
+                }
+                if moreAudio {
+                    var next i64 = mixer.ToSample(s + FromFrames(i + 1, np, nd)) if video else sample + 4096
+                    next = values.MinLong(next, lastSample)
+                    const count = values.IntOfI64(next - sample)
+                    if count > 0 {
+                        const data = samples.NewSingles(count * 2)
+                        mixer.Render(sample, count, data)
+                        const bytes = values.NewOctets(count * 8)
+                        unported("engine_export:858", "function GLib.Memory.copy")
+                        const buf = unported("engine_export:859", "new Gst.Buffer (Gst.Buffer.wrapped)")
+                        unported("engine_export:860", "assignment to Gst.Buffer.pts")
+                        unported("engine_export:861", "assignment to Gst.Buffer.duration")
+                        if !unported("engine_export:862", "call Gst.App.Src.push_buffer on Gst.App.Src?").Same(unported("engine_export:862", "enum value Gst.FlowReturn.OK")) break
+                    }
+                    sample = next
+                }
+                i = i + 1
+                const done = values.RealOfI64(i) / values.RealOfI64(frames) if video else values.RealOfI64(sample - mixer.ToSample(s)) / numeric.Max(1.0, values.RealOfI64(lastSample - mixer.ToSample(s)))
+                self.Report(0.15 + 0.85 * numeric.Clamp(done, 0.0, 1.0))
+            }
+            cancelledNow = self.IsCancelled()
+            if failure.IsNone() && !cancelledNow {
+                if !vsrc.IsNone() {
+                    unported("engine_export:872", "emission of Gst.App.Src.end_of_stream")
+                }
+                if !asrc.IsNone() {
+                    unported("engine_export:873", "emission of Gst.App.Src.end_of_stream")
+                }
+                const msg = unported("engine_export:874", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+                if msg.IsNone() {
+                    failure = .Some(i18n.TrIn("singularity-montage", "The encoder did not finish in time."))
+                } else {
+                    if unported("engine_export:876", "member Gst.Message.type of Gst.Message?").Same(unported("engine_export:876", "enum value Gst.MessageType.ERROR")) {
+                        var err = values.NoFault()
+                        var debug Option<String> = .None
+                        unported("engine_export:879", "call Gst.Message.parse_error on Gst.Message?")
+                        failure = .Some(strings.Copy(err.Message))
+                    }
+                }
+            }
+            break
+        }
+        unported("engine_export:884", "call Gst.Element.set_state on Gst.Pipeline")
+        if !r.IsNull() {
+            r.Close()
+        }
+        mixer.Close()
+        if !failure.IsNone() || cancelledNow {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = tmp.Delete() else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                break
+            }
+            if cancelledNow {
+                return .Err(values.NewFault("GLib.IOError.CANCELLED", i18n.TrIn("singularity-montage", "Export cancelled.")))
+            }
+            return .Err(values.NewFault("GLib.IOError.FAILED", cells.OrEmpty(failure)))
+        }
+        const got = platform.MoveFile(tmp, self.Settings().Output(), 1) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+}
+
+fn NoExportJob() ExportJob { ExportJob { cell = cells.NullCell<exportJobData>() } }
+
+fn exportJobFields() exportJobData {
+
+    exportJobData {
+        id = NewId()
+        settings = NoExportSettings()
+        project = NoProject()
+        seq = NoSequence()
+        stateValue = "queued"
+        fraction = 0.0
+        message = ""
+        encoderUsed = ""
+        started = 0
+        elapsed = 0
+        cancelled = 0
+        progressEvent = cells.NewSignal<f64>()
+        finishedEvent = cells.NewSignal<exportJobFinished>()
+    }
+}
+
+fn freshExportJob() ExportJob {
+
+    ExportJob { cell = cells.NewCell(exportJobFields()) }
+}
+
+fn NewExportJob(snapshot Project, settings ExportSettings) ExportJob {
+    const made = freshExportJob()
+    made.SetProject(snapshot.Clone())
+    made.SetSettings(settings.Clone())
+    var chosen Sequence = NoSequence()
+    if !settings.SequenceId().IsNone() {
+        const found = snapshot.FindSequence(cells.OrEmpty(settings.SequenceId()))
+        chosen = found.Clone() if !found.IsNull() else snapshot.Sequence()
+    } else {
+        chosen = snapshot.Sequence()
+    }
+    made.SetSeq(chosen.Clone())
+    made
+}
+
+struct exportQueueData {
+    jobs cells.List<ExportJob>
+    paused bool
+    current ExportJob
+    changedEvent cells.Signal<bool>
+    jobFinishedEvent cells.Signal<exportQueueJobFinished>
+}
+
+struct ExportQueue implements cells.Handle<ExportQueue> {
+    cell cells.Cell<exportQueueData>
+
+    fn Clone(self) ExportQueue { ExportQueue { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExportQueue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Jobs(self) cells.List<ExportJob> { cells.Read(self.cell, fn(data exportQueueData) cells.List<ExportJob> { data.jobs.Clone() }) }
+
+    fn SetJobs(self, value cells.List<ExportJob>) void { self.cell.Edit(fn(&data exportQueueData) void capture(value) { data.jobs = value.Clone() }) }
+
+    fn Paused(self) bool { cells.Read(self.cell, fn(data exportQueueData) bool { data.paused }) }
+
+    fn SetPaused(self, value bool) void { self.cell.Edit(fn(&data exportQueueData) void capture(value) { data.paused = value }) }
+
+    fn Current(self) ExportJob { cells.Read(self.cell, fn(data exportQueueData) ExportJob { data.current.Clone() }) }
+
+    fn SetCurrent(self, value ExportJob) void { self.cell.Edit(fn(&data exportQueueData) void capture(value) { data.current = value.Clone() }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data exportQueueData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data exportQueueData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data exportQueueData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnJobFinished(self, $handler fn(ExportJob, bool, Option<String>) void) u64 { cells.Read(self.cell, fn(data exportQueueData) cells.Signal<exportQueueJobFinished> { data.jobFinishedEvent.Clone() }).Connect(fn(value exportQueueJobFinished) void capture($handler) { handler(value.job, value.ok, value.error) }) }
+
+    fn EmitJobFinished(self, job ExportJob, ok bool, error Option<String>) void { cells.Read(self.cell, fn(data exportQueueData) cells.Signal<exportQueueJobFinished> { data.jobFinishedEvent.Clone() }).Emit(exportQueueJobFinished { job = job.Clone() ok = ok error = cells.CopyOption(error) }) }
+
+    fn ForgetJobFinished(self, id u64) void { cells.Read(self.cell, fn(data exportQueueData) cells.Signal<exportQueueJobFinished> { data.jobFinishedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data exportQueueData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data exportQueueData) cells.Signal<exportQueueJobFinished> { data.jobFinishedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Pending(self) i32 {
+        var n = 0
+        for j in self.Jobs().Items() {
+            if j.State() == "queued" || j.State() == "running" {
+                n += 1
+            }
+        }
+        return n
+    }
+
+    fn Add(self, job ExportJob) void {
+        self.Jobs().Add(job.Clone())
+        self.EmitChanged()
+        self.Next()
+    }
+
+    fn Remove(self, job ExportJob) void {
+        if job.Same(self.Current()) {
+            job.Cancel()
+            return
+        }
+        discard self.Jobs().Remove(job)
+        self.EmitChanged()
+    }
+
+    fn ClearFinished(self) void {
+        const keep = cells.Handles<ExportJob>()
+        for j in self.Jobs().Items() {
+            if j.State() == "queued" || j.State() == "running" {
+                keep.Add(j.Clone())
+            }
+        }
+        self.SetJobs(keep.Clone())
+        self.EmitChanged()
+    }
+
+    fn ApplyPaused(self, valueValue bool) void {
+        self.SetPaused(valueValue)
+        self.EmitChanged()
+        if !valueValue {
+            self.Next()
+        }
+    }
+
+    fn Next(self) void {
+        if !self.Current().IsNull() || self.Paused() return
+        for j in self.Jobs().Items() {
+            if j.State() != "queued" continue
+            self.SetCurrent(j.Clone())
+            const owner = self.Clone()
+            discard j.OnProgress(fn(fraction f64) void capture($owner) {
+                owner.EmitChanged()
+            })
+            const owner2 = self.Clone()
+            const j2 = j.Clone()
+            discard j.OnFinished(fn(ok bool, err Option<String>) void capture($owner2, $j2) {
+                owner2.SetCurrent(NoExportJob())
+                owner2.EmitJobFinished(j2, ok, err)
+                owner2.EmitChanged()
+                owner2.Next()
+            })
+            const j3 = j.Clone()
+            fibers.Start(fn() void capture($j3) {
+                j3.Run()
+            })
+            self.EmitChanged()
+            return
+        }
+    }
+
+    fn CancelAll(self) void {
+        for j in self.Jobs().Items() {
+            if j.State() == "queued" {
+                j.SetState("cancelled")
+            }
+        }
+        if !self.Current().IsNull() {
+            self.Current().Cancel()
+        }
+        self.EmitChanged()
+    }
+}
+
+fn NoExportQueue() ExportQueue { ExportQueue { cell = cells.NullCell<exportQueueData>() } }
+
+fn exportQueueFields() exportQueueData {
+
+    exportQueueData {
+        jobs = cells.Handles<ExportJob>()
+        paused = false
+        current = NoExportJob()
+        changedEvent = cells.NewSignal<bool>()
+        jobFinishedEvent = cells.NewSignal<exportQueueJobFinished>()
+    }
+}
+
+fn freshExportQueue() ExportQueue {
+
+    ExportQueue { cell = cells.NewCell(exportQueueFields()) }
+}
+
+fn NewExportQueue() ExportQueue {
+    const made = freshExportQueue()
+    made
+}
+
+fn Make(id String, name String, category String, container String, vcodec String, acodec String, w i32, h i32, vbitrate i32) ExportPreset {
+    const p = NewExportPreset(id, name, category)
+    p.SetContainer(strings.Copy(container))
+    p.SetVcodec(strings.Copy(vcodec))
+    p.SetAcodec(strings.Copy(acodec))
+    p.SetWidth(w)
+    p.SetHeight(h)
+    p.SetVbitrate(vbitrate)
+    return p
+}
+
+fn PresetsAll() cells.List<ExportPreset> {
+    const r = cells.Handles<ExportPreset>()
+    const web = i18n.TrIn("singularity-montage", "Web")
+    const social = i18n.TrIn("singularity-montage", "Social")
+    const archive = i18n.TrIn("singularity-montage", "Archive")
+    const master = i18n.TrIn("singularity-montage", "Master")
+    const images = i18n.TrIn("singularity-montage", "Image Sequence")
+    const audio = i18n.TrIn("singularity-montage", "Audio")
+    r.Add(Make("web-1080", i18n.TrIn("singularity-montage", "Web 1080p (H.264)"), web, "mp4", "h264", "aac", 1920, 1080, 12000))
+    r.Add(Make("web-720", i18n.TrIn("singularity-montage", "Web 720p (H.264)"), web, "mp4", "h264", "aac", 1280, 720, 6000))
+    r.Add(Make("web-4k", i18n.TrIn("singularity-montage", "Web 4K (H.265)"), web, "mp4", "h265", "aac", 3840, 2160, 35000))
+    r.Add(Make("webm-1080", i18n.TrIn("singularity-montage", "WebM 1080p (VP9 and Opus)"), web, "webm", "vp9", "opus", 1920, 1080, 8000))
+    r.Add(Make("web-sequence", i18n.TrIn("singularity-montage", "Match Sequence (H.264)"), web, "mp4", "h264", "aac", 0, 0, 0))
+    const hlg = Make("youtube-hdr", i18n.TrIn("singularity-montage", "4K HDR HLG (H.265 10 bit)"), web, "mp4", "h265", "aac", 3840, 2160, 45000)
+    hlg.SetDepth(10)
+    hlg.SetTransfer("hlg")
+    r.Add(hlg.Clone())
+    const pq = Make("hdr10", i18n.TrIn("singularity-montage", "4K HDR10 PQ (H.265 10 bit)"), web, "mp4", "h265", "aac", 3840, 2160, 45000)
+    pq.SetDepth(10)
+    pq.SetTransfer("pq")
+    r.Add(pq.Clone())
+    const reels = Make("vertical-1080", i18n.TrIn("singularity-montage", "Vertical 9:16 for Reels, Shorts and TikTok"), social, "mp4", "h264", "aac", 1080, 1920, 10000)
+    reels.SetReframe("fill")
+    r.Add(reels.Clone())
+    const square = Make("square-1080", i18n.TrIn("singularity-montage", "Square 1:1 for Feeds"), social, "mp4", "h264", "aac", 1080, 1080, 8000)
+    square.SetReframe("fill")
+    r.Add(square.Clone())
+    const portrait = Make("portrait-1080", i18n.TrIn("singularity-montage", "Portrait 4:5 for Feeds"), social, "mp4", "h264", "aac", 1080, 1350, 8000)
+    portrait.SetReframe("fill")
+    r.Add(portrait.Clone())
+    const small = Make("social-small", i18n.TrIn("singularity-montage", "Small Upload (under 50 MB)"), social, "mp4", "h264", "aac", 1280, 720, 0)
+    small.SetMaxSizeMb(50)
+    r.Add(small.Clone())
+    const av1 = Make("archive-av1", i18n.TrIn("singularity-montage", "Archive AV1 (MKV)"), archive, "matroska", "av1", "opus", 0, 0, 0)
+    av1.SetQuality(85)
+    r.Add(av1.Clone())
+    const lossless = Make("archive-h264-lossless", i18n.TrIn("singularity-montage", "Archive Lossless H.264 (MKV and FLAC)"), archive, "matroska", "h264-lossless", "flac", 0, 0, 0)
+    r.Add(lossless.Clone())
+    const prores = Make("master-prores", i18n.TrIn("singularity-montage", "ProRes 422 HQ (MOV)"), master, "mov", "prores", "pcm", 0, 0, 0)
+    prores.SetDepth(10)
+    r.Add(prores.Clone())
+    const prores4 = Make("master-prores4444", i18n.TrIn("singularity-montage", "ProRes 4444 with Alpha (MOV)"), master, "mov", "prores4444", "pcm", 0, 0, 0)
+    prores4.SetDepth(10)
+    r.Add(prores4.Clone())
+    const dnx = Make("master-dnxhr", i18n.TrIn("singularity-montage", "DNxHR HQX (MOV)"), master, "mov", "dnxhr", "pcm", 0, 0, 0)
+    dnx.SetDepth(10)
+    r.Add(dnx.Clone())
+    const ffv1 = Make("master-ffv1", i18n.TrIn("singularity-montage", "FFV1 Lossless (MKV)"), master, "matroska", "ffv1", "pcm", 0, 0, 0)
+    ffv1.SetDepth(10)
+    r.Add(ffv1.Clone())
+    r.Add(Make("seq-png", i18n.TrIn("singularity-montage", "PNG Sequence 16 bit"), images, "png-seq", "png", "none", 0, 0, 0))
+    r.Add(Make("seq-tiff", i18n.TrIn("singularity-montage", "TIFF Sequence 16 bit"), images, "tiff-seq", "tiff", "none", 0, 0, 0))
+    r.Add(Make("seq-exr", i18n.TrIn("singularity-montage", "OpenEXR Sequence (half float, linear)"), images, "exr-seq", "exr", "none", 0, 0, 0))
+    r.Add(Make("audio-wav", i18n.TrIn("singularity-montage", "WAV 24 bit"), audio, "wav", "none", "pcm", 0, 0, 0))
+    r.Add(Make("audio-flac", i18n.TrIn("singularity-montage", "FLAC"), audio, "flac", "none", "flac", 0, 0, 0))
+    r.Add(Make("audio-mp3", i18n.TrIn("singularity-montage", "MP3 for Podcasts"), audio, "mp3", "none", "mp3", 0, 0, 0))
+    r.Add(Make("audio-opus", i18n.TrIn("singularity-montage", "Opus"), audio, "ogg", "none", "opus", 0, 0, 0))
+    r.AddAll(User())
+    return r
+}
+
+fn Usable() cells.List<ExportPreset> {
+    const r = cells.Handles<ExportPreset>()
+    for p in PresetsAll().Items() {
+        if !p.Master() || Available(p.Vcodec()) {
+            r.Add(p.Clone())
+        }
+    }
+    return r
+}
+
+fn PresetsFind(id String) ExportPreset {
+    for p in PresetsAll().Items() {
+        if p.IdValue() == id return p.Clone()
+    }
+    return NoExportPreset()
+}
+
+fn UserFile() String {
+    return values.JoinPath([values.UserConfigDirectory(), "singularity-montage", "presets.json"])
+}
+
+fn User() cells.List<ExportPreset> {
+    const r = cells.Handles<ExportPreset>()
+    var failure Option<values.Fault> = .None
+    while true {
+        var text Option<String> = .None
+        const got = values.ReadFile(UserFile()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(got.Text())
+        const parser = jsondoc.NewParser()
+        const got2 = parser.LoadFromData(cells.OrEmpty(text)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        for n in parser.GetRoot().GetArray().GetElements().Items() {
+            r.Add(ExportPresetRead(n.GetObject()))
+        }
+        break
+    }
+    return r
+}
+
+fn SaveUser(preset ExportPreset) Result<bool, values.Fault> {
+    const list = User()
+    preset.SetCategory(i18n.TrIn("singularity-montage", "My Presets"))
+    if !strings.StartsWith(preset.IdValue(), "user-") {
+        preset.SetIdValue("user-" + NewId())
+    }
+    list.Add(preset.Clone())
+    const b = jsondoc.NewBuilder()
+    b.BeginArray()
+    for p in list.Items() {
+        p.Write(b)
+    }
+    b.EndArray()
+    discard values.MakeDirectories(values.DirectoryName(UserFile()))
+    const done = values.WriteFile(UserFile(), values.OctetsOfText(JsWrite(b.GetRoot(), true))) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn HardwareDisabled() bool {
+    return cells.IsText(values.EnvironmentText("MONTAGE_DISABLE_HARDWARE"), "1")
+}
+
+fn SetHardwareDecoding(enabled bool) void {
+    const registry = unported("engine_export:205", "function Gst.Registry.get")
+    for feature in unported("engine_export:206", "call Gst.Registry.get_feature_list on Gst.Registry").Items() {
+        const f = unported("engine_export:207", "cast from Gst.PluginFeature to Gst.ElementFactory")
+        const klass = cells.Or(unported("engine_export:208", "call Gst.ElementFactory.get_metadata on Gst.ElementFactory"), "")
+        if !strings.Contains(klass, "Decoder") || !strings.Contains(klass, "Video") continue
+        if !IsHardware(cells.OrEmpty(unported("engine_export:210", "call Gst.Object.get_name on Gst.ElementFactory"))) continue
+        if !enabled {
+            unported("engine_export:211", "call Gst.PluginFeature.set_rank on Gst.ElementFactory")
+        } else {
+            if unported("engine_export:212", "call Gst.PluginFeature.get_rank on Gst.ElementFactory").Same(unported("engine_export:212", "enum value Gst.Rank.NONE")) {
+                unported("engine_export:212", "call Gst.PluginFeature.set_rank on Gst.ElementFactory")
+            }
+        }
+    }
+}
+
+fn Exists(name String) bool {
+    const f = unported("engine_export:217", "function Gst.ElementFactory.find")
+    return !f.IsNone()
+}
+
+fn Candidates(codec String, hardware bool) cells.List<String> {
+    var hw = cells.Texts()
+    var sw = cells.Texts()
+    if codec == "h264" {
+        hw = cells.TextsOf(["vah264enc", "vah264lpenc", "vaapih264enc", "vulkanh264enc", "nvh264enc", "qsvh264enc"])
+        sw = cells.TextsOf(["x264enc", "openh264enc", "avenc_h264_vaapi"])
+    }
+    if codec == "h264-lossless" {
+        sw = cells.TextsOf(["x264enc"])
+    }
+    if codec == "h265" {
+        hw = cells.TextsOf(["vah265enc", "vah265lpenc", "vaapih265enc", "vulkanh265enc", "nvh265enc", "qsvh265enc"])
+        sw = cells.TextsOf(["x265enc", "svthevcenc"])
+    }
+    if codec == "av1" {
+        hw = cells.TextsOf(["vaav1enc", "vulkanav1enc", "nvav1enc", "qsvav1enc"])
+        sw = cells.TextsOf(["svtav1enc", "av1enc", "rav1enc"])
+    }
+    if codec == "vp9" {
+        hw = cells.TextsOf(["vavp9enc", "vaapivp9enc", "qsvvp9enc"])
+        sw = cells.TextsOf(["vp9enc"])
+    }
+    if codec == "vp8" {
+        sw = cells.TextsOf(["vp8enc"])
+    }
+    if codec == "prores" || codec == "prores4444" {
+        sw = cells.TextsOf(["avenc_prores_ks"])
+    }
+    if codec == "dnxhr" {
+        sw = cells.TextsOf(["avenc_dnxhd"])
+    }
+    if codec == "ffv1" {
+        sw = cells.TextsOf(["avenc_ffv1"])
+    }
+    var all = cells.Texts()
+    if hardware && !HardwareDisabled() {
+        for n in hw.Items() {
+            all.Add(strings.Copy(n))
+        }
+    }
+    for n in sw.Items() {
+        all.Add(strings.Copy(n))
+    }
+    return all.Copy()
+}
+
+fn IsHardware(name String) bool {
+    return strings.StartsWith(name, "va") || strings.StartsWith(name, "vulkan") || strings.StartsWith(name, "nv") || strings.StartsWith(name, "qsv") || strings.StartsWith(name, "v4l2") || strings.StartsWith(name, "msdk")
+}
+
+fn Pick(codec String, hardware bool) Option<String> {
+    const forced = values.EnvironmentText("MONTAGE_FORCE_ENCODER")
+    if !forced.IsNone() && !cells.IsText(forced, "") && Exists(cells.OrEmpty(forced)) return forced
+    for n in Candidates(codec, hardware).Items() {
+        if Exists(n) return .Some(strings.Copy(n))
+    }
+    return .None
+}
+
+fn Audio(codec String) Option<String> {
+    if codec == "aac" {
+        for n in cells.TextsOf(["fdkaacenc", "avenc_aac", "voaacenc", "faac"]).Items() {
+            if Exists(n) return .Some(strings.Copy(n))
+        }
+        return .None
+    }
+    if codec == "opus" {
+        return .Some("opusenc") if Exists("opusenc") else .None
+    }
+    if codec == "flac" {
+        return .Some("flacenc") if Exists("flacenc") else .None
+    }
+    if codec == "mp3" {
+        return .Some("lamemp3enc") if Exists("lamemp3enc") else .None
+    }
+    if codec == "vorbis" {
+        return .Some("vorbisenc") if Exists("vorbisenc") else .None
+    }
+    return .None
+}
+
+fn Configure(enc Unported_Gst_Element, codec String, p ExportPreset, kbps i32) void {
+    const name = unported("engine_export:289", "call Gst.Object.get_name on Gst.ElementFactory?")
+    const qualityMode = kbps <= 0
+    if cells.IsText(name, "x264enc") {
+        unported("engine_export:293", "call GLib.Object.set on Gst.Element")
+        if codec == "h264-lossless" {
+            unported("engine_export:294", "call GLib.Object.set on Gst.Element")
+        } else {
+            if qualityMode {
+                unported("engine_export:295", "call GLib.Object.set on Gst.Element")
+            } else {
+                unported("engine_export:296", "call GLib.Object.set on Gst.Element")
+            }
+        }
+    }
+    if cells.IsText(name, "x265enc") {
+        unported("engine_export:299", "call GLib.Object.set on Gst.Element")
+        if !qualityMode {
+            unported("engine_export:300", "call GLib.Object.set on Gst.Element")
+        } else {
+            unported("engine_export:301", "call GLib.Object.set on Gst.Element")
+        }
+    }
+    if cells.IsText(name, "openh264enc") {
+        unported("engine_export:304", "call GLib.Object.set on Gst.Element")
+    }
+    if cells.IsText(name, "vp9enc") || cells.IsText(name, "vp8enc") {
+        unported("engine_export:308", "call GLib.Object.set on Gst.Element")
+        if !qualityMode {
+            unported("engine_export:309", "call GLib.Object.set on Gst.Element")
+        } else {
+            unported("engine_export:310", "call GLib.Object.set on Gst.Element")
+        }
+    }
+    if cells.IsText(name, "svtav1enc") {
+        unported("engine_export:313", "call GLib.Object.set on Gst.Element")
+        if !qualityMode {
+            unported("engine_export:314", "call GLib.Object.set on Gst.Element")
+        } else {
+            unported("engine_export:315", "call GLib.Object.set on Gst.Element")
+        }
+    }
+    if cells.IsText(name, "av1enc") {
+        unported("engine_export:318", "call GLib.Object.set on Gst.Element")
+        if !qualityMode {
+            unported("engine_export:319", "call GLib.Object.set on Gst.Element")
+        }
+    }
+    if !cells.IsText(name, "x264enc") && !cells.IsText(name, "x265enc") && !cells.IsText(name, "openh264enc") && !cells.IsText(name, "vp9enc") && !cells.IsText(name, "vp8enc") && !cells.IsText(name, "svtav1enc") && !cells.IsText(name, "av1enc") {
+        while true {
+            const spec = unported("engine_export:322", "call GLib.ObjectClass.find_property on GLib.ObjectClass")
+            if !spec.IsNone() && !qualityMode {
+                const v = unported("engine_export:324", "new void (GLib.Value)")
+                if unported("engine_export:325", "member GLib.ParamSpec.value_type of GLib.ParamSpec?") == unported("engine_export:325", "typeof") {
+                    unported("engine_export:325", "call GLib.Value.set_uint on GLib.Value")
+                } else {
+                    if unported("engine_export:326", "member GLib.ParamSpec.value_type of GLib.ParamSpec?").Same(jsondoc.ValueKind.Int) {
+                        unported("engine_export:326", "call GLib.Value.set_int on GLib.Value")
+                    } else {
+                        break
+                    }
+                }
+                unported("engine_export:328", "call GLib.Object.set_property on Gst.Element")
+            }
+            break
+        }
+    }
+}
+
+fn ParserFor(codec String) String {
+    if codec == "h264" || codec == "h264-lossless" return "h264parse"
+    if codec == "h265" return "h265parse"
+    if codec == "av1" return "av1parse"
+    return ""
+}
+
+fn Report() String {
+    const sb = cells.NewWriter()
+    for codec in cells.TextsOf(["h264", "h265", "av1", "vp9", "prores", "dnxhr", "ffv1"]).Items() {
+        const hw = Pick(codec, true)
+        const sw = Pick(codec, false)
+        sb.Append(codec + ": " + cells.Or(hw, "-") + (" (hardware)" if !hw.IsNone() && IsHardware(cells.OrEmpty(hw)) else "") + "\n")
+        if !sw.IsNone() && !cells.SameOption(sw, hw) {
+            sb.Append("  software: " + cells.OrEmpty(sw) + "\n")
+        }
+    }
+    return sb.Text()
+}

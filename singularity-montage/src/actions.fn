@@ -1,0 +1,359 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import montage
+import sinty.platform
+import sinty.rasters
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+fn RecentAdd(file platform.File) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.QueryInfo(file, true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const info = got.Clone()
+        discard values.Must(sit.RecentManagerGetDefault()).AddFull(file.GetUri(), sit.RecentData { DisplayName = file.GetBasename() Description = .None MimeType = cells.Or(info.GetContentType(), "application/octet-stream") AppName = "Montage" AppExec = "singularity-montage %u" Groups = unported("", "no empty value for #collections.Vec<String>") IsPrivate = false })
+        break
+    }
+}
+
+fn Filter(name String, patterns cells.List<String>) sit.FileFilter {
+    const f = sit.NewFileFilter()
+    f.SetName(name)
+    for p in patterns.Items() {
+        f.AddSuffix(p)
+    }
+    return f
+}
+
+fn Filters(list cells.List<sit.FileFilter>) sit.ListStore {
+    const store = sinty.NewFileFilters()
+    for f in list.Items() {
+        store.Append(f)
+    }
+    return store
+}
+
+fn Save(w MontageWindow, choose bool) bool {
+    var file = w.Session().Origin()
+    if file.IsNull() || choose || !strings.EndsWith(cells.Or(file.GetBasename(), ""), ".montage") {
+        const dialog = sit.NewFileDialog()
+        dialog.SetInitialName(values.Replaced(cells.Or(file.GetBasename(), ""), ".otio", "") + ("" if strings.EndsWith(cells.OrEmpty(file.GetBasename()), ".montage") else ".montage") if !file.IsNull() else i18n.TrIn("singularity-montage", "Untitled") + ".montage")
+        const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+        items.Add(Filter(i18n.TrIn("singularity-montage", "Montage Projects"), cells.TextsOf(["montage"])))
+        const items2 = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+        items2.Add(Filter(i18n.TrIn("singularity-montage", "Montage Projects"), cells.TextsOf(["montage"])))
+        dialog.SetFilters(Filters(items2))
+        var failure Option<values.Fault> = .None
+        while true {
+            file = dialog.Save(.Some(w.Clone()), .None)
+            break
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        if !strings.EndsWith(cells.Or(file.GetBasename(), ""), ".montage") {
+            file = file.GetParent().GetChild(cells.OrEmpty(file.GetBasename()) + ".montage")
+        }
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        if montage.Shared(file) {
+            const got = montage.MergeFromDisk(w.Project(), file) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const merged = got
+            if merged > 0 {
+                w.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Merged %d change made by others.", "Merged %d changes made by others.", merged), format.I32(merged)))
+            }
+            montage.RefreshLocks(w.Project(), file)
+        }
+        const done = w.Session().Save(file) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        w.UpdateTitle()
+        RecentAdd(file)
+        w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Saved %s."), cells.OrEmpty(file.GetBasename())))
+        return true
+    }
+    match failure {
+        Some(e): {
+            w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Can't save: %s"), e.Message))
+            return false
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn SaveDialog(w MontageWindow, name String, list cells.List<sit.FileFilter>) platform.File {
+    const dialog = sit.NewFileDialog()
+    dialog.SetInitialName(name)
+    if list.Size() > 0 {
+        dialog.SetFilters(Filters(list))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        return dialog.Save(.Some(w.Clone()), .None)
+    }
+    match failure {
+        Some(e): {
+            return platform.NoFile()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn OpenDialog(w MontageWindow, list cells.List<sit.FileFilter>) platform.File {
+    const dialog = sit.NewFileDialog()
+    if list.Size() > 0 {
+        dialog.SetFilters(Filters(list))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        return dialog.Open(.Some(w.Clone()), .None)
+    }
+    match failure {
+        Some(e): {
+            return platform.NoFile()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ImportFiles(w MontageWindow, files cells.List<platform.File>, bin Option<String>) cells.List<String> {
+    const ctl = w.Ctl()
+    var done = 0
+    const errors = cells.Texts()
+    const added = cells.Handles<montage.MediaItem>()
+    const app = unported("ui_actions:92", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+    const threshold = app.GetInt("proxy-threshold", 1080)
+    const autoProxy = app.GetBool("auto-proxies", true)
+    for f in files.Items() {
+        if !ctl.Project().MediaByUri(f.GetUri()).IsNull() continue
+        w.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "Reading %s (%d of %d)"), cells.OrEmpty(f.GetBasename()), format.I32(done + 1), format.I32(files.Size())))
+        const m = values.NewVar<montage.MediaItem>(montage.NoMediaItem(), fn(value montage.MediaItem) montage.MediaItem { value.Clone() })
+        const err = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const uri = f.GetUri()
+        var failure Option<values.Fault> = .None
+        while true {
+            NearbyImportRun(unported("ui_actions:102", "lambda for Singularity.Apps.Montage.MontageWindow"))
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        done += 1
+        if m.Get().IsNull() {
+            errors.Add(cells.OrEmpty(values.EitherText(err.Get(), f.GetBasename())))
+            continue
+        }
+        if !bin.IsNone() {
+            m.Get().SetBin(cells.OrEmpty(bin))
+        }
+        added.Add(m.Get())
+    }
+    if added.Size() > 0 {
+        ctl.Project().Checkpoint(i18n.TrIn("singularity-montage", "Import"))
+        for m in added.Items() {
+            ctl.Project().Media().Add(m.Clone())
+        }
+        ctl.Project().EmitMediaChanged()
+        ctl.Project().Commit()
+        if autoProxy {
+            for m2 in added.Items() {
+                if ctl.Proxies().NeedsProxy(m2, threshold) {
+                    ctl.Proxies().Request(m2)
+                }
+            }
+        }
+        ctl.ShowSource(added.At(0))
+        w.Inspector().ShowMedia(added.At(0))
+        w.MediaPanel().SetSelectedMedia(.Some(added.At(0).IdValue()))
+        w.MediaPanel().RebuildItems()
+        if ctl.Seq().Clips().Size() == 0 && app.GetBool("auto-sequence", true) {
+            for m2 in added.Items() {
+                AppendToTimeline(w, m2)
+            }
+            const first = added.At(0)
+            if first.HasVideo() && !first.Still() && ctl.Seq().Clips().Size() > 0 {
+                MatchSequence(ctl, first)
+            }
+            w.Timeline().ZoomFit()
+        }
+    }
+    if errors.Size() > 0 {
+        w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Some files could not be imported: %s"), cells.Join("; ", errors.Copy())))
+    } else {
+        if added.Size() > 0 {
+            w.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Imported %d file.", "Imported %d files.", added.Size()), format.I32(added.Size())))
+        }
+    }
+    return errors
+}
+
+fn MatchSequence(ctl Controller, m montage.MediaItem) void {
+    const s = ctl.Seq()
+    if s.Width() == m.Width() && s.Height() == m.Height() && s.FpsN() == m.FpsN() && s.FpsD() == m.FpsD() return
+    ctl.Project().Checkpoint(i18n.TrIn("singularity-montage", "Match Sequence to Media"))
+    s.SetWidth(m.Width() & (~1))
+    s.SetHeight(m.Height() & (~1))
+    s.SetFpsN(m.FpsN())
+    s.SetFpsD(m.FpsD())
+    if m.Transfer() == "pq" {
+        s.SetColorSpace("rec2020-pq")
+    } else {
+        if m.Transfer() == "hlg" {
+            s.SetColorSpace("rec2020-hlg")
+        }
+    }
+    ctl.Project().Commit()
+}
+
+fn AppendToTimeline(w MontageWindow, m montage.MediaItem) void {
+    const ctl = w.Ctl()
+    var at i64 = 0
+    const v = ctl.TargetTrack(montage.TrackKind.Video) if m.HasVideo() else .None
+    const a = ctl.TargetTrack(montage.TrackKind.Audio) if m.HasAudio() else .None
+    for c in ctl.Seq().Clips().Items() {
+        if cells.IsText(v, c.Track()) || cells.IsText(a, c.Track()) {
+            at = values.MaxLong(at, c.End())
+        }
+    }
+    const inP i64 = m.MarkIn() if m.MarkIn() >= 0 else 0
+    const outP i64 = m.MarkOut() if m.MarkOut() > inP else (inP + i64.From(5) * montage.Second() if m.Still() else m.Duration())
+    const clips = ctl.Edits().MakeMediaClips(m, inP, outP, v, a)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = ctl.Edits().Place(clips, at, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            w.Say(e.Message)
+        }
+        None: {}
+    }
+}
+
+@threadlocal
+var pendingKept u32 = 0
+
+fn Pending() u32 { pendingKept.With(fn(value u32) u32 { value }) }
+
+fn SetPending(fresh u32) void {
+    pendingKept.Edit(fn(&value u32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var wantLeftKept i64 = 0
+
+fn WantLeft() i64 { wantLeftKept.With(fn(value i64) i64 { value }) }
+
+fn SetWantLeft(fresh i64) void {
+    wantLeftKept.Edit(fn(&value i64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var wantRightKept i64 = 0
+
+fn WantRight() i64 { wantRightKept.With(fn(value i64) i64 { value }) }
+
+fn SetWantRight(fresh i64) void {
+    wantRightKept.Edit(fn(&value i64) void capture(fresh) { value = fresh })
+}
+
+fn TrimPreviewShow(w MontageWindow, left i64, right i64) void {
+    SetWantLeft(left)
+    SetWantRight(right)
+    if Pending() != 0 return
+    const w2 = w.Clone()
+    SetPending(sit.AddTimeout(0, 60, fn() bool capture($w2) {
+        SetPending(0)
+        const snap = w2.Ctl().Project().Duplicate()
+        const r = montage.NewRenderer(snap, snap.Sequence(), 0.25, snap.UseProxies())
+        const a = r.Render(values.MaxLong(0, WantLeft()))
+        const b = r.Render(values.MaxLong(0, WantRight()))
+        r.Close()
+        w2.ProgramView().SetCompareMode("side")
+        w2.ProgramView().SetLabelLeft(i18n.Fill1(i18n.TrIn("singularity-montage", "Out %s"), montage.Format(WantLeft(), snap.Sequence().FpsN(), snap.Sequence().FpsD())))
+        w2.ProgramView().SetLabelRight(i18n.Fill1(i18n.TrIn("singularity-montage", "In %s"), montage.Format(WantRight(), snap.Sequence().FpsN(), snap.Sequence().FpsD())))
+        w2.ProgramView().ShowCompare(.Some(Texture(a)))
+        w2.ProgramView().ShowTexture(.Some(Texture(b)))
+        return false
+    }))
+}
+
+fn Texture(img rasters.FloatImage) sit.Texture {
+    const bytes = montage.ColorPipelineEncodeRgba8(img, true)
+    return unported("ui_actions:200", "new Sit.MemoryTexture (Sit.MemoryTexture)")
+}
+
+fn ApplyEdits(w MontageWindow, spec String) void {
+    const ctl = w.Ctl()
+    const seq = ctl.Seq()
+    if seq.Clips().Size() == 0 return
+    const keepStarts = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    const keepEnds = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    for pair in cells.Split(spec, ",", 0).Items() {
+        const p = cells.Split(pair, "-", 0)
+        if p.Size() != 2 continue
+        keepStarts.Add(values.LongOfF64(values.ParseReal(p.At(0)) * values.RealOfI64(montage.Second())))
+        keepEnds.Add(values.LongOfF64(values.ParseReal(p.At(1)) * values.RealOfI64(montage.Second())))
+    }
+    if keepStarts.Size() == 0 return
+    const total = seq.Duration()
+    const rs = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    const re = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    var cursor i64 = 0
+    for i in range(0, keepStarts.Size(), 1) {
+        if keepStarts.At(i) > cursor {
+            rs.Add(cursor)
+            re.Add(keepStarts.At(i))
+        }
+        cursor = values.MaxLong(cursor, keepEnds.At(i))
+    }
+    if cursor < total {
+        rs.Add(cursor)
+        re.Add(total)
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = ctl.Edits().RemoveRanges(rs, re, i18n.TrIn("singularity-montage", "Cuts from Videos")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        w.Timeline().ZoomFit()
+        w.Say(i18n.TrIn("singularity-montage", "Opened with the cuts made in Videos. Use the panels for more."))
+        break
+    }
+    match failure {
+        Some(e): {
+            w.Say(e.Message)
+        }
+        None: {}
+    }
+}

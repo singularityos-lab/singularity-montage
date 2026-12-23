@@ -1,0 +1,32 @@
+format foundation.package/v1
+name singularity-montage
+version 0.2.0
+language 1
+fcs strict
+target linux
+source src
+dependency montage 0.1.0 path ../montage
+dependency sinty.printing 0.1.0 path ../../libsinty-own/repo/printing
+dependency sinty.services 0.1.23 path ../../libsinty-own/repo/services
+dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
+dependency sit.gio 1.0.0 path ../../libsinty-own/sit/foundation/gio
+dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
+dependency sinty.appcore 0.1.0 path ../../libsinty-own/repo/appcore
+dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty.collections ^0.1.1 registry foundation
+dependency sinty.drawing 0.1.0 path ../../libsinty-own/repo/drawing
+dependency sinty.fibers 0.1.0 path ../../libsinty-own/repo/fibers
+dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
+dependency sinty.jsondoc 0.1.0 path ../../libsinty-own/repo/jsondoc
+dependency sinty.keyframes 0.1.0 path ../../libsinty-own/repo/keyframes
+dependency sinty.media 0.1.0 path ../../libsinty-own/repo/media
+dependency sinty.numeric 0.1.4 path ../../libsinty-own/repo/numeric
+dependency sinty.platform 0.1.0 path ../../libsinty-own/repo/platform
+dependency sinty.rasters 0.1.0 path ../../libsinty-own/repo/rasters
+dependency sinty.samples 0.1.0 path ../../libsinty-own/repo/samples
+dependency sinty.sounds 0.1.0 path ../../libsinty-own/repo/sounds
+dependency sinty.streams 0.1.0 path ../../libsinty-own/repo/streams
+dependency sinty.values 0.1.0 path ../../libsinty-own/repo/values
+dependency sinty.xmldoc 0.1.0 path ../../libsinty-own/repo/xmldoc
+dependency gvariant ^0.1.0 registry foundation
+dependency texts ^0.1.15 registry foundation

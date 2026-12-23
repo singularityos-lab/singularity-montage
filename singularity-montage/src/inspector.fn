@@ -1,0 +1,2194 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.collections
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.keyframes
+import montage
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct valueSourceData {
+    run fn() keyframes.AnimatedValue
+}
+
+struct ValueSource implements cells.Handle<ValueSource> {
+    cell cells.Cell<valueSourceData>
+
+    fn Clone(self) ValueSource { ValueSource { cell = self.cell.Clone() } }
+
+    fn Same(self, other ValueSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) keyframes.AnimatedValue { cells.Read(self.cell, fn(data valueSourceData) keyframes.AnimatedValue { runValueSource(data.run) }) }
+}
+
+fn NoValueSource() ValueSource { ValueSource { cell = cells.NullCell<valueSourceData>() } }
+
+fn NewValueSource($run fn() keyframes.AnimatedValue) ValueSource { ValueSource { cell = cells.NewCell<valueSourceData>(valueSourceData { run = run }) } }
+
+fn runValueSource(call fn() keyframes.AnimatedValue) keyframes.AnimatedValue { call() }
+
+struct keySourceData {
+    run fn() i64
+}
+
+struct KeySource implements cells.Handle<KeySource> {
+    cell cells.Cell<keySourceData>
+
+    fn Clone(self) KeySource { KeySource { cell = self.cell.Clone() } }
+
+    fn Same(self, other KeySource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) i64 { cells.Read(self.cell, fn(data keySourceData) i64 { runKeySource(data.run) }) }
+}
+
+fn NoKeySource() KeySource { KeySource { cell = cells.NullCell<keySourceData>() } }
+
+fn NewKeySource($run fn() i64) KeySource { KeySource { cell = cells.NewCell<keySourceData>(keySourceData { run = run }) } }
+
+fn runKeySource(call fn() i64) i64 { call() }
+
+struct keyButtonData {
+    on bool
+    animated bool
+}
+
+struct KeyButton implements cells.Handle<KeyButton> {
+    native Option<sit.Button>
+    cell cells.Cell<keyButtonData>
+
+    fn Clone(self) KeyButton { KeyButton { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other KeyButton) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Button { values.Must(self.native) }
+
+    fn On(self) bool { cells.Read(self.cell, fn(data keyButtonData) bool { data.on }) }
+
+    fn SetOn(self, value bool) void { self.cell.Edit(fn(&data keyButtonData) void capture(value) { data.on = value }) }
+
+    fn Animated(self) bool { cells.Read(self.cell, fn(data keyButtonData) bool { data.animated }) }
+
+    fn SetAnimated(self, value bool) void { self.cell.Edit(fn(&data keyButtonData) void capture(value) { data.animated = value }) }
+
+    fn SetState(self, animated bool, on bool) void {
+        self.SetAnimated(animated)
+        self.SetOn(on)
+        values.Must(self.base().GetChild()).QueueDraw()
+    }
+}
+
+fn NoKeyButton() KeyButton { KeyButton { native = .None cell = cells.NullCell<keyButtonData>() } }
+
+fn keyButtonFields() keyButtonData {
+
+    keyButtonData {
+        on = false
+        animated = false
+    }
+}
+
+fn freshKeyButton() KeyButton {
+    const base = sit.NewButton()
+    KeyButton { native = .Some(base) cell = cells.NewCell(keyButtonFields()) }
+}
+
+fn NewKeyButton() KeyButton {
+    const made = freshKeyButton()
+    made.base().AddCssClass("flat")
+    made.base().AddCssClass("circular")
+    made.base().SetValign(sit.Align.Center)
+    const area = sit.NewDrawingArea()
+    area.SetSizeRequest(14, 14)
+    const owner = made.Clone()
+    area.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($owner) {
+        const c = a.GetColor()
+        cr.SetSourceRgba(c.Red, c.Green, c.Blue, 1.0 if owner.Animated() else 0.45)
+        cr.MoveTo(f64.From(w) / 2.0, 1.0)
+        cr.LineTo(f64.From(w - 1), f64.From(h) / 2.0)
+        cr.LineTo(f64.From(w) / 2.0, f64.From(h - 1))
+        cr.LineTo(1.0, f64.From(h) / 2.0)
+        cr.ClosePath()
+        if owner.On() {
+            cr.Fill()
+        } else {
+            cr.SetLineWidth(1.5)
+            cr.Stroke()
+        }
+    })
+    made.base().SetChild(area)
+    made.base().SetTooltipText(i18n.TrIn("singularity-montage", "Add or remove a keyframe at the playhead"))
+    made
+}
+
+struct paramRowData {
+    spin Option<sit.SpinButton>
+    key KeyButton
+    ctl Controller
+    source ValueSource
+    keyTime KeySource
+    updating bool
+    id String
+    prevButton Option<sit.Button>
+    nextButton Option<sit.Button>
+}
+
+struct ParamRow implements cells.Handle<ParamRow> {
+    native Option<sinty.ActionRow>
+    cell cells.Cell<paramRowData>
+
+    fn Clone(self) ParamRow { ParamRow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ParamRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ActionRow { values.Must(self.native) }
+
+    fn Spin(self) sit.SpinButton { cells.Read(self.cell, fn(data paramRowData) sit.SpinButton { values.Must(data.spin) }) }
+
+    fn SetSpin(self, value sit.SpinButton) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.spin = .Some(value) }) }
+
+    fn Key(self) KeyButton { cells.Read(self.cell, fn(data paramRowData) KeyButton { data.key.Clone() }) }
+
+    fn SetKey(self, value KeyButton) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.key = value.Clone() }) }
+
+    fn Ctl(self) Controller { cells.Read(self.cell, fn(data paramRowData) Controller { data.ctl.Clone() }) }
+
+    fn SetCtl(self, value Controller) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.ctl = value.Clone() }) }
+
+    fn Source(self) ValueSource { cells.Read(self.cell, fn(data paramRowData) ValueSource { data.source.Clone() }) }
+
+    fn SetSource(self, value ValueSource) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.source = value.Clone() }) }
+
+    fn KeyTime(self) KeySource { cells.Read(self.cell, fn(data paramRowData) KeySource { data.keyTime.Clone() }) }
+
+    fn SetKeyTime(self, value KeySource) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.keyTime = value.Clone() }) }
+
+    fn Updating(self) bool { cells.Read(self.cell, fn(data paramRowData) bool { data.updating }) }
+
+    fn SetUpdating(self, value bool) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.updating = value }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data paramRowData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn PrevButton(self) sit.Button { cells.Read(self.cell, fn(data paramRowData) sit.Button { values.Must(data.prevButton) }) }
+
+    fn SetPrevButton(self, value sit.Button) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.prevButton = .Some(value) }) }
+
+    fn NextButton(self) sit.Button { cells.Read(self.cell, fn(data paramRowData) sit.Button { values.Must(data.nextButton) }) }
+
+    fn SetNextButton(self, value sit.Button) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.nextButton = .Some(value) }) }
+
+    fn Refresh(self) void {
+        const v = self.Source().Call()
+        if v.IsNull() return
+        self.SetUpdating(true)
+        const k = self.KeyTime().Call()
+        self.Spin().SetValue(v.At(k))
+        self.Key().SetState(v.Animated(), v.IndexAt(k) >= 0)
+        if !self.PrevButton().IsNull() {
+            self.PrevButton().SetVisible(v.Animated())
+            self.NextButton().SetVisible(v.Animated())
+        }
+        self.SetUpdating(false)
+    }
+
+    fn OnValue(self) void {
+        if self.Updating() return
+        const v = self.Source().Call()
+        if v.IsNull() return
+        self.Ctl().Project().CheckpointOnce(self.IdValue(), i18n.Fill1(i18n.TrIn("singularity-montage", "Change %s"), self.base().Title()))
+        v.SetAt(self.KeyTime().Call(), self.Spin().GetValue())
+        self.Ctl().Project().Commit()
+        self.Refresh()
+    }
+
+    fn ToggleKey(self) void {
+        const v = self.Source().Call()
+        if v.IsNull() return
+        const k = self.KeyTime().Call()
+        self.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Keyframe"))
+        if v.IndexAt(k) >= 0 {
+            discard v.RemoveKey(k)
+        } else {
+            v.SetKey(k, v.At(k), keyframes.Interpolation.Linear)
+        }
+        self.Ctl().Project().Commit()
+        self.Refresh()
+    }
+
+    fn Jump(self, forward bool) void {
+        const v = self.Source().Call()
+        if v.IsNull() || !v.Animated() return
+        const k = self.KeyTime().Call()
+        const target i64 = v.NextKey(k) if forward else v.PreviousKey(k)
+        if target == 9223372036854775807 || target == (-9223372036854775807 - 1) return
+        self.Ctl().Seek(self.Ctl().Program().Position() + (target - k))
+    }
+}
+
+fn NoParamRow() ParamRow { ParamRow { native = .None cell = cells.NullCell<paramRowData>() } }
+
+fn paramRowFields() paramRowData {
+
+    paramRowData {
+        spin = .None
+        key = NewKeyButton()
+        ctl = NoController()
+        source = NoValueSource()
+        keyTime = NoKeySource()
+        updating = false
+        id = ""
+        prevButton = .None
+        nextButton = .None
+    }
+}
+
+fn freshParamRow() ParamRow {
+    const base = unported("src_ui_inspector.vala", "base widget Singularity.Widgets.ActionRow")
+    ParamRow { native = .Some(base) cell = cells.NewCell(paramRowFields()) }
+}
+
+fn NewParamRow(ctl Controller, id String, title String, spec montage.ParamSpec, source ValueSource, keyTime KeySource) ParamRow {
+    const made = freshParamRow()
+    unported("ui_inspector:56", "base constructor")
+    made.SetCtl(ctl.Clone())
+    made.SetIdValue(strings.Copy(id))
+    made.SetSource(source.Clone())
+    made.SetKeyTime(keyTime.Clone())
+    made.SetSpin(sit.NewSpinButtonWithRange(spec.Min(), spec.Max(), spec.Step()))
+    made.Spin().SetDigits(3 if spec.Step() < 0.01 else values.UintOfI32(2 if spec.Step() < 1.0 else 0))
+    made.Spin().SetValign(sit.Align.Center)
+    made.Spin().SetWidthChars(7)
+    const owner = made.Clone()
+    discard made.Spin().OnValueChanged(fn() void capture($owner) { discard owner.OnValue() })
+    const owner2 = made.Clone()
+    discard made.Key().base().OnClicked(fn() void capture($owner2) { discard owner2.ToggleKey() })
+    const prev = sit.NewButtonFromIconName("go-previous-symbolic")
+    prev.AddCssClass("flat")
+    prev.SetValign(sit.Align.Center)
+    prev.SetTooltipText(i18n.TrIn("singularity-montage", "Previous keyframe"))
+    const owner3 = made.Clone()
+    discard prev.OnClicked(fn() void capture($owner3) {
+        owner3.Jump(false)
+    })
+    const next = sit.NewButtonFromIconName("go-next-symbolic")
+    next.AddCssClass("flat")
+    next.SetValign(sit.Align.Center)
+    next.SetTooltipText(i18n.TrIn("singularity-montage", "Next keyframe"))
+    const owner4 = made.Clone()
+    discard next.OnClicked(fn() void capture($owner4) {
+        owner4.Jump(true)
+    })
+    prev.SetVisible(false)
+    next.SetVisible(false)
+    made.base().AddSuffix(made.Spin())
+    made.base().AddSuffix(prev)
+    made.base().AddSuffix(made.Key().base())
+    made.base().AddSuffix(next)
+    made.SetPrevButton(prev)
+    made.SetNextButton(next)
+    made.Refresh()
+    made
+}
+
+struct doubleSetterData {
+    run fn(f64) void
+}
+
+struct DoubleSetter implements cells.Handle<DoubleSetter> {
+    cell cells.Cell<doubleSetterData>
+
+    fn Clone(self) DoubleSetter { DoubleSetter { cell = self.cell.Clone() } }
+
+    fn Same(self, other DoubleSetter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, v f64) void { self.cell.With(fn(data doubleSetterData) void capture(v) { runDoubleSetter(data.run, v) }) }
+}
+
+fn NoDoubleSetter() DoubleSetter { DoubleSetter { cell = cells.NullCell<doubleSetterData>() } }
+
+fn NewDoubleSetter($run fn(f64) void) DoubleSetter { DoubleSetter { cell = cells.NewCell<doubleSetterData>(doubleSetterData { run = run }) } }
+
+fn runDoubleSetter(call fn(f64) void, v f64) void { call(v) }
+
+struct textSetterData {
+    run fn(String) void
+}
+
+struct TextSetter implements cells.Handle<TextSetter> {
+    cell cells.Cell<textSetterData>
+
+    fn Clone(self) TextSetter { TextSetter { cell = self.cell.Clone() } }
+
+    fn Same(self, other TextSetter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, v String) void { self.cell.With(fn(data textSetterData) void capture(v) { runTextSetter(data.run, v) }) }
+}
+
+fn NoTextSetter() TextSetter { TextSetter { cell = cells.NullCell<textSetterData>() } }
+
+fn NewTextSetter($run fn(String) void) TextSetter { TextSetter { cell = cells.NewCell<textSetterData>(textSetterData { run = run }) } }
+
+fn runTextSetter(call fn(String) void, v String) void { call(v) }
+
+struct inspectorData {
+    ctl Controller
+    content Option<sit.Box>
+    rows cells.List<ParamRow>
+    shown String
+    editing bool
+    media montage.MediaItem
+}
+
+struct Inspector implements cells.Handle<Inspector> {
+    native Option<sit.Box>
+    cell cells.Cell<inspectorData>
+
+    fn Clone(self) Inspector { Inspector { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other Inspector) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Ctl(self) Controller { cells.Read(self.cell, fn(data inspectorData) Controller { data.ctl.Clone() }) }
+
+    fn SetCtl(self, value Controller) void { self.cell.Edit(fn(&data inspectorData) void capture(value) { data.ctl = value.Clone() }) }
+
+    fn Content(self) sit.Box { cells.Read(self.cell, fn(data inspectorData) sit.Box { values.Must(data.content) }) }
+
+    fn SetContent(self, value sit.Box) void { self.cell.Edit(fn(&data inspectorData) void capture(value) { data.content = .Some(value) }) }
+
+    fn Rows(self) cells.List<ParamRow> { cells.Read(self.cell, fn(data inspectorData) cells.List<ParamRow> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<ParamRow>) void { self.cell.Edit(fn(&data inspectorData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Shown(self) String { cells.Read(self.cell, fn(data inspectorData) String { strings.Copy(data.shown) }) }
+
+    fn SetShown(self, value String) void { self.cell.Edit(fn(&data inspectorData) void capture(value) { data.shown = strings.Copy(value) }) }
+
+    fn Editing(self) bool { cells.Read(self.cell, fn(data inspectorData) bool { data.editing }) }
+
+    fn SetEditing(self, value bool) void { self.cell.Edit(fn(&data inspectorData) void capture(value) { data.editing = value }) }
+
+    fn Media(self) montage.MediaItem { cells.Read(self.cell, fn(data inspectorData) montage.MediaItem { data.media.Clone() }) }
+
+    fn SetMedia(self, value montage.MediaItem) void { self.cell.Edit(fn(&data inspectorData) void capture(value) { data.media = value.Clone() }) }
+
+    fn ShowMedia(self, m montage.MediaItem) void {
+        self.SetMedia(m.Clone())
+        self.Rebuild(true)
+    }
+
+    fn Signature(self) String {
+        const c = self.Ctl().Primary()
+        if c.IsNull() {
+            return "media:" + self.Media().IdValue() if !self.Media().IsNull() else "none"
+        }
+        const sb = cells.NewWriterWith(c.IdValue())
+        sb.Append(c.Kind().Key())
+        for e in c.Effects().Items() {
+            sb.Append(e.IdValue())
+        }
+        for t in self.Ctl().Seq().TransitionsOf(c.IdValue()).Items() {
+            sb.Append(t.IdValue() + t.Kind())
+        }
+        if !c.Title().IsNull() {
+            sb.Append(format.I32(c.Title().Layers().Size()) + c.Title().TemplateId())
+        }
+        return sb.Text()
+    }
+
+    fn Clear(self) void {
+        var w Option<sit.WidgetRef> = .None
+        while true {
+            w = self.Content().GetFirstChild()
+            if !(!w.IsNone()) break
+            self.Content().Remove(values.Must(w))
+        }
+        self.Rows().Clear()
+    }
+
+    fn Rebuild(self, force bool) void {
+        const sig = self.Signature()
+        if !force && sig == self.Shown() {
+            for r in self.Rows().Items() {
+                r.Refresh()
+            }
+            return
+        }
+        self.SetShown(strings.Copy(sig))
+        self.Clear()
+        const c = self.Ctl().Primary()
+        if c.IsNull() {
+            if !self.Media().IsNull() {
+                self.BuildMedia(self.Media())
+            } else {
+                const page = sinty.NewStatusPage("", "", "")
+                page.SetIconName("dev.sinty.montage")
+                page.SetTitle(i18n.TrIn("singularity-montage", "Nothing Selected"))
+                page.SetDescription(i18n.TrIn("singularity-montage", "Select a clip on the timeline to change its motion, colour, audio and effects."))
+                page.Root.SetVexpand(true)
+                page.Root.SetValign(sit.Align.Center)
+                self.Content().Append(page.Root)
+            }
+            return
+        }
+        self.BuildClip(c)
+    }
+
+    fn WithEdit(self, actionValue Action) void {
+        self.SetEditing(true)
+        actionValue.Call()
+        self.SetEditing(false)
+    }
+
+    fn ParamRow(self, c montage.Clip, name String) ParamRow {
+        const spec = values.NewVar<montage.ParamSpec>(montage.NoParamSpec(), fn(value montage.ParamSpec) montage.ParamSpec { value.Clone() })
+        for s in montage.CatalogClipParams().Items() {
+            if s.Name() == name {
+                spec.Set(s.Clone())
+            }
+        }
+        const cid = c.IdValue()
+        const owner = self.Clone()
+        const cid2 = strings.Copy(cid)
+        const name2 = strings.Copy(name)
+        const spec2 = spec.Clone()
+        const owner2 = self.Clone()
+        const cid3 = strings.Copy(cid)
+        const row = NewParamRow(self.Ctl(), cid + name, spec.Get().Label(), spec.Get(), NewValueSource(fn() keyframes.AnimatedValue capture($owner, $cid2, $name2, $spec2) {
+            const clip = owner.Ctl().Seq().Clip(cid2)
+            return clip.Params().Ensure(name2, spec2.Get().Fallback()) if !clip.IsNull() else keyframes.NoAnimatedValue()
+        }), NewKeySource(fn() i64 capture($owner2, $cid3) {
+            const clip = owner2.Ctl().Seq().Clip(cid3)
+            return clip.KeyTime(owner2.Ctl().Program().Position()) if !clip.IsNull() else 0
+        }))
+        const owner4 = self.Clone()
+        discard row.Spin().OnValueChanged(fn() void capture($owner4) {
+            owner4.SetEditing(true)
+            const owner3 = owner4.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner3) {
+                owner3.SetEditing(false)
+                return false
+            })
+        })
+        self.Rows().Add(row.Clone())
+        return row
+    }
+
+    fn EffectRow(self, c montage.Clip, e montage.Effect, spec montage.ParamSpec) ParamRow {
+        const cid = c.IdValue()
+        const eid = e.IdValue()
+        const owner = self.Clone()
+        const cid2 = strings.Copy(cid)
+        const eid2 = strings.Copy(eid)
+        const spec2 = spec.Clone()
+        const owner2 = self.Clone()
+        const cid3 = strings.Copy(cid)
+        const row = NewParamRow(self.Ctl(), eid + spec.Name(), spec.Label(), spec, NewValueSource(fn() keyframes.AnimatedValue capture($owner, $cid2, $eid2, $spec2) {
+            const clip = owner.Ctl().Seq().Clip(cid2)
+            if clip.IsNull() return keyframes.NoAnimatedValue()
+            for fx in clip.Effects().Items() {
+                if strings.Equal(fx.IdValue(), eid2) return fx.Params().Ensure(spec2.Name(), spec2.Fallback())
+            }
+            return keyframes.NoAnimatedValue()
+        }), NewKeySource(fn() i64 capture($owner2, $cid3) {
+            const clip = owner2.Ctl().Seq().Clip(cid3)
+            return clip.KeyTime(owner2.Ctl().Program().Position()) if !clip.IsNull() else 0
+        }))
+        const owner4 = self.Clone()
+        discard row.Spin().OnValueChanged(fn() void capture($owner4) {
+            owner4.SetEditing(true)
+            const owner3 = owner4.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner3) {
+                owner3.SetEditing(false)
+                return false
+            })
+        })
+        self.Rows().Add(row.Clone())
+        return row
+    }
+
+    fn Heading(self, text String, subtitle Option<String>) void {
+        const l = sit.NewLabel(text)
+        l.AddCssClass("title-2")
+        l.SetHalign(sit.Align.Start)
+        l.SetEllipsize(sit.EllipsizeMode.Middle)
+        self.Content().Append(l)
+        if !subtitle.IsNone() {
+            const s = sit.NewLabel(cells.OrEmpty(subtitle))
+            s.AddCssClass("dim-label")
+            s.SetHalign(sit.Align.Start)
+            s.SetWrap(true)
+            s.SetXalign(0)
+            self.Content().Append(s)
+        }
+    }
+
+    fn Change(self, label String, actionValue Action) void {
+        self.SetEditing(true)
+        self.Ctl().Project().Checkpoint(label)
+        actionValue.Call()
+        self.Ctl().Project().Commit()
+        self.SetEditing(false)
+    }
+
+    fn Choice(self, title String, subtitle Option<String>, labels cells.List<String>, selected i32, changed IndexChanged) sinty.SelectionRow {
+        return Choice(title, subtitle, labels, selected, changed)
+    }
+
+    fn BuildClip(self, c montage.Clip) void {
+        const track = self.Ctl().Seq().Track(c.Track())
+        const audio = !track.IsNull() && track.Kind() == montage.TrackKind.Audio
+        self.Heading(self.Ctl().Project().ClipLabel(c), .Some(montage.Format(c.Position(), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD()) + "  " + montage.Format(c.Duration(), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD())))
+        const basic = sinty.NewPreferencesGroup("")
+        basic.SetTitle(i18n.TrIn("singularity-montage", "Clip"))
+        const name = sinty.NewEntryRow(i18n.TrIn("singularity-montage", "Name"), "")
+        name.Entry.SetText(c.Name())
+        const owner = self.Clone()
+        const c3 = c.Clone()
+        discard name.Entry.OnActivate(fn() void capture($owner, $c3, name) {
+            const c2 = c3.Clone()
+            owner.Change(i18n.TrIn("singularity-montage", "Rename"), NewAction(fn() void capture($c2, name) {
+                c2.SetName(name.Entry.GetText())
+            }))
+        })
+        basic.AddRow(name.AsWidget())
+        const enabled = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Enabled"), i18n.TrIn("singularity-montage", "Disabled clips are skipped in playback and export"), c.Enabled())
+        const owner2 = self.Clone()
+        const c5 = c.Clone()
+        discard enabled.Switch.OnNotify("active", fn() void capture($owner2, $c5, enabled) {
+            const c4 = c5.Clone()
+            owner2.Change(i18n.TrIn("singularity-montage", "Enable"), NewAction(fn() void capture($c4, enabled) {
+                c4.SetEnabled(enabled.GetActive())
+            }))
+        })
+        basic.AddRow(enabled.AsWidget())
+        const owner3 = self.Clone()
+        const c7 = c.Clone()
+        basic.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Label"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "None"), i18n.TrIn("singularity-montage", "Red"), i18n.TrIn("singularity-montage", "Orange"), i18n.TrIn("singularity-montage", "Yellow"), i18n.TrIn("singularity-montage", "Green"), i18n.TrIn("singularity-montage", "Violet"), i18n.TrIn("singularity-montage", "Cyan"), i18n.TrIn("singularity-montage", "Pink")]), c.Label(), NewIndexChanged(fn(sel i32) void capture($owner3, $c7) {
+            const c6 = c7.Clone()
+            owner3.Change(i18n.TrIn("singularity-montage", "Label"), NewAction(fn() void capture($c6, sel) {
+                c6.SetLabel(sel)
+            }))
+        })).AsWidget())
+        self.Content().Append(basic.AsWidget())
+        const subject = c.Kind()
+        match subject {
+            Title: {
+                self.BuildTitle(c)
+            }
+            Color: {
+                self.BuildColorClip(c)
+            }
+            Subtitle: {
+                self.BuildSubtitle(c)
+                return
+            }
+            Multicam: {
+                self.BuildMulticam(c)
+            }
+            Composition: {
+                self.BuildComposition(c)
+            }
+            _: {
+            }
+        }
+        if !audio && c.Kind() != montage.ClipKind.Adjustment {
+            const motion = sinty.NewPreferencesGroup("")
+            motion.SetTitle(i18n.TrIn("singularity-montage", "Motion"))
+            for n in cells.TextsOf(["x", "y", "scale", "scale-x", "scale-y", "rotation", "anchor-x", "anchor-y"]).Items() {
+                motion.AddRow(self.ParamRow(c, n).base().AsWidget())
+            }
+            const fits = cells.TextsOf(["fit", "fill", "none"])
+            var fitIndex = 0
+            for i in range(0, fits.Size(), 1) {
+                if c.Params().Text("fit", "fit") == fits.At(i) {
+                    fitIndex = i
+                }
+            }
+            const owner4 = self.Clone()
+            const c9 = c.Clone()
+            const fits3 = fits.Clone()
+            motion.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Frame Fit"), .Some(i18n.TrIn("singularity-montage", "How the picture fills the sequence frame")), cells.TextsOf([i18n.TrIn("singularity-montage", "Fit"), i18n.TrIn("singularity-montage", "Fill"), i18n.TrIn("singularity-montage", "Original Size")]), fitIndex, NewIndexChanged(fn(sel i32) void capture($owner4, $c9, $fits3) {
+                const c8 = c9.Clone()
+                const fits2 = fits3.Clone()
+                owner4.Change(i18n.TrIn("singularity-montage", "Frame Fit"), NewAction(fn() void capture($c8, $fits2, sel) {
+                    c8.Params().Texts().Set("fit", fits2.At(sel))
+                }))
+            })).AsWidget())
+            self.Content().Append(motion.AsWidget())
+        }
+        if !audio {
+            const opacity = sinty.NewPreferencesGroup("")
+            opacity.SetTitle(i18n.TrIn("singularity-montage", "Opacity and Blending"))
+            opacity.AddRow(self.ParamRow(c, "opacity").base().AsWidget())
+            const modes = cells.Texts()
+            const keys = cells.Texts()
+            for i in range(0, rasters.BlendModeCount(), 1) {
+                const mode = rasters.BlendModeOf(i)
+                modes.Add(mode.Label())
+                keys.Add(mode.Key())
+            }
+            const owner4 = self.Clone()
+            const c9 = c.Clone()
+            const keys3 = keys.Clone()
+            opacity.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Blend Mode"), .None, modes.Copy(), keys.IndexOf(c.Blend()), NewIndexChanged(fn(sel i32) void capture($owner4, $c9, $keys3) {
+                const c8 = c9.Clone()
+                const keys2 = keys3.Clone()
+                owner4.Change(i18n.TrIn("singularity-montage", "Blend Mode"), NewAction(fn() void capture($c8, $keys2, sel) {
+                    c8.SetBlend(keys2.At(sel))
+                }))
+            })).AsWidget())
+            if c.Kind() != montage.ClipKind.Adjustment {
+                for n in cells.TextsOf(["crop-left", "crop-right", "crop-top", "crop-bottom"]).Items() {
+                    opacity.AddRow(self.ParamRow(c, n).base().AsWidget())
+                }
+            }
+            self.Content().Append(opacity.AsWidget())
+        }
+        if c.Kind() == montage.ClipKind.Media || c.Kind() == montage.ClipKind.Sequence || c.Kind() == montage.ClipKind.Multicam {
+            self.BuildSpeed(c)
+        }
+        if audio {
+            const sound = sinty.NewPreferencesGroup("")
+            sound.SetTitle(i18n.TrIn("singularity-montage", "Audio"))
+            sound.AddRow(self.ParamRow(c, "volume").base().AsWidget())
+            sound.AddRow(self.ParamRow(c, "pan").base().AsWidget())
+            const roles = cells.TextsOf(["", "dialogue", "music", "effects"])
+            var ri = 0
+            for i in range(0, roles.Size(), 1) {
+                if c.Role() == roles.At(i) {
+                    ri = i
+                }
+            }
+            const owner4 = self.Clone()
+            const c9 = c.Clone()
+            const roles3 = roles.Clone()
+            sound.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Role"), .Some(i18n.TrIn("singularity-montage", "Music clips duck under dialogue")), cells.TextsOf([i18n.TrIn("singularity-montage", "None"), i18n.TrIn("singularity-montage", "Dialogue"), i18n.TrIn("singularity-montage", "Music"), i18n.TrIn("singularity-montage", "Effects")]), ri, NewIndexChanged(fn(sel i32) void capture($owner4, $c9, $roles3) {
+                const c8 = c9.Clone()
+                const roles2 = roles3.Clone()
+                owner4.Change(i18n.TrIn("singularity-montage", "Role"), NewAction(fn() void capture($c8, $roles2, sel) {
+                    c8.SetRole(roles2.At(sel))
+                }))
+            })).AsWidget())
+            self.Content().Append(sound.AsWidget())
+        }
+        const km = self.Ctl().Project().FindMedia(c.Media())
+        if !audio && !km.IsNull() && strings.EndsWith(km.Uri(), ".keyframe") {
+            self.BuildKeyframeValues(c, km)
+        }
+        if !audio && (c.Kind() == montage.ClipKind.Media || c.Kind() == montage.ClipKind.Multicam) {
+            const color = sinty.NewPreferencesGroup("")
+            color.SetTitle(i18n.TrIn("singularity-montage", "Input Colour"))
+            const spaces = cells.TextsOf(["auto", "rec709", "rec2020-pq", "rec2020-hlg"])
+            var si = 0
+            for i in range(0, spaces.Size(), 1) {
+                if c.ColorSpace() == spaces.At(i) {
+                    si = i
+                }
+            }
+            const owner4 = self.Clone()
+            const c9 = c.Clone()
+            const spaces3 = spaces.Clone()
+            color.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Colour Space"), .Some(i18n.TrIn("singularity-montage", "Override what the file reports")), cells.TextsOf([i18n.TrIn("singularity-montage", "Automatic"), "Rec.709", "Rec.2020 PQ", "Rec.2020 HLG"]), si, NewIndexChanged(fn(sel i32) void capture($owner4, $c9, $spaces3) {
+                const c8 = c9.Clone()
+                const spaces2 = spaces3.Clone()
+                owner4.Change(i18n.TrIn("singularity-montage", "Colour Space"), NewAction(fn() void capture($c8, $spaces2, sel) {
+                    c8.SetColorSpace(spaces2.At(sel))
+                }))
+            })).AsWidget())
+            self.Content().Append(color.AsWidget())
+        }
+        self.BuildTransitions(c)
+        self.BuildEffects(c, audio)
+    }
+
+    fn BuildKeyframeValues(self, c montage.Clip, m montage.MediaItem) void {
+        const labels = cells.Texts()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = montage.ZipArchiveRead(platform.FileForUri(m.Uri())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const zip = got.Clone()
+            const got2 = zip.Text("project.json") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got3 = montage.JsParse(cells.Or(got2, "{}")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const o = got3.Clone()
+            const comps = montage.Objects(o, "compositions")
+            for item in montage.Objects(o, "items").Items() {
+                if montage.Str(item, "type", "") == "composition" {
+                    comps.Add(item.Clone())
+                }
+            }
+            for comp in comps.Items() {
+                for e in montage.Objects(comp, "essential").Items() {
+                    const l = montage.Str(e, "label", "")
+                    if l != "" && !labels.Contains(l) {
+                        labels.Add(strings.Copy(l))
+                    }
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                return
+            }
+            None: {}
+        }
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Template Values"))
+        const current = values.NewVar<jsondoc.Object>(jsondoc.NoObject(), fn(value jsondoc.Object) jsondoc.Object { value.Clone() })
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got = montage.JsParse(c.Params().Text("keyframe-overrides", "{}")) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            current.Set(got.Clone())
+            break
+        }
+        match failure2 {
+            Some(e): {
+                current.Set(jsondoc.NewObject())
+            }
+            None: {}
+        }
+        if labels.Size() == 0 {
+            g.SetDescription(i18n.TrIn("singularity-montage", "This Keyframe composition has no Essential Graphics parameters."))
+        }
+        for label in labels.Items() {
+            const l = strings.Copy(label)
+            const row = sinty.NewEntryRow(l, "")
+            if current.Get().HasMember(l) {
+                const n = current.Get().GetMember(l)
+                row.Entry.SetText(cells.OrEmpty(n.GetString() if n.GetValueKind() == jsondoc.ValueKind.Text else .Some(values.General(n.GetDouble(), 6))))
+            }
+            const owner = self.Clone()
+            const current3 = current.Clone()
+            const l3 = strings.Copy(l)
+            const c3 = c.Clone()
+            discard row.Entry.OnActivate(fn() void capture($owner, row, $current3, $l3, $c3) {
+                const current2 = current3.Clone()
+                const l2 = strings.Copy(l3)
+                const c2 = c3.Clone()
+                owner.Change(i18n.TrIn("singularity-montage", "Template Value"), NewAction(fn() void capture(row, $current2, $l2, $c2) {
+                    var num = 0.0
+                    if values.TryReal(row.Entry.GetText(), &num) {
+                        current2.Get().SetDoubleMember(l2, num)
+                    } else {
+                        current2.Get().SetStringMember(l2, row.Entry.GetText())
+                    }
+                    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+                    node.SetObject(current2.Get())
+                    c2.Params().Texts().Set("keyframe-overrides", montage.JsWrite(node, false))
+                }))
+            })
+            g.AddRow(row.AsWidget())
+        }
+        self.Content().Append(g.AsWidget())
+    }
+
+    fn BuildSpeed(self, c montage.Clip) void {
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Speed"))
+        const speed = sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Speed"), i18n.TrIn("singularity-montage", "Percent of normal speed"), 1.0, 10000.0, 5.0, c.Params().GetValue("speed", c.InPoint(), 100.0))
+        speed.Spin.SetDigits(0)
+        g.AddRow(speed.AsWidget())
+        const reverse = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Reverse"), "", c.Reverse())
+        g.AddRow(reverse.AsWidget())
+        const blend = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Frame Blending"), i18n.TrIn("singularity-montage", "Mix neighbouring frames for smooth slow motion"), c.FrameBlend())
+        g.AddRow(blend.AsWidget())
+        const ripple = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Ripple Later Clips"), i18n.TrIn("singularity-montage", "Move the following clips when the length changes"), true)
+        g.AddRow(ripple.AsWidget())
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        g.AddRow(Action(i18n.TrIn("singularity-montage", "Apply Speed"), .None, NewAction(fn() void capture($owner, $c2, speed, reverse, ripple, blend) {
+            var failure Option<values.Fault> = .None
+            while true {
+                owner.SetEditing(true)
+                const done = owner.Ctl().Edits().SetSpeed(c2.IdValue(), speed.Spin.GetValue(), reverse.GetActive(), ripple.GetActive(), blend.GetActive()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                owner.SetEditing(false)
+                owner.Rebuild(true)
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.Ctl().Say(e.Message)
+                }
+                None: {}
+            }
+        })).AsWidget())
+        const owner3 = self.Clone()
+        const c4 = c.Clone()
+        g.AddRow(Action(i18n.TrIn("singularity-montage", "Add Speed Ramp Keyframe"), .Some(i18n.TrIn("singularity-montage", "Animate the speed from the playhead for ramps")), NewAction(fn() void capture($owner3, $c4, speed) {
+            const c3 = c4.Clone()
+            const owner2 = owner3.Clone()
+            owner3.Change(i18n.TrIn("singularity-montage", "Speed Ramp"), NewAction(fn() void capture($c3, $owner2, speed) {
+                const v = c3.Params().Ensure("speed", 100.0)
+                v.SetKey(c3.KeyTime(owner2.Ctl().Program().Position()), speed.Spin.GetValue(), keyframes.Interpolation.EaseInOut)
+            }))
+            owner3.Rebuild(true)
+        })).AsWidget())
+        self.Content().Append(g.AsWidget())
+        if c.Params().Values().Has("speed") && values.ValueOr<keyframes.AnimatedValue>(c.Params().Values().Get("speed"), keyframes.NoAnimatedValue()).Animated() {
+            const spec = montage.NewParamSpec("speed", i18n.TrIn("singularity-montage", "Ramp Speed at Playhead"), 1.0, 10000.0, 100.0, 1.0, "%")
+            const cid = c.IdValue()
+            const owner4 = self.Clone()
+            const cid2 = strings.Copy(cid)
+            const owner5 = self.Clone()
+            const cid3 = strings.Copy(cid)
+            const row = NewParamRow(self.Ctl(), cid + "ramp", spec.Label(), spec, NewValueSource(fn() keyframes.AnimatedValue capture($owner4, $cid2) {
+                const clip = owner4.Ctl().Seq().Clip(cid2)
+                return clip.Params().Ensure("speed", 100.0) if !clip.IsNull() else keyframes.NoAnimatedValue()
+            }), NewKeySource(fn() i64 capture($owner5, $cid3) {
+                const clip = owner5.Ctl().Seq().Clip(cid3)
+                return clip.KeyTime(owner5.Ctl().Program().Position()) if !clip.IsNull() else 0
+            }))
+            self.Rows().Add(row.Clone())
+            g.AddRow(row.base().AsWidget())
+        }
+    }
+
+    fn BuildTransitions(self, c montage.Clip) void {
+        const list = self.Ctl().Seq().TransitionsOf(c.IdValue())
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Transitions"))
+        const kinds = cells.TextsOf(["dissolve", "additive", "dip", "wipe", "push", "slide", "iris", "clock", "barn", "zoom", "constant-gain"])
+        const names = cells.TextsOf([i18n.TrIn("singularity-montage", "Cross Dissolve"), i18n.TrIn("singularity-montage", "Additive Dissolve"), i18n.TrIn("singularity-montage", "Dip to Colour"), i18n.TrIn("singularity-montage", "Wipe"), i18n.TrIn("singularity-montage", "Push"), i18n.TrIn("singularity-montage", "Slide"), i18n.TrIn("singularity-montage", "Iris"), i18n.TrIn("singularity-montage", "Clock Wipe"), i18n.TrIn("singularity-montage", "Barn Door"), i18n.TrIn("singularity-montage", "Cross Zoom"), i18n.TrIn("singularity-montage", "Constant Gain Fade")])
+        for item in list.Items() {
+            const t = item.Clone()
+            const side = (i18n.TrIn("singularity-montage", "Fade Out") if t.ToClip() == "" else i18n.TrIn("singularity-montage", "Outgoing")) if t.FromClip() == c.IdValue() else (i18n.TrIn("singularity-montage", "Fade In") if t.FromClip() == "" else i18n.TrIn("singularity-montage", "Incoming"))
+            const exp = sinty.NewExpanderRow(side, "", "")
+            var ki = 0
+            for i in range(0, kinds.Size(), 1) {
+                if kinds.At(i) == t.Kind() {
+                    ki = i
+                }
+            }
+            const owner = self.Clone()
+            const t3 = t.Clone()
+            const kinds3 = kinds.Clone()
+            exp.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Kind"), .None, names, ki, NewIndexChanged(fn(sel i32) void capture($owner, $t3, $kinds3) {
+                const t2 = t3.Clone()
+                const kinds2 = kinds3.Clone()
+                owner.Change(i18n.TrIn("singularity-montage", "Transition"), NewAction(fn() void capture($t2, $kinds2, sel) {
+                    t2.SetKind(kinds2.At(sel))
+                }))
+            })).AsWidget())
+            const dur = sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Duration"), i18n.TrIn("singularity-montage", "Seconds"), 0.04, 30.0, 0.04, values.RealOfI64(t.Duration()) / values.RealOfI64(montage.Second()))
+            dur.Spin.SetDigits(2)
+            const owner2 = self.Clone()
+            const t4 = t.Clone()
+            discard dur.Spin.OnValueChanged(fn() void capture($owner2, $t4, dur) {
+                owner2.SetEditing(true)
+                owner2.Ctl().Project().CheckpointOnce(t4.IdValue() + "dur", i18n.TrIn("singularity-montage", "Transition Duration"))
+                t4.SetDuration(owner2.Ctl().Seq().Snap(values.LongOfF64(dur.Spin.GetValue() * values.RealOfI64(montage.Second()))))
+                owner2.Ctl().Project().Commit()
+                owner2.SetEditing(false)
+            })
+            exp.AddRow(dur.AsWidget())
+            const owner3 = self.Clone()
+            const t6 = t.Clone()
+            exp.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Alignment"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "End at Cut"), i18n.TrIn("singularity-montage", "Centre on Cut"), i18n.TrIn("singularity-montage", "Start at Cut")]), t.Align() + 1, NewIndexChanged(fn(sel i32) void capture($owner3, $t6) {
+                const t5 = t6.Clone()
+                owner3.Change(i18n.TrIn("singularity-montage", "Transition Alignment"), NewAction(fn() void capture($t5, sel) {
+                    t5.SetAlign(sel - 1)
+                }))
+            })).AsWidget())
+            const dirs = cells.TextsOf(["left", "right", "up", "down"])
+            var di = 0
+            for i in range(0, dirs.Size(), 1) {
+                if dirs.At(i) == t.Direction() {
+                    di = i
+                }
+            }
+            const owner4 = self.Clone()
+            const t8 = t.Clone()
+            const dirs3 = dirs.Clone()
+            exp.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Direction"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Left"), i18n.TrIn("singularity-montage", "Right"), i18n.TrIn("singularity-montage", "Up"), i18n.TrIn("singularity-montage", "Down")]), di, NewIndexChanged(fn(sel i32) void capture($owner4, $t8, $dirs3) {
+                const t7 = t8.Clone()
+                const dirs2 = dirs3.Clone()
+                owner4.Change(i18n.TrIn("singularity-montage", "Transition Direction"), NewAction(fn() void capture($t7, $dirs2, sel) {
+                    t7.SetDirection(dirs2.At(sel))
+                }))
+            })).AsWidget())
+            const colourRow = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Colour"), i18n.TrIn("singularity-montage", "For Dip to Colour"))
+            const cb = sit.NewColorDialogButton(.Some(sit.NewColorDialog()))
+            const rgba = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba(cells.Substring(t.Color(), 0, 7) if cells.Length(t.Color()) == 9 else t.Color())
+            match parsed {
+                Some(color): { rgba = color }
+                None: {}
+            }
+            discard parsed.IsSome()
+            cb.SetRgba(rgba)
+            cb.SetValign(sit.Align.Center)
+            const owner5 = self.Clone()
+            const t10 = t.Clone()
+            discard cb.OnNotify("rgba", fn() void capture($owner5, $t10, cb) {
+                const t9 = t10.Clone()
+                owner5.Change(i18n.TrIn("singularity-montage", "Transition Colour"), NewAction(fn() void capture($t9, cb) {
+                    t9.SetColor(InspectorHexOf(InspectorButtonRgba(cb)))
+                }))
+            })
+            colourRow.AddSuffix(cb)
+            exp.AddRow(colourRow.AsWidget())
+            const owner7 = self.Clone()
+            const t12 = t.Clone()
+            exp.AddRow(Remove(i18n.TrIn("singularity-montage", "Remove Transition"), NewAction(fn() void capture($owner7, $t12) {
+                const owner6 = owner7.Clone()
+                const t11 = t12.Clone()
+                owner7.Change(i18n.TrIn("singularity-montage", "Remove Transition"), NewAction(fn() void capture($owner6, $t11) {
+                    discard owner6.Ctl().Seq().Transitions().Remove(t11)
+                }))
+                owner7.Rebuild(true)
+            })).AsWidget())
+            g.AddRow(exp.AsWidget())
+        }
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        g.AddRow(Action(i18n.TrIn("singularity-montage", "Add Transition at Start"), .None, NewAction(fn() void capture($owner, $c2) {
+            owner.AddTransition(c2, false)
+        })).AsWidget())
+        const owner2 = self.Clone()
+        const c3 = c.Clone()
+        g.AddRow(Action(i18n.TrIn("singularity-montage", "Add Transition at End"), .None, NewAction(fn() void capture($owner2, $c3) {
+            owner2.AddTransition(c3, true)
+        })).AsWidget())
+        self.Content().Append(g.AsWidget())
+    }
+
+    fn AddTransition(self, c montage.Clip, atEnd bool) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const track = self.Ctl().Seq().Track(c.Track())
+            const kind = "dissolve" if !track.IsNull() && track.Kind() == montage.TrackKind.Audio else "dissolve"
+            const seconds = f64.From(unported("ui_inspector:486", "cast from GLib.Application? to Singularity.Apps.Montage.MontageApp").GetInt("transition-frames", 25))
+            const got = self.Ctl().Edits().AddTransition(c.IdValue(), atEnd, kind, montage.FromFrames(values.LongOfF64(seconds), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD()), 0) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.Rebuild(true)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Ctl().Say(e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn BuildEffects(self, c montage.Clip, audio bool) void {
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Effects"))
+        var i = 0
+        while i < c.Effects().Size() {
+            const e = c.Effects().At(i)
+            const index = i
+            const info = montage.CatalogFind(e.Type())
+            if info.IsNull() {
+                i += 1
+                continue
+            }
+            if !audio && info.Audio() {
+                i += 1
+                continue
+            }
+            if audio && !info.Audio() {
+                i += 1
+                continue
+            }
+            const exp = sinty.NewExpanderRow(info.Label(), info.Category(), "")
+            const on = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Enabled"), "", e.Enabled())
+            const owner = self.Clone()
+            const e3 = e.Clone()
+            discard on.Switch.OnNotify("active", fn() void capture($owner, $e3, on) {
+                const e2 = e3.Clone()
+                owner.Change(i18n.TrIn("singularity-montage", "Effect"), NewAction(fn() void capture($e2, on) {
+                    e2.SetEnabled(on.GetActive())
+                }))
+            })
+            exp.AddRow(on.AsWidget())
+            for spec in info.Params().Items() {
+                exp.AddRow(self.EffectRow(c, e, spec).base().AsWidget())
+            }
+            for ts in info.Texts().Items() {
+                if ts.Kind() == "hidden" || ts.Kind() == "curve" || ts.Kind() == "hue-curve" || ts.Kind() == "path" continue
+                const tspec = ts.Clone()
+                if ts.Kind() == "file" {
+                    const row = sinty.NewActionRow(ts.Label(), values.BaseName(e.Params().Text(ts.Name(), "")) if e.Params().Text(ts.Name(), "") != "" else i18n.TrIn("singularity-montage", "None chosen"))
+                    const choose = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Choose…"))
+                    choose.SetValign(sit.Align.Center)
+                    const e6 = e.Clone()
+                    const tspec4 = tspec.Clone()
+                    const owner3 = self.Clone()
+                    discard choose.OnClicked(fn() void capture($e6, $tspec4, $owner3) {
+                        const dialog = sit.NewFileDialog()
+                        const filter = sit.NewFileFilter()
+                        filter.SetName(i18n.TrIn("singularity-montage", "LUT Files"))
+                        filter.AddSuffix("cube")
+                        filter.AddSuffix("3dl")
+                        const filters = sinty.NewFileFilters()
+                        filters.Append(filter)
+                        dialog.SetFilters(filters)
+                        const owner2 = owner3.Clone()
+                        const e5 = e6.Clone()
+                        const tspec3 = tspec4.Clone()
+                        fibers.Start(fn() void capture(dialog, $owner2, $e5, $tspec3) {
+                            const outcome = dialog.Open(values.Must(owner2.base().GetRoot()).AsWindow(), .None)
+                            var failure Option<values.Fault> = .None
+                            while true {
+                                const f = outcome
+                                const e4 = e5.Clone()
+                                const tspec2 = tspec3.Clone()
+                                const f2 = f.Clone()
+                                owner2.Change(i18n.TrIn("singularity-montage", "LUT"), NewAction(fn() void capture($e4, $tspec2, $f2) {
+                                    e4.Params().Texts().Set(tspec2.Name(), cells.OrEmpty(f2.GetPath()))
+                                }))
+                                owner2.Rebuild(true)
+                                break
+                            }
+                        })
+                    })
+                    row.AddSuffix(choose)
+                    exp.AddRow(row.AsWidget())
+                } else {
+                    if ts.Kind() == "color" {
+                        const row = sinty.NewActionRow(ts.Label(), "")
+                        const cb = sit.NewColorDialogButton(.Some(sit.NewColorDialog()))
+                        cb.SetRgba(InspectorRgbaOf(e.Params().Text(ts.Name(), ts.Fallback())))
+                        cb.SetValign(sit.Align.Center)
+                        const owner2 = self.Clone()
+                        const ts2 = ts.Clone()
+                        const e5 = e.Clone()
+                        const tspec3 = tspec.Clone()
+                        discard cb.OnNotify("rgba", fn() void capture($owner2, $ts2, $e5, $tspec3, cb) {
+                            const e4 = e5.Clone()
+                            const tspec2 = tspec3.Clone()
+                            owner2.Change(ts2.Label(), NewAction(fn() void capture($e4, $tspec2, cb) {
+                                e4.Params().Texts().Set(tspec2.Name(), InspectorHexOf(InspectorButtonRgba(cb)))
+                            }))
+                        })
+                        row.AddSuffix(cb)
+                        exp.AddRow(row.AsWidget())
+                    } else {
+                        if ts.Kind() == "choice" {
+                            var sel = 0
+                            var k = 0
+                            while k < ts.Choices().Size() {
+                                if ts.Choices().At(k) == e.Params().Text(ts.Name(), ts.Fallback()) {
+                                    sel = k
+                                }
+                                k += 1
+                            }
+                            const owner2 = self.Clone()
+                            const tspec3 = tspec.Clone()
+                            const e5 = e.Clone()
+                            exp.AddRow(self.Choice(ts.Label(), .None, ts.Choices(), sel, NewIndexChanged(fn(picked i32) void capture($owner2, $tspec3, $e5) {
+                                const e4 = e5.Clone()
+                                const tspec2 = tspec3.Clone()
+                                owner2.Change(tspec3.Label(), NewAction(fn() void capture($e4, $tspec2, picked) {
+                                    e4.Params().Texts().Set(tspec2.Name(), tspec2.Choices().At(picked))
+                                }))
+                            })).AsWidget())
+                        } else {
+                            if ts.Kind() == "text" {
+                                const row = sinty.NewEntryRow(ts.Label(), "")
+                                row.Entry.SetText(e.Params().Text(ts.Name(), ""))
+                                const owner2 = self.Clone()
+                                const tspec3 = tspec.Clone()
+                                const e5 = e.Clone()
+                                discard row.Entry.OnActivate(fn() void capture($owner2, $tspec3, $e5, row) {
+                                    const e4 = e5.Clone()
+                                    const tspec2 = tspec3.Clone()
+                                    owner2.Change(tspec3.Label(), NewAction(fn() void capture($e4, $tspec2, row) {
+                                        e4.Params().Texts().Set(tspec2.Name(), row.Entry.GetText())
+                                    }))
+                                })
+                                exp.AddRow(row.AsWidget())
+                            }
+                        }
+                    }
+                }
+            }
+            const order = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Order"), i18n.TrIn("singularity-montage", "Effects apply from top to bottom"))
+            const up = sit.NewButtonFromIconName("go-up-symbolic")
+            up.AddCssClass("flat")
+            up.SetValign(sit.Align.Center)
+            up.SetTooltipText(i18n.TrIn("singularity-montage", "Move Up"))
+            up.SetSensitive(index > 0)
+            const owner2 = self.Clone()
+            const c3 = c.Clone()
+            discard up.OnClicked(fn() void capture($owner2, $c3, index) {
+                const c2 = c3.Clone()
+                owner2.Change(i18n.TrIn("singularity-montage", "Reorder Effects"), NewAction(fn() void capture($c2, index) {
+                    const moved = c2.Effects().RemoveAt(index)
+                    c2.Effects().Insert(index - 1, moved.Clone())
+                }))
+                owner2.Rebuild(true)
+            })
+            const down = sit.NewButtonFromIconName("go-down-symbolic")
+            down.AddCssClass("flat")
+            down.SetValign(sit.Align.Center)
+            down.SetTooltipText(i18n.TrIn("singularity-montage", "Move Down"))
+            down.SetSensitive(index < c.Effects().Size() - 1)
+            const owner3 = self.Clone()
+            const c5 = c.Clone()
+            discard down.OnClicked(fn() void capture($owner3, $c5, index) {
+                const c4 = c5.Clone()
+                owner3.Change(i18n.TrIn("singularity-montage", "Reorder Effects"), NewAction(fn() void capture($c4, index) {
+                    const moved = c4.Effects().RemoveAt(index)
+                    c4.Effects().Insert(index + 1, moved.Clone())
+                }))
+                owner3.Rebuild(true)
+            })
+            order.AddSuffix(up)
+            order.AddSuffix(down)
+            exp.AddRow(order.AsWidget())
+            const owner4 = self.Clone()
+            const c7 = c.Clone()
+            const e5 = e.Clone()
+            exp.AddRow(Remove(i18n.TrIn("singularity-montage", "Remove Effect"), NewAction(fn() void capture($owner4, $c7, $e5) {
+                const c6 = c7.Clone()
+                const e4 = e5.Clone()
+                owner4.Change(i18n.TrIn("singularity-montage", "Remove Effect"), NewAction(fn() void capture($c6, $e4) {
+                    discard c6.Effects().Remove(e4)
+                }))
+                owner4.Rebuild(true)
+            })).AsWidget())
+            g.AddRow(exp.AsWidget())
+            i += 1
+        }
+        const add = sit.NewMenuButton()
+        add.SetLabel(i18n.TrIn("singularity-montage", "Add Effect"))
+        add.SetAlwaysShowArrow(false)
+        add.SetValign(sit.Align.Center)
+        const pop = sit.NewPopover()
+        const list = sit.NewBox(sit.Orientation.Vertical, 2)
+        list.SetMarginEnd(6)
+        list.SetMarginStart(list.GetMarginEnd())
+        list.SetMarginBottom(list.GetMarginStart())
+        list.SetMarginTop(list.GetMarginBottom())
+        var category = ""
+        const all = cells.Handles<montage.EffectInfo>()
+        all.AddAll(montage.CatalogAll())
+        if !audio {
+            all.AddAll(montage.CatalogInstalledFilters())
+        }
+        for info in all.Items() {
+            if info.Audio() != audio continue
+            if info.Category() != category {
+                category = info.Category()
+                const h = sit.NewLabel(category)
+                h.AddCssClass("heading")
+                h.SetHalign(sit.Align.Start)
+                h.SetMarginTop(6)
+                list.Append(h)
+            }
+            const item = info.Clone()
+            const b = sit.NewButtonWithLabel(info.Label())
+            b.AddCssClass("flat")
+            b.SetHalign(sit.Align.Fill)
+            values.Must(values.Must(b.GetChild()).AsLabel()).SetXalign(0)
+            const owner = self.Clone()
+            const c3 = c.Clone()
+            const item3 = item.Clone()
+            discard b.OnClicked(fn() void capture(pop, $owner, $c3, $item3) {
+                pop.Popdown()
+                const c2 = c3.Clone()
+                const item2 = item3.Clone()
+                owner.Change(i18n.TrIn("singularity-montage", "Add Effect"), NewAction(fn() void capture($c2, $item2) {
+                    c2.Effects().Add(item2.Create())
+                }))
+                owner.Rebuild(true)
+            })
+            list.Append(b)
+        }
+        const scroll = sit.NewScrolledWindow()
+        scroll.SetChild(list)
+        scroll.SetSizeRequest(280, 420)
+        pop.SetChild(scroll)
+        add.SetPopover(pop)
+        g.AddHeaderSuffix(add)
+        if unported("ui_inspector:647", "member Gee.Collection.size of #col.Vec<sit.WidgetRef>") == 0 {
+            g.SetDescription(i18n.TrIn("singularity-montage", "No audio effects on this clip.") if audio else i18n.TrIn("singularity-montage", "No effects on this clip."))
+        }
+        self.Content().Append(g.AsWidget())
+    }
+
+    fn BuildColorClip(self, c montage.Clip) void {
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Colour Matte"))
+        const row = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Colour"), "")
+        const cb = sit.NewColorDialogButton(.Some(sit.NewColorDialog()))
+        cb.SetRgba(InspectorRgbaOf(c.Color()))
+        cb.SetValign(sit.Align.Center)
+        const owner = self.Clone()
+        const c3 = c.Clone()
+        discard cb.OnNotify("rgba", fn() void capture($owner, $c3, cb) {
+            const c2 = c3.Clone()
+            owner.Change(i18n.TrIn("singularity-montage", "Matte Colour"), NewAction(fn() void capture($c2, cb) {
+                c2.SetColor(InspectorHexOf(InspectorButtonRgba(cb)))
+            }))
+        })
+        row.AddSuffix(cb)
+        g.AddRow(row.AsWidget())
+        self.Content().Append(g.AsWidget())
+    }
+
+    fn BuildTitle(self, c montage.Clip) void {
+        if c.Title().IsNull() {
+            c.SetTitle(montage.NewTitleData())
+        }
+        const td = c.Title()
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Title"))
+        const templates = montage.Builtin()
+        const names = cells.Texts()
+        var current = -1
+        names.Add(i18n.TrIn("singularity-montage", "Custom"))
+        for i in range(0, templates.Size(), 1) {
+            names.Add(templates.At(i).Name())
+            if templates.At(i).IdValue() == td.TemplateId() {
+                current = i
+            }
+        }
+        const templates2 = templates.Clone()
+        const owner = self.Clone()
+        const td3 = td.Clone()
+        const c3 = c.Clone()
+        g.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Template"), .Some(i18n.TrIn("singularity-montage", "Lower thirds, titles and credits with editable fields")), names.Copy(), current + 1, NewIndexChanged(fn(sel i32) void capture($templates2, $owner, $td3, $c3) {
+            if sel == 0 return
+            const t = templates2.At(sel - 1)
+            const td2 = td3.Clone()
+            const c2 = c3.Clone()
+            const t2 = t.Clone()
+            owner.Change(i18n.TrIn("singularity-montage", "Title Template"), NewAction(fn() void capture($td2, $c2, $t2) {
+                const keep = cells.TextTable()
+                const table = td2.Fields()
+                for key in table.Keys().Items() {
+                    const entry = table.At(key)
+                    keep.Set(strings.Copy(key), strings.Copy(entry))
+                }
+                c2.SetTitle(t2.Data().Copy())
+                c2.Title().SetTemplateId(t2.IdValue())
+                for key2 in keep.Keys().Items() {
+                    const entry2 = keep.At(key2)
+                    if c2.Title().Fields().Has(key2) {
+                        c2.Title().Fields().Set(strings.Copy(key2), strings.Copy(entry2))
+                    }
+                }
+            }))
+            owner.Rebuild(true)
+        })).AsWidget())
+        const table = td.Fields()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const key2 = strings.Copy(key)
+            const row = sinty.NewEntryRow(values.Up(cells.Substring(key2, 0, 1)) + cells.Substring(key2, 1, -1), "")
+            row.Entry.SetText(strings.Copy(entry))
+            const owner2 = self.Clone()
+            const c4 = c.Clone()
+            const key22 = strings.Copy(key2)
+            const td4 = td.Clone()
+            discard row.OnChanged(fn() void capture($owner2, $c4, $key22, $td4, row) {
+                owner2.SetEditing(true)
+                owner2.Ctl().Project().CheckpointOnce(c4.IdValue() + key22, i18n.TrIn("singularity-montage", "Title Text"))
+                td4.Fields().Set(strings.Copy(key22), row.Entry.GetText())
+                owner2.Ctl().Project().Commit()
+                owner2.SetEditing(false)
+            })
+            g.AddRow(row.AsWidget())
+        }
+        const modes = cells.TextsOf(["still", "roll", "crawl"])
+        var mi = 0
+        for i in range(0, modes.Size(), 1) {
+            if modes.At(i) == td.Mode() {
+                mi = i
+            }
+        }
+        const owner2 = self.Clone()
+        const td5 = td.Clone()
+        const modes3 = modes.Clone()
+        g.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Motion"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Still"), i18n.TrIn("singularity-montage", "Rolling Credits"), i18n.TrIn("singularity-montage", "Crawl")]), mi, NewIndexChanged(fn(sel i32) void capture($owner2, $td5, $modes3) {
+            const td4 = td5.Clone()
+            const modes2 = modes3.Clone()
+            owner2.Change(i18n.TrIn("singularity-montage", "Title Motion"), NewAction(fn() void capture($td4, $modes2, sel) {
+                td4.SetMode(modes2.At(sel))
+            }))
+        })).AsWidget())
+        const anims = cells.TextsOf(["none", "fade", "slide-up", "slide-left", "type"])
+        const animNames = cells.TextsOf([i18n.TrIn("singularity-montage", "None"), i18n.TrIn("singularity-montage", "Fade"), i18n.TrIn("singularity-montage", "Slide Up"), i18n.TrIn("singularity-montage", "Slide In"), i18n.TrIn("singularity-montage", "Typewriter")])
+        var ai = 0
+        var ao = 0
+        for i in range(0, anims.Size(), 1) {
+            if anims.At(i) == td.AnimIn() {
+                ai = i
+            }
+            if anims.At(i) == td.AnimOut() {
+                ao = i
+            }
+        }
+        const owner3 = self.Clone()
+        const td7 = td.Clone()
+        const anims3 = anims.Clone()
+        g.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Animate In"), .None, animNames, ai, NewIndexChanged(fn(sel i32) void capture($owner3, $td7, $anims3) {
+            const td6 = td7.Clone()
+            const anims2 = anims3.Clone()
+            owner3.Change(i18n.TrIn("singularity-montage", "Title Animation"), NewAction(fn() void capture($td6, $anims2, sel) {
+                td6.SetAnimIn(anims2.At(sel))
+            }))
+        })).AsWidget())
+        const owner4 = self.Clone()
+        const td9 = td.Clone()
+        const anims5 = anims.Clone()
+        g.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Animate Out"), .None, animNames, ao, NewIndexChanged(fn(sel i32) void capture($owner4, $td9, $anims5) {
+            const td8 = td9.Clone()
+            const anims4 = anims5.Clone()
+            owner4.Change(i18n.TrIn("singularity-montage", "Title Animation"), NewAction(fn() void capture($td8, $anims4, sel) {
+                td8.SetAnimOut(anims4.At(sel))
+            }))
+        })).AsWidget())
+        const owner5 = self.Clone()
+        const c4 = c.Clone()
+        const td10 = td.Clone()
+        g.AddRow(Action(i18n.TrIn("singularity-montage", "Save as Template"), .None, NewAction(fn() void capture($owner5, $c4, $td10) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = montage.SaveTemplate(owner5.Ctl().Project().ClipLabel(c4), td10) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                owner5.Ctl().Say(i18n.TrIn("singularity-montage", "Template saved. It now appears in the template list."))
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner5.Ctl().Say(e.Message)
+                }
+                None: {}
+            }
+        })).AsWidget())
+        self.Content().Append(g.AsWidget())
+        var i = 0
+        while i < td.Layers().Size() {
+            const l = td.Layers().At(i)
+            const lg = sinty.NewPreferencesGroup("")
+            lg.SetTitle(i18n.Fill1(i18n.TrIn("singularity-montage", "Text Layer %d"), format.I32(i + 1)))
+            if !strings.Contains(l.Text(), "{") {
+                const text = sinty.NewEntryRow(i18n.TrIn("singularity-montage", "Text"), "")
+                text.Entry.SetText(l.Text())
+                const owner6 = self.Clone()
+                const c5 = c.Clone()
+                const l2 = l.Clone()
+                discard text.OnChanged(fn() void capture($owner6, $c5, $l2, text) {
+                    owner6.SetEditing(true)
+                    owner6.Ctl().Project().CheckpointOnce(c5.IdValue() + "text", i18n.TrIn("singularity-montage", "Title Text"))
+                    l2.SetText(text.Entry.GetText())
+                    owner6.Ctl().Project().Commit()
+                    owner6.SetEditing(false)
+                })
+                lg.AddRow(text.AsWidget())
+            }
+            const fontRow = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Font"), "")
+            const font = unported("ui_inspector:741", "NewFontDialogButton takes only nothing")
+            unported("ui_inspector:742", "assignment to Sit.FontDialogButton.font_desc")
+            font.SetValign(sit.Align.Center)
+            const owner6 = self.Clone()
+            const l3 = l.Clone()
+            discard font.OnNotify("font-desc", fn() void capture($owner6, font, $l3) {
+                const l2 = l3.Clone()
+                owner6.Change(i18n.TrIn("singularity-montage", "Font"), NewAction(fn() void capture(font, $l2) {
+                    const fd = unported("ui_inspector:745", "member Sit.FontDialogButton.font_desc of Sit.FontDialogButton").Copy()
+                    unported("ui_inspector:746", "call Pango.FontDescription.unset_fields on Pango.FontDescription?")
+                    l2.SetFont(fd.Text())
+                }))
+            })
+            fontRow.AddSuffix(font)
+            lg.AddRow(fontRow.AsWidget())
+            const l4 = l.Clone()
+            lg.AddRow(self.TitleSpin(c, i18n.TrIn("singularity-montage", "Size"), 6.0, 600.0, l.Size(), NewDoubleSetter(fn(v f64) void capture($l4) {
+                l4.SetSize(v)
+            })).AsWidget())
+            const l5 = l.Clone()
+            lg.AddRow(self.TitleColor(i18n.TrIn("singularity-montage", "Colour"), l.Color(), NewTextSetter(fn(v String) void capture($l5) {
+                l5.SetColor(strings.Copy(v))
+            })).AsWidget())
+            const l6 = l.Clone()
+            lg.AddRow(self.TitleSpin(c, i18n.TrIn("singularity-montage", "Outline"), 0.0, 40.0, l.Outline(), NewDoubleSetter(fn(v f64) void capture($l6) {
+                l6.SetOutline(v)
+            })).AsWidget())
+            const l7 = l.Clone()
+            lg.AddRow(self.TitleColor(i18n.TrIn("singularity-montage", "Outline Colour"), l.OutlineColor(), NewTextSetter(fn(v String) void capture($l7) {
+                l7.SetOutlineColor(strings.Copy(v))
+            })).AsWidget())
+            const l8 = l.Clone()
+            lg.AddRow(self.TitleSpin(c, i18n.TrIn("singularity-montage", "Shadow Blur"), 0.0, 80.0, l.Shadow(), NewDoubleSetter(fn(v f64) void capture($l8) {
+                l8.SetShadow(v)
+            })).AsWidget())
+            const l9 = l.Clone()
+            lg.AddRow(self.TitleSpin(c, i18n.TrIn("singularity-montage", "Horizontal Position"), -50.0, 150.0, l.X(), NewDoubleSetter(fn(v f64) void capture($l9) {
+                l9.SetX(v)
+            })).AsWidget())
+            const l10 = l.Clone()
+            lg.AddRow(self.TitleSpin(c, i18n.TrIn("singularity-montage", "Vertical Position"), -50.0, 150.0, l.Y(), NewDoubleSetter(fn(v f64) void capture($l10) {
+                l10.SetY(v)
+            })).AsWidget())
+            const box = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Background Box"), "", l.Box())
+            const owner7 = self.Clone()
+            const l12 = l.Clone()
+            discard box.Switch.OnNotify("active", fn() void capture($owner7, $l12, box) {
+                const l11 = l12.Clone()
+                owner7.Change(i18n.TrIn("singularity-montage", "Title Box"), NewAction(fn() void capture($l11, box) {
+                    l11.SetBox(box.GetActive())
+                }))
+            })
+            lg.AddRow(box.AsWidget())
+            const aligns = cells.TextsOf(["left", "center", "right"])
+            var al = 1
+            for k in range(0, 3, 1) {
+                if aligns.At(k) == l.Align() {
+                    al = k
+                }
+            }
+            const owner8 = self.Clone()
+            const l14 = l.Clone()
+            const aligns3 = aligns.Clone()
+            lg.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Alignment"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Left"), i18n.TrIn("singularity-montage", "Centre"), i18n.TrIn("singularity-montage", "Right")]), al, NewIndexChanged(fn(sel i32) void capture($owner8, $l14, $aligns3) {
+                const l13 = l14.Clone()
+                const aligns2 = aligns3.Clone()
+                owner8.Change(i18n.TrIn("singularity-montage", "Title Alignment"), NewAction(fn() void capture($l13, $aligns2, sel) {
+                    l13.SetAlign(aligns2.At(sel))
+                }))
+            })).AsWidget())
+            self.Content().Append(lg.AsWidget())
+            i += 1
+        }
+    }
+
+    fn TitleSpin(self, c montage.Clip, label String, min f64, max f64, valueValue f64, setter DoubleSetter) sinty.SpinRow {
+        const row = sinty.NewSpinRow(label, "", min, max, 1.0, valueValue)
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        const label2 = strings.Copy(label)
+        const setter2 = setter.Clone()
+        discard row.Spin.OnValueChanged(fn() void capture($owner, $c2, $label2, row, $setter2) {
+            owner.SetEditing(true)
+            owner.Ctl().Project().CheckpointOnce(c2.IdValue() + label2, label2)
+            setter2.Call(row.Spin.GetValue())
+            owner.Ctl().Project().Commit()
+            owner.SetEditing(false)
+        })
+        return row
+    }
+
+    fn TitleColor(self, label String, valueValue String, setter TextSetter) sinty.ActionRow {
+        const row = sinty.NewActionRow(label, "")
+        const cb = sit.NewColorDialogButton(.Some(sit.NewColorDialog()))
+        cb.SetRgba(InspectorRgbaOf(valueValue))
+        cb.SetValign(sit.Align.Center)
+        const owner = self.Clone()
+        const label2 = strings.Copy(label)
+        const setter3 = setter.Clone()
+        discard cb.OnNotify("rgba", fn() void capture($owner, $label2, cb, $setter3) {
+            const setter2 = setter3.Clone()
+            owner.Change(label2, NewAction(fn() void capture(cb, $setter2) {
+                setter2.Call(InspectorHexOf(InspectorButtonRgba(cb)))
+            }))
+        })
+        row.AddSuffix(cb)
+        return row
+    }
+
+    fn BuildSubtitle(self, c montage.Clip) void {
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Caption"))
+        const text = sinty.NewEntryRow(i18n.TrIn("singularity-montage", "Text"), "")
+        text.Entry.SetText(c.Text())
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        discard text.OnChanged(fn() void capture($owner, $c2, text) {
+            owner.SetEditing(true)
+            owner.Ctl().Project().CheckpointOnce(c2.IdValue() + "caption", i18n.TrIn("singularity-montage", "Caption Text"))
+            c2.SetText(text.Entry.GetText())
+            owner.Ctl().Project().Commit()
+            owner.SetEditing(false)
+        })
+        g.AddRow(text.AsWidget())
+        const c3 = c.Clone()
+        g.AddRow(self.TitleColor(i18n.TrIn("singularity-montage", "Colour"), c.Params().Text("color", "#ffffffff"), NewTextSetter(fn(v String) void capture($c3) {
+            c3.Params().Texts().Set("color", strings.Copy(v))
+        })).AsWidget())
+        const positions = cells.TextsOf(["bottom", "middle", "top"])
+        var pi = 0
+        for i in range(0, 3, 1) {
+            if positions.At(i) == c.Params().Text("position", "bottom") {
+                pi = i
+            }
+        }
+        const owner2 = self.Clone()
+        const c5 = c.Clone()
+        const positions3 = positions.Clone()
+        g.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Position"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Bottom"), i18n.TrIn("singularity-montage", "Middle"), i18n.TrIn("singularity-montage", "Top")]), pi, NewIndexChanged(fn(sel i32) void capture($owner2, $c5, $positions3) {
+            const c4 = c5.Clone()
+            const positions2 = positions3.Clone()
+            owner2.Change(i18n.TrIn("singularity-montage", "Caption Position"), NewAction(fn() void capture($c4, $positions2, sel) {
+                c4.Params().Texts().Set("position", positions2.At(sel))
+            }))
+        })).AsWidget())
+        const box = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Background Box"), "", c.Params().Text("box", "false") == "true")
+        const owner3 = self.Clone()
+        const c7 = c.Clone()
+        discard box.Switch.OnNotify("active", fn() void capture($owner3, $c7, box) {
+            const c6 = c7.Clone()
+            owner3.Change(i18n.TrIn("singularity-montage", "Caption Box"), NewAction(fn() void capture($c6, box) {
+                c6.Params().Texts().Set("box", "true" if box.GetActive() else "false")
+            }))
+        })
+        g.AddRow(box.AsWidget())
+        const size = sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Size"), "", 12.0, 200.0, 1.0, values.ParseReal(c.Params().Text("size", "48")))
+        const owner4 = self.Clone()
+        const c8 = c.Clone()
+        discard size.Spin.OnValueChanged(fn() void capture($owner4, $c8, size) {
+            owner4.SetEditing(true)
+            owner4.Ctl().Project().CheckpointOnce(c8.IdValue() + "size", i18n.TrIn("singularity-montage", "Caption Size"))
+            c8.Params().Texts().Set("size", values.General(size.Spin.GetValue(), 6))
+            owner4.Ctl().Project().Commit()
+            owner4.SetEditing(false)
+        })
+        g.AddRow(size.AsWidget())
+        self.Content().Append(g.AsWidget())
+    }
+
+    fn BuildMulticam(self, c montage.Clip) void {
+        const m = self.Ctl().Project().FindMedia(c.Media())
+        if m.IsNull() return
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Multicamera"))
+        g.SetDescription(i18n.TrIn("singularity-montage", "Pick an angle, or press its number key while the Program monitor shows the angles, to cut at the playhead."))
+        for i in range(0, m.Angles().Size(), 1) {
+            const angle = i
+            const owner = self.Clone()
+            const c2 = c.Clone()
+            g.AddRow(Action(format.I32(i + 1) + "  " + m.Angles().At(i).Name(), .None, NewAction(fn() void capture($owner, $c2, angle) {
+                Cut(owner.Ctl(), c2, owner.Ctl().Program().Position(), angle)
+            })).AsWidget())
+        }
+        for cut in c.Cuts().Items() {
+            const row = sinty.NewActionRow(montage.Format(c.Position() + cut.Time(), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD()), m.Angles().At(cut.Angle()).Name() if m.Angles().Size() > cut.Angle() else "")
+            g.AddRow(row.AsWidget())
+        }
+        self.Content().Append(g.AsWidget())
+    }
+
+    fn BuildComposition(self, c montage.Clip) void {
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Linked Composition"))
+        const row = sinty.NewActionRow(cells.Or(platform.FileForUri(c.Composition()).GetBasename(), ""), i18n.TrIn("singularity-montage", "Updates when the file is saved in Keyframe"))
+        const open = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Open in Keyframe"))
+        open.SetValign(sit.Align.Center)
+        const owner = self.Clone()
+        discard open.OnClicked(fn() void capture($owner) {
+            var failure Option<values.Fault> = .None
+            while true {
+                unported("ui_inspector:852", "function GLib.AppInfo.launch_default_for_uri")
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.Ctl().Say(e.Message)
+                }
+                None: {}
+            }
+        })
+        row.AddSuffix(open)
+        g.AddRow(row.AsWidget())
+        self.Content().Append(g.AsWidget())
+    }
+
+    fn BuildMedia(self, m montage.MediaItem) void {
+        self.Heading(m.Name(), platform.FileForUri(m.Uri()).GetPath() if strings.StartsWith(m.Uri(), "file://") else .Some(m.Uri()))
+        const g = sinty.NewPreferencesGroup("")
+        g.SetTitle(i18n.TrIn("singularity-montage", "Organise"))
+        const owner = self.Clone()
+        const m3 = m.Clone()
+        g.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Label"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "None"), i18n.TrIn("singularity-montage", "Red"), i18n.TrIn("singularity-montage", "Orange"), i18n.TrIn("singularity-montage", "Yellow"), i18n.TrIn("singularity-montage", "Green"), i18n.TrIn("singularity-montage", "Violet"), i18n.TrIn("singularity-montage", "Cyan"), i18n.TrIn("singularity-montage", "Pink")]), m.Label(), NewIndexChanged(fn(sel i32) void capture($owner, $m3) {
+            const m2 = m3.Clone()
+            owner.Change(i18n.TrIn("singularity-montage", "Label"), NewAction(fn() void capture($m2, sel) {
+                m2.SetLabel(sel)
+            }))
+        })).AsWidget())
+        const rating = sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Rating"), i18n.TrIn("singularity-montage", "Stars"), 0.0, 5.0, 1.0, f64.From(m.Rating()))
+        const owner2 = self.Clone()
+        const m5 = m.Clone()
+        discard rating.Spin.OnValueChanged(fn() void capture($owner2, $m5, rating) {
+            const m4 = m5.Clone()
+            owner2.Change(i18n.TrIn("singularity-montage", "Rating"), NewAction(fn() void capture($m4, rating) {
+                m4.SetRating(values.IntOfF64(rating.Spin.GetValue()))
+            }))
+        })
+        g.AddRow(rating.AsWidget())
+        const tags = sinty.NewEntryRow(i18n.TrIn("singularity-montage", "Tags"), "")
+        tags.Entry.SetText(cells.Join(", ", m.Tags().Copy()))
+        const owner3 = self.Clone()
+        const m7 = m.Clone()
+        discard tags.Entry.OnActivate(fn() void capture($owner3, $m7, tags) {
+            const m6 = m7.Clone()
+            owner3.Change(i18n.TrIn("singularity-montage", "Tags"), NewAction(fn() void capture($m6, tags) {
+                m6.Tags().Clear()
+                for t in cells.Split(tags.Entry.GetText(), ",", 0).Items() {
+                    if cells.Strip(t) != "" {
+                        m6.Tags().Add(cells.Strip(t))
+                    }
+                }
+            }))
+        })
+        g.AddRow(tags.AsWidget())
+        const notes = sinty.NewEntryRow(i18n.TrIn("singularity-montage", "Notes"), "")
+        notes.Entry.SetText(m.Notes())
+        const owner4 = self.Clone()
+        const m9 = m.Clone()
+        discard notes.Entry.OnActivate(fn() void capture($owner4, $m9, notes) {
+            const m8 = m9.Clone()
+            owner4.Change(i18n.TrIn("singularity-montage", "Notes"), NewAction(fn() void capture($m8, notes) {
+                m8.SetNotes(notes.Entry.GetText())
+            }))
+        })
+        g.AddRow(notes.AsWidget())
+        const bins = cells.Texts()
+        const binIds = cells.Texts()
+        bins.Add(i18n.TrIn("singularity-montage", "Unsorted"))
+        binIds.Add("")
+        for b in self.Ctl().Project().Bins().Items() {
+            bins.Add(b.Name())
+            binIds.Add(b.IdValue())
+        }
+        const owner5 = self.Clone()
+        const m11 = m.Clone()
+        const binIds3 = binIds.Clone()
+        g.AddRow(self.Choice(i18n.TrIn("singularity-montage", "Bin"), .None, bins.Copy(), numeric.MaxInt(0, binIds.IndexOf(m.Bin())), NewIndexChanged(fn(sel i32) void capture($owner5, $m11, $binIds3) {
+            const m10 = m11.Clone()
+            const binIds2 = binIds3.Clone()
+            owner5.Change(i18n.TrIn("singularity-montage", "Move to Bin"), NewAction(fn() void capture($m10, $binIds2, sel) {
+                m10.SetBin(binIds2.At(sel))
+            }))
+        })).AsWidget())
+        self.Content().Append(g.AsWidget())
+        const meta = sinty.NewPreferencesGroup("")
+        meta.SetTitle(i18n.TrIn("singularity-montage", "Metadata"))
+        const table = m.Metadata()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const key2 = strings.Copy(key)
+            const row = sinty.NewEntryRow(values.Up(cells.Substring(key2, 0, 1)) + cells.Substring(key2, 1, -1), "")
+            row.Entry.SetText(strings.Copy(entry))
+            const owner6 = self.Clone()
+            const m13 = m.Clone()
+            const key23 = strings.Copy(key2)
+            discard row.Entry.OnActivate(fn() void capture($owner6, $m13, $key23, row) {
+                const m12 = m13.Clone()
+                const key22 = strings.Copy(key23)
+                owner6.Change(i18n.TrIn("singularity-montage", "Metadata"), NewAction(fn() void capture($m12, $key22, row) {
+                    m12.Metadata().Set(strings.Copy(key22), row.Entry.GetText())
+                }))
+            })
+            meta.AddRow(row.AsWidget())
+        }
+        for key2 in cells.TextsOf(["scene", "take", "camera angle", "description"]).Items() {
+            if m.Metadata().Has(key2) continue
+            const k = strings.Copy(key2)
+            const row = sinty.NewEntryRow(values.Up(cells.Substring(k, 0, 1)) + cells.Substring(k, 1, -1), "")
+            const owner6 = self.Clone()
+            const m13 = m.Clone()
+            const k3 = strings.Copy(k)
+            discard row.Entry.OnActivate(fn() void capture($owner6, row, $m13, $k3) {
+                const m12 = m13.Clone()
+                const k2 = strings.Copy(k3)
+                owner6.Change(i18n.TrIn("singularity-montage", "Metadata"), NewAction(fn() void capture(row, $m12, $k2) {
+                    if row.Entry.GetText() != "" {
+                        m12.Metadata().Set(strings.Copy(k2), row.Entry.GetText())
+                    }
+                }))
+            })
+            meta.AddRow(row.AsWidget())
+        }
+        self.Content().Append(meta.AsWidget())
+        const media = sinty.NewPreferencesGroup("")
+        media.SetTitle(i18n.TrIn("singularity-montage", "Playback"))
+        const proxy = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Proxy"), i18n.TrIn("singularity-montage", "Ready, used for smooth editing") if m.ProxyState() == "ready" else (i18n.TrIn("singularity-montage", "Not created") if m.ProxyState() == "none" else m.ProxyState()))
+        const make = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Create Proxy"))
+        make.SetValign(sit.Align.Center)
+        make.SetSensitive(m.HasVideo() && !m.Still())
+        const owner6 = self.Clone()
+        const m12 = m.Clone()
+        discard make.OnClicked(fn() void capture($owner6, $m12) {
+            owner6.Ctl().Proxies().Request(m12)
+        })
+        proxy.AddSuffix(make)
+        media.AddRow(proxy.AsWidget())
+        const marks = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Source Marks"), montage.Clock(values.MaxLong(0, m.MarkIn())) + " - " + montage.Clock(m.MarkOut() if m.MarkOut() >= 0 else m.Duration()) if m.MarkIn() >= 0 || m.MarkOut() >= 0 else i18n.TrIn("singularity-montage", "Whole clip"))
+        media.AddRow(marks.AsWidget())
+        self.Content().Append(media.AsWidget())
+    }
+}
+
+fn NoInspector() Inspector { Inspector { native = .None cell = cells.NullCell<inspectorData>() } }
+
+fn inspectorFields() inspectorData {
+
+    inspectorData {
+        ctl = NoController()
+        content = .Some(sit.NewBox(sit.Orientation.Vertical, 14))
+        rows = cells.Handles<ParamRow>()
+        shown = ""
+        editing = false
+        media = montage.NoMediaItem()
+    }
+}
+
+fn freshInspector() Inspector {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    Inspector { native = .Some(base) cell = cells.NewCell(inspectorFields()) }
+}
+
+fn NewInspector(ctl Controller) Inspector {
+    const made = freshInspector()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetCtl(ctl.Clone())
+    made.base().SetVexpand(true)
+    made.Content().SetVexpand(true)
+    made.base().Append(made.Content())
+    const owner = made.Clone()
+    discard ctl.OnSelectionChanged(fn() void capture($owner) {
+        owner.Rebuild(true)
+    })
+    const owner2 = made.Clone()
+    discard ctl.Project().OnChanged(fn() void capture($owner2) {
+        if !owner2.Editing() {
+            owner2.Rebuild(false)
+        } else {
+            for r in owner2.Rows().Items() {
+                r.Refresh()
+            }
+        }
+    })
+    const owner3 = made.Clone()
+    discard ctl.Program().OnPositionChanged(fn(t i64) void capture($owner3) {
+        for r in owner3.Rows().Items() {
+            r.Refresh()
+        }
+    })
+    made.Rebuild(true)
+    made
+}
+
+fn InspectorButtonRgba(b sit.ColorDialogButton) sit.Rgba {
+    var v = unported("ui_inspector:495", "new void (GLib.Value)")
+    unported("ui_inspector:496", "call GLib.Object.get_property on Sit.ColorDialogButton")
+    const c = unported("ui_inspector:497", "cast from void* to Sit.RGBA*")
+    return unported("ui_inspector:498", "pointer") if !c.IsNull() else sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+}
+
+fn InspectorHexOf(c sit.Rgba) String {
+    return "#" + values.Hex(values.UlongOfI32(values.IntOfF64(c.Red * 255.0 + 0.5)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Green * 255.0 + 0.5)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Blue * 255.0 + 0.5)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Alpha * 255.0 + 0.5)), 2)
+}
+
+fn InspectorRgbaOf(hex String) sit.Rgba {
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 0.0
+    montage.ParseColor(hex, &r, &g, &b, &a)
+    const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    c.Red = r
+    c.Green = g
+    c.Blue = b
+    c.Alpha = a
+    return c
+}
+
+struct choiceRowData {
+    labels cells.List<String>
+    index u32
+    noticeEvent cells.Signal<String>
+}
+
+struct ChoiceRow implements cells.Handle<ChoiceRow> {
+    native Option<sinty.SelectionRow>
+    cell cells.Cell<choiceRowData>
+
+    fn Clone(self) ChoiceRow { ChoiceRow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ChoiceRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.SelectionRow { values.Must(self.native) }
+
+    fn Labels(self) cells.List<String> { cells.Read(self.cell, fn(data choiceRowData) cells.List<String> { data.labels.Clone() }) }
+
+    fn SetLabels(self, value cells.List<String>) void { self.cell.Edit(fn(&data choiceRowData) void capture(value) { data.labels = value.Clone() }) }
+
+    fn IndexKept(self) u32 { cells.Read(self.cell, fn(data choiceRowData) u32 { data.index }) }
+
+    fn SetIndexKept(self, value u32) void { self.cell.Edit(fn(&data choiceRowData) void capture(value) { data.index = value }) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data choiceRowData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data choiceRowData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data choiceRowData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data choiceRowData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Index(self) u32 {
+        return self.IndexKept()
+    }
+
+    fn putIndex(self, valueValue u32) void {
+        if self.Labels().Size() == 0 return
+        self.SetIndexKept(values.ClampU32(valueValue, 0, values.UintOfI32(self.Labels().Size() - 1)))
+        self.base().SetCurrentValue(self.Labels().At(values.IntOfU32(self.IndexKept())))
+    }
+
+    fn SetIndex(self, value u32) void {
+        self.putIndex(value)
+        self.EmitNotice("index")
+    }
+}
+
+fn NoChoiceRow() ChoiceRow { ChoiceRow { native = .None cell = cells.NullCell<choiceRowData>() } }
+
+fn choiceRowFields() choiceRowData {
+
+    choiceRowData {
+        labels = cells.NullList<String>()
+        index = 0
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshChoiceRow() ChoiceRow {
+    const base = unported("src_ui_inspector.vala", "base widget Singularity.Widgets.SelectionRow")
+    ChoiceRow { native = .Some(base) cell = cells.NewCell(choiceRowFields()) }
+}
+
+fn NewChoiceRow(title String, subtitle Option<String>, labels cells.List<String>, index u32) ChoiceRow {
+    const made = freshChoiceRow()
+    unported("ui_inspector:941", "base constructor")
+    made.SetLabels(labels.Copy())
+    made.SetIndexKept(values.ClampU32(index, 0, values.UintOfI32(labels.Size() - 1)) if labels.Size() > 0 else 0)
+    if !subtitle.IsNone() {
+        unported("ui_inspector:944", "assignment to Singularity.Widgets.ActionRow.subtitle")
+    }
+    const owner = made.Clone()
+    discard made.base().OnSelected(fn(item String) void capture($owner) {
+        for i in range(0, owner.Labels().Size(), 1) {
+            if strings.Equal(owner.Labels().At(i), item) {
+                owner.SetIndexKept(values.UintOfI32(i))
+                unported("ui_inspector:949", "call GLib.Object.notify_property")
+                return
+            }
+        }
+    })
+    made
+}
+
+struct inspectorPanelData {
+    box Option<sit.Box>
+    target i32
+    stack Option<sit.Stack>
+    tabs sinty.SidebarTabs
+}
+
+struct InspectorPanel implements cells.Handle<InspectorPanel> {
+    base sit.WidgetRef
+    cell cells.Cell<inspectorPanelData>
+
+    fn Clone(self) InspectorPanel { InspectorPanel { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other InspectorPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Box(self) sit.Box { cells.Read(self.cell, fn(data inspectorPanelData) sit.Box { values.Must(data.box) }) }
+
+    fn SetBox(self, value sit.Box) void { self.cell.Edit(fn(&data inspectorPanelData) void capture(value) { data.box = .Some(value) }) }
+
+    fn Target(self) i32 { cells.Read(self.cell, fn(data inspectorPanelData) i32 { data.target }) }
+
+    fn SetTarget(self, value i32) void { self.cell.Edit(fn(&data inspectorPanelData) void capture(value) { data.target = value }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data inspectorPanelData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data inspectorPanelData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn Tabs(self) sinty.SidebarTabs { cells.Read(self.cell, fn(data inspectorPanelData) sinty.SidebarTabs { data.tabs.Clone() }) }
+
+    fn SetTabs(self, value sinty.SidebarTabs) void { self.cell.Edit(fn(&data inspectorPanelData) void capture(value) { data.tabs = value.Clone() }) }
+
+    fn Page(self) String {
+        return self.Stack().GetVisibleChildName()
+    }
+
+    fn SetPage(self, valueValue String) void {
+        self.Stack().SetVisibleChildName(valueValue)
+    }
+
+    fn AddPage(self, name String, title String, content sit.WidgetRef) void {
+        const s = sit.NewScrolledWindow()
+        const policy = s.GetPolicy()
+        s.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        s.SetVexpand(true)
+        content.SetMarginStart(14)
+        content.SetMarginEnd(14)
+        content.SetMarginTop(4)
+        content.SetMarginBottom(24)
+        s.SetChild(content)
+        discard self.Stack().AddTitled(s, name, title)
+        self.Tabs().Switcher.AddOption(name, title)
+        values.Must(self.Tabs().Switcher.Root.GetLastChild()).SetHexpand(true)
+    }
+
+    fn Dispose(self) void {
+        if !self.Box().IsNull() {
+            self.Box().Unparent()
+        }
+        self.SetBox(.None)
+        unported("ui_inspector:1057", "call GLib.Object.dispose")
+    }
+
+    fn GetRequestMode(self) sit.SizeRequestMode {
+        return sit.SizeRequestMode.HeightForWidth
+    }
+
+    fn Measure(self, o sit.Orientation, forSize i32, &minimum i32, &natural i32, &minimumBaseline i32, &naturalBaseline i32) void {
+        naturalBaseline = -1
+        minimumBaseline = (naturalBaseline + 0)
+        if o == sit.Orientation.Horizontal {
+            natural = self.Target()
+            minimum = (natural + 0)
+            return
+        }
+        unported("ui_inspector:1070", "Measure takes only orientation Orientation, forSize i32")
+    }
+
+    fn SizeAllocate(self, width i32, height i32, baseline i32) void {
+        self.Box().Allocate(numeric.MaxInt(width, 0), height, baseline, unported("ui_inspector:1074", "null for sit.Transform"))
+    }
+}
+
+fn NoInspectorPanel() InspectorPanel { InspectorPanel { base = sit.NoWidget() cell = cells.NullCell<inspectorPanelData>() } }
+
+fn inspectorPanelFields() inspectorPanelData {
+
+    inspectorPanelData {
+        box = .None
+        target = 0
+        stack = .None
+        tabs = unported("", "no empty value for Singularity.Widgets.SidebarTabs")
+    }
+}
+
+fn freshInspectorPanel() InspectorPanel {
+    const base = unported("src_ui_inspector.vala", "base widget Sit.Widget")
+    InspectorPanel { base = base cell = cells.NewCell(inspectorPanelFields()) }
+}
+
+fn NewInspectorPanel(width i32) InspectorPanel {
+    const made = freshInspectorPanel()
+    made.SetTarget(width)
+    made.base.AddCssClass("sx-inspector")
+    made.base.SetHexpand(false)
+    made.base.SetOverflow(sit.Overflow.Hidden)
+    made.SetBox(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.Box().SetParent(made.base)
+    made.SetStack(sit.NewStack())
+    made.Stack().SetVexpand(true)
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    made.SetTabs(sinty.NewSidebarTabs(.None))
+    unported("ui_inspector:1017", "assignment to Sit.Box.homogeneous")
+    made.Tabs().SetReserveBubbleBand(true)
+    const owner = made.Clone()
+    discard made.Tabs().Switcher.OnSelected(fn(name String) void capture($owner) {
+        if !strings.Equal(owner.Stack().GetVisibleChildName(), name) {
+            owner.Stack().SetVisibleChildName(name)
+        }
+    })
+    const owner2 = made.Clone()
+    discard made.Stack().OnNotify("visible-child-name", fn() void capture($owner2) {
+        if !false {
+            owner2.Tabs().Switcher.SetActive(owner2.Stack().GetVisibleChildName())
+        }
+    })
+    unported("ui_inspector:1025", "assignment to Sit.Widget.margin_start")
+    unported("ui_inspector:1026", "assignment to Sit.Widget.margin_end")
+    made.Box().Append(made.Tabs())
+    made.Box().Append(made.Stack())
+    made
+}
+
+struct actionData {
+    run fn() void
+}
+
+struct Action implements cells.Handle<Action> {
+    cell cells.Cell<actionData>
+
+    fn Clone(self) Action { Action { cell = self.cell.Clone() } }
+
+    fn Same(self, other Action) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data actionData) void { runAction(data.run) }) }
+}
+
+fn NoAction() Action { Action { cell = cells.NullCell<actionData>() } }
+
+fn NewAction($run fn() void) Action { Action { cell = cells.NewCell<actionData>(actionData { run = run }) } }
+
+fn runAction(call fn() void) void { call() }
+
+struct indexChangedData {
+    run fn(i32) void
+}
+
+struct IndexChanged implements cells.Handle<IndexChanged> {
+    cell cells.Cell<indexChangedData>
+
+    fn Clone(self) IndexChanged { IndexChanged { cell = self.cell.Clone() } }
+
+    fn Same(self, other IndexChanged) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, index i32) void { self.cell.With(fn(data indexChangedData) void capture(index) { runIndexChanged(data.run, index) }) }
+}
+
+fn NoIndexChanged() IndexChanged { IndexChanged { cell = cells.NullCell<indexChangedData>() } }
+
+fn NewIndexChanged($run fn(i32) void) IndexChanged { IndexChanged { cell = cells.NewCell<indexChangedData>(indexChangedData { run = run }) } }
+
+fn runIndexChanged(call fn(i32) void, index i32) void { call(index) }
+
+fn Choice(title String, subtitle Option<String>, labels cells.List<String>, selected i32, changed IndexChanged) sinty.SelectionRow {
+    const current = numeric.ClampInt(selected, 0, labels.Size() - 1) if labels.Size() > 0 else 0
+    const row = sinty.NewSelectionRow(title, values.PlainTexts(labels), labels.At(current) if labels.Size() > 0 else "")
+    if !subtitle.IsNone() {
+        unported("ui_inspector:963", "assignment to Singularity.Widgets.ActionRow.subtitle")
+    }
+    const copy = labels.Copy()
+    const copy2 = copy.Clone()
+    const changed2 = changed.Clone()
+    discard row.OnSelected(fn(item String) void capture($copy2, $changed2) {
+        for i in range(0, copy2.Size(), 1) {
+            if strings.Equal(copy2.At(i), item) {
+                changed2.Call(i)
+                return
+            }
+        }
+    })
+    return row
+}
+
+fn Action(title String, subtitle Option<String>, run Action) sinty.ActionRow {
+    const row = sinty.NewActionRow(title, cells.OrEmpty(subtitle))
+    const arrow = sit.NewImageFromIconName("go-next-symbolic")
+    arrow.AddCssClass("dim-label")
+    row.AddSuffix(arrow)
+    const run2 = run.Clone()
+    discard row.OnActivated(fn() void capture($run2) {
+        run2.Call()
+    })
+    return row
+}
+
+fn Remove(title String, run Action) sinty.ActionRow {
+    const row = sinty.NewActionRow(title, "")
+    row.Row.AddCssClass("montage-remove-row")
+    const trash = sit.NewButtonFromIconName("user-trash-symbolic")
+    trash.AddCssClass("flat")
+    trash.AddCssClass("destructive-action")
+    trash.SetValign(sit.Align.Center)
+    trash.SetTooltipText(title)
+    const run2 = run.Clone()
+    discard trash.OnClicked(fn() void capture($run2) {
+        run2.Call()
+    })
+    row.AddSuffix(trash)
+    const run3 = run.Clone()
+    discard row.OnActivated(fn() void capture($run3) {
+        run3.Call()
+    })
+    return row
+}

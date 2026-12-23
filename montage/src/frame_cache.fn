@@ -1,0 +1,429 @@
+package montage
+
+import sinty.cells
+import sinty.platform
+import sinty.rasters
+import sinty.streams
+import sinty.values
+import std.text as strings
+
+struct cachedFrameData {
+    width i32
+    height i32
+    pixels values.Octets
+    used i64
+}
+
+struct CachedFrame implements cells.Handle<CachedFrame> {
+    cell cells.Cell<cachedFrameData>
+
+    fn Clone(self) CachedFrame { CachedFrame { cell = self.cell.Clone() } }
+
+    fn Same(self, other CachedFrame) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data cachedFrameData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data cachedFrameData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data cachedFrameData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data cachedFrameData) void capture(value) { data.height = value }) }
+
+    fn Pixels(self) values.Octets { cells.Read(self.cell, fn(data cachedFrameData) values.Octets { data.pixels.Clone() }) }
+
+    fn SetPixels(self, value values.Octets) void { self.cell.Edit(fn(&data cachedFrameData) void capture(value) { data.pixels = value.Clone() }) }
+
+    fn Used(self) i64 { cells.Read(self.cell, fn(data cachedFrameData) i64 { data.used }) }
+
+    fn SetUsed(self, value i64) void { self.cell.Edit(fn(&data cachedFrameData) void capture(value) { data.used = value }) }
+}
+
+fn NoCachedFrame() CachedFrame { CachedFrame { cell = cells.NullCell<cachedFrameData>() } }
+
+fn cachedFrameFields() cachedFrameData {
+
+    cachedFrameData {
+        width = 0
+        height = 0
+        pixels = values.NoOctets()
+        used = 0
+    }
+}
+
+fn freshCachedFrame() CachedFrame {
+
+    CachedFrame { cell = cells.NewCell(cachedFrameFields()) }
+}
+
+fn NewCachedFrame() CachedFrame {
+    const made = freshCachedFrame()
+    made
+}
+
+struct frameCacheData {
+    memory cells.Map<String, CachedFrame>
+    memoryBytes i64
+    memoryLimit i64
+    diskLimit i64
+    disk platform.File
+    clock i64
+    mutex i32
+    hits i32
+    diskHits i32
+    misses i32
+}
+
+struct FrameCache implements cells.Handle<FrameCache> {
+    cell cells.Cell<frameCacheData>
+
+    fn Clone(self) FrameCache { FrameCache { cell = self.cell.Clone() } }
+
+    fn Same(self, other FrameCache) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Memory(self) cells.Map<String, CachedFrame> { cells.Read(self.cell, fn(data frameCacheData) cells.Map<String, CachedFrame> { data.memory.Clone() }) }
+
+    fn SetMemory(self, value cells.Map<String, CachedFrame>) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.memory = value.Clone() }) }
+
+    fn MemoryBytes(self) i64 { cells.Read(self.cell, fn(data frameCacheData) i64 { data.memoryBytes }) }
+
+    fn SetMemoryBytes(self, value i64) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.memoryBytes = value }) }
+
+    fn MemoryLimit(self) i64 { cells.Read(self.cell, fn(data frameCacheData) i64 { data.memoryLimit }) }
+
+    fn SetMemoryLimit(self, value i64) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.memoryLimit = value }) }
+
+    fn DiskLimit(self) i64 { cells.Read(self.cell, fn(data frameCacheData) i64 { data.diskLimit }) }
+
+    fn SetDiskLimit(self, value i64) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.diskLimit = value }) }
+
+    fn Disk(self) platform.File { cells.Read(self.cell, fn(data frameCacheData) platform.File { data.disk.Clone() }) }
+
+    fn SetDisk(self, value platform.File) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.disk = value.Clone() }) }
+
+    fn Clock(self) i64 { cells.Read(self.cell, fn(data frameCacheData) i64 { data.clock }) }
+
+    fn SetClock(self, value i64) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.clock = value }) }
+
+    fn Mutex(self) i32 { cells.Read(self.cell, fn(data frameCacheData) i32 { data.mutex }) }
+
+    fn SetMutex(self, value i32) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.mutex = value }) }
+
+    fn Hits(self) i32 { cells.Read(self.cell, fn(data frameCacheData) i32 { data.hits }) }
+
+    fn SetHits(self, value i32) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.hits = value }) }
+
+    fn DiskHits(self) i32 { cells.Read(self.cell, fn(data frameCacheData) i32 { data.diskHits }) }
+
+    fn SetDiskHits(self, value i32) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.diskHits = value }) }
+
+    fn Misses(self) i32 { cells.Read(self.cell, fn(data frameCacheData) i32 { data.misses }) }
+
+    fn SetMisses(self, value i32) void { self.cell.Edit(fn(&data frameCacheData) void capture(value) { data.misses = value }) }
+
+    fn Entry(self, key String) platform.File {
+        return self.Disk().GetChild(cells.Substring(key, 0, 2)).GetChild(key + ".frame")
+    }
+
+    fn Contains(self, key String) bool {
+        discard 0
+        const r = self.Memory().Has(key)
+        discard 0
+        if r return true
+        return !self.Disk().IsNull() && self.Entry(key).QueryExists()
+    }
+
+    fn Lookup(self, key String, width i32, height i32) rasters.FloatImage {
+        discard 0
+        var f = values.ValueOr<CachedFrame>(self.Memory().Get(key), NoCachedFrame())
+        if !f.IsNull() {
+            self.SetClock(self.Clock() + 1)
+            f.SetUsed(self.Clock())
+            self.SetHits(self.Hits() + 1)
+        }
+        discard 0
+        if f.IsNull() && !self.Disk().IsNull() {
+            f = self.ReadDisk(key)
+            if !f.IsNull() {
+                self.SetDiskHits(self.DiskHits() + 1)
+                self.Remember(key, f)
+            }
+        }
+        if f.IsNull() || f.Width() != width || f.Height() != height {
+            if f.IsNull() {
+                self.SetMisses(self.Misses() + 1)
+            }
+            return rasters.NoFloatImage()
+        }
+        const img = rasters.NewFloatImage(f.Width(), f.Height())
+        const lut = Table8()
+        const n = f.Width() * f.Height() * 4
+        for i in range(0, n, 1) {
+            img.Data().Set(i, values.Single(f64.From(f.Pixels().At(i)) / 255.0) if (i & 3) == 3 else lut.At(i32.From(f.Pixels().At(i))))
+        }
+        return img
+    }
+
+    fn Store(self, key String, img rasters.FloatImage, toDisk bool) void {
+        const f = NewCachedFrame()
+        f.SetWidth(img.Width())
+        f.SetHeight(img.Height())
+        f.SetPixels(ColorPipelineEncodeRgba8(img, false))
+        self.Remember(key, f)
+        if toDisk && !self.Disk().IsNull() {
+            self.WriteDisk(key, f)
+        }
+    }
+
+    fn Remember(self, key String, f CachedFrame) void {
+        discard 0
+        self.SetClock(self.Clock() + 1)
+        f.SetUsed(self.Clock())
+        if !self.Memory().Has(key) {
+            self.SetMemoryBytes(self.MemoryBytes() + i64.From(f.Pixels().Size()))
+        }
+        self.Memory().Set(strings.Copy(key), f.Clone())
+        if self.MemoryBytes() > self.MemoryLimit() {
+            const entries = cells.Texts()
+            entries.AddAll(self.Memory().Keys())
+            entries.Sort(fn(a String, b String) i32 capture(self) {
+                -1 if values.ValueOr<CachedFrame>(self.Memory().Get(a), NoCachedFrame()).Used() < values.ValueOr<CachedFrame>(self.Memory().Get(b), NoCachedFrame()).Used() else 1
+            })
+            for k in entries.Items() {
+                if self.MemoryBytes() <= self.MemoryLimit() * 3 / 4 break
+                self.SetMemoryBytes(self.MemoryBytes() - i64.From(values.ValueOr<CachedFrame>(self.Memory().Get(k), NoCachedFrame()).Pixels().Size()))
+                discard self.Memory().Unset(k)
+            }
+        }
+        discard 0
+    }
+
+    fn WriteDisk(self, key String, f CachedFrame) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const file = self.Entry(key)
+            const parent = file.GetParent()
+            if !parent.QueryExists() {
+                const got = platform.MakeDirectoryWithParents(parent) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            const conv = streams.ZipSettings { Format = streams.ZipFormat.Raw Level = 1 }
+            const mem = streams.NewMemoryOutput()
+            const stream = streams.DeflateOutput(mem, conv.Format, conv.Level)
+            var done u64 = 0
+            var count i64 = 0
+            const got = stream.WriteAll(f.Pixels(), &count, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            done = values.UlongOfI64(count)
+            const got2 = stream.Close(streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const header = values.NewOctets(8)
+            header.Set(0, values.ByteOfI32(f.Width() & 0xff))
+            header.Set(1, values.ByteOfI32(f.Width() >> 8))
+            header.Set(2, values.ByteOfI32(f.Width() >> 16))
+            header.Set(4, values.ByteOfI32(f.Height() & 0xff))
+            header.Set(5, values.ByteOfI32(f.Height() >> 8))
+            header.Set(6, values.ByteOfI32(f.Height() >> 16))
+            const body = mem.StealData()
+            body.Resize(mem.DataSize())
+            const all = values.NewOctets(0)
+            all.AddAll(header)
+            all.AddAll(body)
+            const got3 = file.ReplaceContents(all) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Debug("frame cache write: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn ReadDisk(self, key String) CachedFrame {
+        var failure Option<values.Fault> = .None
+        while true {
+            const file = self.Entry(key)
+            if !file.QueryExists() return NoCachedFrame()
+            var data = values.NoOctets()
+            const got = file.LoadContents() else fault {
+                failure = .Some(fault)
+                break
+            }
+            data = got
+            if data.Size() < 8 return NoCachedFrame()
+            const f = NewCachedFrame()
+            f.SetWidth((i32.From(data.At(0)) | (i32.From(data.At(1)) << 8)) | (i32.From(data.At(2)) << 16))
+            f.SetHeight((i32.From(data.At(4)) | (i32.From(data.At(5)) << 8)) | (i32.From(data.At(6)) << 16))
+            if f.Width() <= 0 || f.Height() <= 0 || f.Width() > 16384 || f.Height() > 16384 return NoCachedFrame()
+            const conv = streams.ZipSettings { Format = streams.ZipFormat.Raw Level = -1 }
+            const stream = streams.InflateInput(streams.InputFromOctets(data.Slice(8, data.Size())), conv.Format)
+            f.SetPixels(values.NewOctets(f.Width() * f.Height() * 4))
+            var read u64 = 0
+            var count i64 = 0
+            const got2 = stream.ReadAll(f.Pixels(), &count, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            read = values.UlongOfI64(count)
+            if read != values.UlongOfI32(f.Pixels().Size()) return NoCachedFrame()
+            return f
+        }
+        match failure {
+            Some(e): {
+                return NoCachedFrame()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ClearMemory(self) void {
+        discard 0
+        self.Memory().Clear()
+        self.SetMemoryBytes(0)
+        discard 0
+    }
+
+    fn DiskUsage(self) i64 {
+        if self.Disk().IsNull() return 0
+        var total i64 = 0
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.EnumerateChildren(self.Disk(), false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got.Clone()
+            var info = platform.NoFileInfo()
+            while true {
+                info = e.NextFile()
+                if !(!info.IsNull()) break
+                if info.GetFileType() != platform.FileKind.Directory continue
+                const got2 = platform.EnumerateChildren(self.Disk().GetChild(info.GetName()), false) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const sub = got2.Clone()
+                var item = platform.NoFileInfo()
+                while true {
+                    item = sub.NextFile()
+                    if !(!item.IsNull()) break
+                    total += item.GetSize()
+                }
+            }
+            if !failure.IsNone() break
+            break
+        }
+        return total
+    }
+
+    fn TrimDisk(self) void {
+        if self.Disk().IsNull() || self.DiskUsage() <= self.DiskLimit() return
+        const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+        const times = cells.NewMap<platform.File, u64>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { left.Same(right) }, fn(value platform.File) u64 { value.Id() }, fn(value u64) u64 { value })
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.EnumerateChildren(self.Disk(), false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got.Clone()
+            var info = platform.NoFileInfo()
+            while true {
+                info = e.NextFile()
+                if !(!info.IsNull()) break
+                if info.GetFileType() != platform.FileKind.Directory continue
+                const dir = self.Disk().GetChild(info.GetName())
+                const got2 = platform.EnumerateChildren(dir, false) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const sub = got2.Clone()
+                var item = platform.NoFileInfo()
+                while true {
+                    item = sub.NextFile()
+                    if !(!item.IsNull()) break
+                    const f = dir.GetChild(item.GetName())
+                    files.Add(f.Clone())
+                    times.Set(f.Clone(), item.GetAttributeUint64("time::modified"))
+                }
+            }
+            if !failure.IsNone() break
+            files.Sort(fn(a platform.File, b platform.File) i32 capture(times) {
+                -1 if values.ValueOr<u64>(times.Get(a), 0) < values.ValueOr<u64>(times.Get(b), 0) else 1
+            })
+            var usage = self.DiskUsage()
+            for f in files.Items() {
+                if usage <= self.DiskLimit() * 3 / 4 break
+                const got2 = platform.QueryInfo(f, true) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const info2 = got2.Clone()
+                usage -= info2.GetSize()
+                const got3 = f.Delete() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            if !failure.IsNone() break
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Debug("frame cache trim: " + e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoFrameCache() FrameCache { FrameCache { cell = cells.NullCell<frameCacheData>() } }
+
+fn frameCacheFields() frameCacheData {
+
+    frameCacheData {
+        memory = cells.TextMap<CachedFrame>(fn(value CachedFrame) CachedFrame { value.Clone() })
+        memoryBytes = 0
+        memoryLimit = i64.From(512 * 1024 * 1024)
+        diskLimit = i64.From(4 * 1024 * 1024 * 1024)
+        disk = platform.NoFile()
+        clock = 0
+        mutex = 0
+        hits = 0
+        diskHits = 0
+        misses = 0
+    }
+}
+
+fn freshFrameCache() FrameCache {
+
+    FrameCache { cell = cells.NewCell(frameCacheFields()) }
+}
+
+fn NewFrameCache(disk platform.File) FrameCache {
+    const made = freshFrameCache()
+    made.SetDisk(disk.Clone())
+    made
+}
+
+fn FrameCacheDefaultDir() platform.File {
+    return platform.FileForPath(values.JoinPath([values.UserCacheDirectory(), "singularity-montage", "frames"]))
+}

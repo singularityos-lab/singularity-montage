@@ -1,0 +1,130 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+fn Detect(o jsondoc.Object) bool {
+    return !o.HasMember("format") && o.HasMember("clips") && (Integer(o, "version", 0) == 2 || !o.HasMember("version"))
+}
+
+fn LegacyFormatRead(o jsondoc.Object) Result<Project, values.Fault> {
+    const p = NewProject()
+    p.Sequences().Clear()
+    const s = NewSequence(i18n.TrIn("singularity-montage", "Sequence 1"))
+    p.Sequences().Add(s.Clone())
+    p.SetActive(s.IdValue())
+    const tracks = Objects(o, "tracks")
+    if tracks.Size() == 0 {
+        s.Tracks().Add(NewTrack("V1", TrackKind.Video))
+    }
+    for to in tracks.Items() {
+        const t = NewTrack(Str(to, "name", "Track"), TrackKind.Audio if Str(to, "kind", "video") == "audio" else TrackKind.Video)
+        t.SetIdValue(Str(to, "id", NewId()))
+        t.SetLocked(Flag(to, "locked", false))
+        t.SetMuted(Flag(to, "muted", false))
+        t.SetVisible(Flag(to, "visible", true))
+        s.Tracks().Add(t.Clone())
+    }
+    if tracks.Size() == 0 {
+        for t in s.Tracks().Items() {
+            t.SetIdValue("video-1")
+        }
+    }
+    var cursor i64 = 0
+    for co in Objects(o, "clips").Items() {
+        const uri = Str(co, "uri", "")
+        var m = p.MediaByUri(uri)
+        if m.IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = Probe(uri) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                m = got.Clone()
+                break
+            }
+            match failure {
+                Some(e): {
+                    m = NewMediaItem()
+                    m.SetUri(strings.Copy(uri))
+                    m.SetName(cells.OrEmpty(values.EitherText(platform.FileForUri(uri).GetBasename(), .Some(strings.Copy(uri)))))
+                    m.SetDuration(Integer(co, "end", 0))
+                    m.SetHasVideo(true)
+                    m.SetHasAudio(true)
+                }
+                None: {}
+            }
+            p.Media().Add(m.Clone())
+        }
+        const c = NewClip()
+        c.SetIdValue(Str(co, "id", NewId()))
+        c.SetMedia(m.IdValue())
+        c.SetTrack(Str(co, "track", "video-1"))
+        c.SetInPoint(Integer(co, "start", 0))
+        c.SetDuration(Integer(co, "end", 0) - c.InPoint())
+        c.SetPosition(Integer(co, "position", 0) if co.HasMember("position") else cursor)
+        cursor = c.Position() + c.Duration()
+        if c.Duration() <= 0 || s.Track(c.Track()).IsNull() continue
+        s.Clips().Add(c.Clone())
+    }
+    const v = cells.Handles<Track>()
+    const a = cells.Handles<Track>()
+    for t in s.Tracks().Items() {
+        if t.Kind() == TrackKind.Audio {
+            a.Add(t.Clone())
+        } else {
+            v.Add(t.Clone())
+        }
+    }
+    s.Tracks().Clear()
+    s.Tracks().AddAll(v)
+    s.Tracks().AddAll(a)
+    if a.Size() == 0 {
+        s.Tracks().Add(NewTrack("A1", TrackKind.Audio))
+    }
+    return .Ok(p)
+}
+
+fn LegacyFormatWrite(p Project, s Sequence) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    I(b, "version", 2)
+    b.SetMemberName("tracks")
+    b.BeginArray()
+    for t in s.Tracks().Items() {
+        if t.Kind() == TrackKind.Subtitle continue
+        b.BeginObject()
+        S(b, "id", t.IdValue())
+        S(b, "name", t.Name())
+        S(b, "kind", "audio" if t.Kind() == TrackKind.Audio else "video")
+        F(b, "locked", t.Locked())
+        F(b, "muted", t.Muted())
+        F(b, "visible", t.Visible())
+        b.EndObject()
+    }
+    b.EndArray()
+    b.SetMemberName("clips")
+    b.BeginArray()
+    for c in s.Clips().Items() {
+        const m = p.FindMedia(c.Media())
+        if c.Kind() != ClipKind.Media || m.IsNull() || !c.Enabled() continue
+        const t2 = s.Track(c.Track())
+        if t2.IsNull() || t2.Kind() == TrackKind.Subtitle continue
+        b.BeginObject()
+        S(b, "id", c.IdValue())
+        S(b, "uri", m.Uri())
+        S(b, "track", c.Track())
+        I(b, "position", c.Position())
+        I(b, "start", c.InPoint())
+        I(b, "end", c.InPoint() + c.SourceSpan())
+        b.EndObject()
+    }
+    b.EndArray()
+    b.EndObject()
+    return JsWrite(b.GetRoot(), true)
+}

@@ -1,0 +1,1111 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import montage
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct montageWindowData {
+    project montage.Project
+    ctl Controller
+    session montage.Session
+    pages Option<sit.Stack>
+    welcome Option<sinty.WelcomePage>
+    mediaPanel MediaBin
+    sourceView Viewer
+    programView Viewer
+    timeline TimelineView
+    inspector Inspector
+    inspectorPanel InspectorPanel
+    inspectorStack Option<sit.Stack>
+    inspectorRevealer Option<sit.Revealer>
+    monitorStack Option<sit.Stack>
+    status Option<sit.Label>
+    sourceTime Option<sit.Label>
+    programTime Option<sit.Label>
+    queueBox Option<sit.Box>
+    vertical Option<sit.Paned>
+    fitting bool
+    userSized bool
+    queueProgress Option<sit.ProgressBar>
+    queueLabel Option<sit.Label>
+    workspaceSwitch sinty.SidebarTabs
+    ribbon EditRibbon
+    toolButtons cells.Map<String, sit.ToggleButton>
+    workspaceBubbles cells.List<sit.WidgetRef>
+    sourcePane Option<sit.Box>
+    monitorsPaned Option<sit.Box>
+    programPane Option<sit.Box>
+    simple bool
+    recoveryBox Option<sit.Box>
+    closingConfirmed bool
+    tornDown bool
+    fitSource u32
+    keys cells.Map<String, String>
+}
+
+struct MontageWindow implements cells.Handle<MontageWindow> {
+    native Option<sinty.AppWindow>
+    cell cells.Cell<montageWindowData>
+
+    fn Clone(self) MontageWindow { MontageWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MontageWindow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn Project(self) montage.Project { cells.Read(self.cell, fn(data montageWindowData) montage.Project { data.project.Clone() }) }
+
+    fn SetProject(self, value montage.Project) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Ctl(self) Controller { cells.Read(self.cell, fn(data montageWindowData) Controller { data.ctl.Clone() }) }
+
+    fn SetCtl(self, value Controller) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.ctl = value.Clone() }) }
+
+    fn Session(self) montage.Session { cells.Read(self.cell, fn(data montageWindowData) montage.Session { data.session.Clone() }) }
+
+    fn SetSession(self, value montage.Session) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Pages(self) sit.Stack { cells.Read(self.cell, fn(data montageWindowData) sit.Stack { values.Must(data.pages) }) }
+
+    fn SetPages(self, value sit.Stack) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.pages = .Some(value) }) }
+
+    fn Welcome(self) sinty.WelcomePage { cells.Read(self.cell, fn(data montageWindowData) sinty.WelcomePage { values.Must(data.welcome) }) }
+
+    fn SetWelcome(self, value sinty.WelcomePage) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.welcome = .Some(value) }) }
+
+    fn MediaPanel(self) MediaBin { cells.Read(self.cell, fn(data montageWindowData) MediaBin { data.mediaPanel.Clone() }) }
+
+    fn SetMediaPanel(self, value MediaBin) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.mediaPanel = value.Clone() }) }
+
+    fn SourceView(self) Viewer { cells.Read(self.cell, fn(data montageWindowData) Viewer { data.sourceView.Clone() }) }
+
+    fn SetSourceView(self, value Viewer) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.sourceView = value.Clone() }) }
+
+    fn ProgramView(self) Viewer { cells.Read(self.cell, fn(data montageWindowData) Viewer { data.programView.Clone() }) }
+
+    fn SetProgramView(self, value Viewer) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.programView = value.Clone() }) }
+
+    fn Timeline(self) TimelineView { cells.Read(self.cell, fn(data montageWindowData) TimelineView { data.timeline.Clone() }) }
+
+    fn SetTimeline(self, value TimelineView) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.timeline = value.Clone() }) }
+
+    fn Inspector(self) Inspector { cells.Read(self.cell, fn(data montageWindowData) Inspector { data.inspector.Clone() }) }
+
+    fn SetInspector(self, value Inspector) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.inspector = value.Clone() }) }
+
+    fn InspectorPanel(self) InspectorPanel { cells.Read(self.cell, fn(data montageWindowData) InspectorPanel { data.inspectorPanel.Clone() }) }
+
+    fn SetInspectorPanel(self, value InspectorPanel) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.inspectorPanel = value.Clone() }) }
+
+    fn InspectorStack(self) sit.Stack { cells.Read(self.cell, fn(data montageWindowData) sit.Stack { values.Must(data.inspectorStack) }) }
+
+    fn SetInspectorStack(self, value sit.Stack) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.inspectorStack = .Some(value) }) }
+
+    fn InspectorRevealer(self) sit.Revealer { cells.Read(self.cell, fn(data montageWindowData) sit.Revealer { values.Must(data.inspectorRevealer) }) }
+
+    fn SetInspectorRevealer(self, value sit.Revealer) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.inspectorRevealer = .Some(value) }) }
+
+    fn MonitorStack(self) sit.Stack { cells.Read(self.cell, fn(data montageWindowData) sit.Stack { values.Must(data.monitorStack) }) }
+
+    fn SetMonitorStack(self, value sit.Stack) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.monitorStack = .Some(value) }) }
+
+    fn Status(self) sit.Label { cells.Read(self.cell, fn(data montageWindowData) sit.Label { values.Must(data.status) }) }
+
+    fn SetStatus(self, value sit.Label) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.status = .Some(value) }) }
+
+    fn SourceTime(self) sit.Label { cells.Read(self.cell, fn(data montageWindowData) sit.Label { values.Must(data.sourceTime) }) }
+
+    fn SetSourceTime(self, value sit.Label) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.sourceTime = .Some(value) }) }
+
+    fn ProgramTime(self) sit.Label { cells.Read(self.cell, fn(data montageWindowData) sit.Label { values.Must(data.programTime) }) }
+
+    fn SetProgramTime(self, value sit.Label) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.programTime = .Some(value) }) }
+
+    fn QueueBox(self) sit.Box { cells.Read(self.cell, fn(data montageWindowData) sit.Box { values.Must(data.queueBox) }) }
+
+    fn SetQueueBox(self, value sit.Box) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.queueBox = .Some(value) }) }
+
+    fn Vertical(self) sit.Paned { cells.Read(self.cell, fn(data montageWindowData) sit.Paned { values.Must(data.vertical) }) }
+
+    fn SetVertical(self, value sit.Paned) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.vertical = .Some(value) }) }
+
+    fn Fitting(self) bool { cells.Read(self.cell, fn(data montageWindowData) bool { data.fitting }) }
+
+    fn SetFitting(self, value bool) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.fitting = value }) }
+
+    fn UserSized(self) bool { cells.Read(self.cell, fn(data montageWindowData) bool { data.userSized }) }
+
+    fn SetUserSized(self, value bool) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.userSized = value }) }
+
+    fn QueueProgress(self) sit.ProgressBar { cells.Read(self.cell, fn(data montageWindowData) sit.ProgressBar { values.Must(data.queueProgress) }) }
+
+    fn SetQueueProgress(self, value sit.ProgressBar) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.queueProgress = .Some(value) }) }
+
+    fn QueueLabel(self) sit.Label { cells.Read(self.cell, fn(data montageWindowData) sit.Label { values.Must(data.queueLabel) }) }
+
+    fn SetQueueLabel(self, value sit.Label) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.queueLabel = .Some(value) }) }
+
+    fn WorkspaceSwitch(self) sinty.SidebarTabs { cells.Read(self.cell, fn(data montageWindowData) sinty.SidebarTabs { data.workspaceSwitch.Clone() }) }
+
+    fn SetWorkspaceSwitch(self, value sinty.SidebarTabs) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.workspaceSwitch = value.Clone() }) }
+
+    fn Ribbon(self) EditRibbon { cells.Read(self.cell, fn(data montageWindowData) EditRibbon { data.ribbon.Clone() }) }
+
+    fn SetRibbon(self, value EditRibbon) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.ribbon = value.Clone() }) }
+
+    fn ToolButtons(self) cells.Map<String, sit.ToggleButton> { cells.Read(self.cell, fn(data montageWindowData) cells.Map<String, sit.ToggleButton> { data.toolButtons.Clone() }) }
+
+    fn SetToolButtons(self, value cells.Map<String, sit.ToggleButton>) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.toolButtons = value.Clone() }) }
+
+    fn WorkspaceBubbles(self) cells.List<sit.WidgetRef> { cells.Read(self.cell, fn(data montageWindowData) cells.List<sit.WidgetRef> { data.workspaceBubbles.Clone() }) }
+
+    fn SetWorkspaceBubbles(self, value cells.List<sit.WidgetRef>) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.workspaceBubbles = value.Clone() }) }
+
+    fn SourcePane(self) sit.Box { cells.Read(self.cell, fn(data montageWindowData) sit.Box { values.Must(data.sourcePane) }) }
+
+    fn SetSourcePane(self, value sit.Box) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.sourcePane = .Some(value) }) }
+
+    fn MonitorsPaned(self) sit.Box { cells.Read(self.cell, fn(data montageWindowData) sit.Box { values.Must(data.monitorsPaned) }) }
+
+    fn SetMonitorsPaned(self, value sit.Box) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.monitorsPaned = .Some(value) }) }
+
+    fn ProgramPane(self) sit.Box { cells.Read(self.cell, fn(data montageWindowData) sit.Box { values.Must(data.programPane) }) }
+
+    fn SetProgramPane(self, value sit.Box) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.programPane = .Some(value) }) }
+
+    fn Simple(self) bool { cells.Read(self.cell, fn(data montageWindowData) bool { data.simple }) }
+
+    fn SetSimple(self, value bool) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.simple = value }) }
+
+    fn RecoveryBox(self) sit.Box { cells.Read(self.cell, fn(data montageWindowData) sit.Box { values.Must(data.recoveryBox) }) }
+
+    fn SetRecoveryBox(self, value sit.Box) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.recoveryBox = .Some(value) }) }
+
+    fn ClosingConfirmed(self) bool { cells.Read(self.cell, fn(data montageWindowData) bool { data.closingConfirmed }) }
+
+    fn SetClosingConfirmed(self, value bool) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.closingConfirmed = value }) }
+
+    fn TornDown(self) bool { cells.Read(self.cell, fn(data montageWindowData) bool { data.tornDown }) }
+
+    fn SetTornDown(self, value bool) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.tornDown = value }) }
+
+    fn FitSource(self) u32 { cells.Read(self.cell, fn(data montageWindowData) u32 { data.fitSource }) }
+
+    fn SetFitSource(self, value u32) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.fitSource = value }) }
+
+    fn Keys(self) cells.Map<String, String> { cells.Read(self.cell, fn(data montageWindowData) cells.Map<String, String> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn BuildWelcome(self) sit.WidgetRef {
+        unported("ui_window:70", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        self.Welcome().SetTitle(i18n.TrIn("singularity-montage", "Montage"))
+        self.Welcome().SetSubtitle(i18n.TrIn("singularity-montage", "Edit video on a multitrack timeline, then export for the web, social or a master"))
+        const owner = self.Clone()
+        self.Welcome().AddAction("document-new", i18n.TrIn("singularity-montage", "New Project"), i18n.TrIn("singularity-montage", "Start with an empty 1080p timeline"), fn() void capture($owner) {
+            owner.NewProject()
+        })
+        const owner2 = self.Clone()
+        self.Welcome().AddAction("document-open", i18n.TrIn("singularity-montage", "Open Project"), i18n.TrIn("singularity-montage", "Continue a Montage project or open an OTIO, EDL or FCP XML timeline"), fn() void capture($owner2) {
+            values.Must(owner2.base().Window.AsApplicationWindow()).ActivateAction("open", .None)
+        })
+        const owner3 = self.Clone()
+        self.Welcome().AddAction("folder-videos", i18n.TrIn("singularity-montage", "Import Media"), i18n.TrIn("singularity-montage", "Create a project from video, audio and pictures"), fn() void capture($owner3) {
+            owner3.NewProject()
+            values.Must(owner3.base().Window.AsApplicationWindow()).ActivateAction("import", .None)
+        })
+        const owner4 = self.Clone()
+        self.Welcome().AddAction("video-trim", i18n.TrIn("singularity-montage", "Quick Edit"), i18n.TrIn("singularity-montage", "Trim one video with the simple editor"), fn() void capture($owner4) {
+            owner4.NewProject()
+            owner4.ApplySimple(true)
+            values.Must(owner4.base().Window.AsApplicationWindow()).ActivateAction("import", .None)
+        })
+        const orphans = montage.SessionOrphans()
+        if orphans.Size() > 0 {
+            const title = sit.NewLabel(i18n.TrIn("singularity-montage", "Unsaved Projects"))
+            title.AddCssClass("title-3")
+            title.SetHalign(sit.Align.Start)
+            self.RecoveryBox().Append(title)
+            for item in orphans.Items() {
+                const rec = item.Clone()
+                const row = sit.NewButtonWithLabel(i18n.Fill2(i18n.TrIn("singularity-montage", "Restore %s from %s"), rec.Name(), platform.DateTimeFromUnixLocal(rec.Time()).Format("%x %X")))
+                row.AddCssClass("flat")
+                const owner5 = self.Clone()
+                const rec2 = rec.Clone()
+                discard row.OnClicked(fn() void capture($owner5, $rec2, row) {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got = owner5.Session().Recover(rec2) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const p = got.Clone()
+                        owner5.Project().ReplaceWith(p)
+                        owner5.Session().MarkModified()
+                        owner5.ShowWorkspace()
+                        owner5.Say(i18n.TrIn("singularity-montage", "Recovered the unsaved project. Save it to keep the changes."))
+                        row.SetVisible(false)
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            owner5.Say(e.Message)
+                        }
+                        None: {}
+                    }
+                })
+                self.RecoveryBox().Append(row)
+            }
+            self.Welcome().SetExtraWidget(self.RecoveryBox())
+        }
+        return self.Welcome().AsWidget()
+    }
+
+    fn Monitor(self, title String, viewValue Viewer, pb Playback, source bool) sit.WidgetRef {
+        const card = sit.NewBox(sit.Orientation.Vertical, 0)
+        card.AddCssClass("montage-monitor")
+        card.SetHexpand(true)
+        viewValue.SetCaption(strings.Copy(title))
+        viewValue.SetTimecode("00:00:00:00")
+        card.Append(viewValue.base)
+        const strip = NewControlStrip(6, 6)
+        strip.base().SetMarginEnd(4)
+        strip.base().SetMarginStart(strip.base().GetMarginEnd())
+        strip.AddSpacer()
+        if source {
+            const markIn = strip.AddTextButton(i18n.TrIn("singularity-montage", "In"), .Some(self.Tip(i18n.TrIn("singularity-montage", "Mark the Source In Point"), "win.mark-in")))
+            const owner = self.Clone()
+            discard markIn.OnClicked(fn() void capture($owner) {
+                owner.MarkSource(true)
+            })
+            const markOut = strip.AddTextButton(i18n.TrIn("singularity-montage", "Out"), .Some(self.Tip(i18n.TrIn("singularity-montage", "Mark the Source Out Point"), "win.mark-out")))
+            const owner2 = self.Clone()
+            discard markOut.OnClicked(fn() void capture($owner2) {
+                owner2.MarkSource(false)
+            })
+        }
+        const back = strip.AddIconButton("media-seek-backward-symbolic", i18n.TrIn("singularity-montage", "Previous Frame"))
+        const pb2 = pb.Clone()
+        discard back.OnClicked(fn() void capture($pb2) {
+            pb2.Pause()
+            pb2.Seek(pb2.Position() - pb2.Sequence().Frame())
+        })
+        const play = strip.AddIconButton("media-playback-start-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Play or Pause"), "win.play-pause"))
+        const pb3 = pb.Clone()
+        discard pb.OnStateChanged(fn() void capture(play, $pb3) {
+            play.SetIconName("media-playback-pause-symbolic" if pb3.Playing() else "media-playback-start-symbolic")
+        })
+        const pb4 = pb.Clone()
+        discard play.OnClicked(fn() void capture($pb4) {
+            pb4.Toggle()
+        })
+        const forward = strip.AddIconButton("media-seek-forward-symbolic", i18n.TrIn("singularity-montage", "Next Frame"))
+        const pb5 = pb.Clone()
+        discard forward.OnClicked(fn() void capture($pb5) {
+            pb5.Pause()
+            pb5.Seek(pb5.Position() + pb5.Sequence().Frame())
+        })
+        if source {
+            const insert = strip.AddIconButton("list-add-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Insert into the Timeline at the Playhead"), "win.insert"))
+            const owner = self.Clone()
+            discard insert.OnClicked(fn() void capture($owner) {
+                values.Must(owner.base().Window.AsApplicationWindow()).ActivateAction("insert", .None)
+            })
+            const overwrite = strip.AddIconButton("edit-paste-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Overwrite the Timeline at the Playhead"), "win.overwrite"))
+            const owner2 = self.Clone()
+            discard overwrite.OnClicked(fn() void capture($owner2) {
+                values.Must(owner2.base().Window.AsApplicationWindow()).ActivateAction("overwrite", .None)
+            })
+        }
+        strip.AddSpacer()
+        card.Append(strip.base())
+        return card.AsWidget()
+    }
+
+    fn MarkSource(self, start bool) void {
+        const m = self.Ctl().SourceMedia()
+        if m.IsNull() return
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Mark In") if start else i18n.TrIn("singularity-montage", "Mark Out"))
+        if start {
+            m.SetMarkIn(self.Ctl().Source().Position())
+        } else {
+            m.SetMarkOut(self.Ctl().Source().Position() + self.Ctl().Source().Sequence().Frame())
+        }
+        if m.MarkOut() >= 0 && m.MarkIn() >= m.MarkOut() {
+            m.SetMarkOut(-1)
+        }
+        self.Project().Commit()
+        self.SourceView().SetLabelLeft("")
+        self.Say(i18n.Fill2(i18n.TrIn("singularity-montage", "Source marked %s to %s"), montage.Clock(values.MaxLong(0, m.MarkIn())), montage.Clock(m.MarkOut() if m.MarkOut() >= 0 else m.Duration())))
+    }
+
+    fn BuildWorkspace(self) sit.WidgetRef {
+        const root = sit.NewBox(sit.Orientation.Vertical, 0)
+        self.SetSourcePane(values.Must(self.Monitor(i18n.TrIn("singularity-montage", "Source"), self.SourceView(), self.Ctl().Source(), true).AsBox()))
+        self.SetProgramPane(values.Must(self.Monitor(i18n.TrIn("singularity-montage", "Program"), self.ProgramView(), self.Ctl().Program(), false).AsBox()))
+        self.SetMonitorsPaned(sit.NewBox(sit.Orientation.Horizontal, 12))
+        self.MonitorsPaned().SetHomogeneous(true)
+        self.MonitorsPaned().Append(self.SourcePane())
+        self.MonitorsPaned().Append(self.ProgramPane())
+        self.MonitorsPaned().SetMarginEnd(12)
+        self.MonitorsPaned().SetMarginStart(self.MonitorsPaned().GetMarginEnd())
+        self.MonitorsPaned().SetMarginTop(12)
+        self.MonitorsPaned().SetMarginBottom(8)
+        self.MonitorsPaned().SetHexpand(true)
+        self.MonitorsPaned().SetVexpand(true)
+        const upper = sit.NewBox(sit.Orientation.Vertical, 0)
+        upper.Append(self.MonitorsPaned())
+        self.InspectorPanel().AddPage("edit", i18n.TrIn("singularity-montage", "Edit"), self.Inspector().base().AsWidget())
+        PanelsInstall(self)
+        self.InspectorRevealer().SetTransitionType(sit.RevealerTransitionType.SlideLeft)
+        self.InspectorRevealer().SetRevealChild(true)
+        self.InspectorRevealer().SetChild(self.InspectorPanel().base)
+        self.Vertical().SetStartChild(upper)
+        self.Vertical().SetResizeStartChild(true)
+        self.Vertical().SetShrinkStartChild(false)
+        self.Vertical().SetShrinkEndChild(false)
+        const lower = sit.NewBox(sit.Orientation.Vertical, 0)
+        lower.AddCssClass("montage-timeline-area")
+        lower.Append(self.Timeline().base())
+        self.Timeline().base().SetVexpand(true)
+        self.Vertical().SetEndChild(lower)
+        self.Vertical().SetPosition(470)
+        self.Vertical().SetVexpand(true)
+        self.Vertical().SetHexpand(true)
+        const owner = self.Clone()
+        discard self.Vertical().OnNotify("position", fn() void capture($owner) {
+            if !owner.Fitting() {
+                owner.SetUserSized(true)
+            }
+        })
+        const owner2 = self.Clone()
+        discard self.ProgramView().OnWidthChanged(fn(width i32) void capture($owner2) {
+            owner2.ScheduleFit()
+        })
+        const owner3 = self.Clone()
+        discard self.SourceView().OnWidthChanged(fn(width i32) void capture($owner3) {
+            owner3.ScheduleFit()
+        })
+        const column = sit.NewBox(sit.Orientation.Vertical, 0)
+        column.SetHexpand(true)
+        sinty.ApplyViewEdge(column)
+        column.Append(self.Ribbon().base().Root)
+        column.Append(self.Vertical())
+        const body = sit.NewBox(sit.Orientation.Horizontal, 0)
+        body.SetVexpand(true)
+        body.Append(column)
+        body.Append(self.InspectorRevealer())
+        root.Append(body)
+        const footer = sit.NewBox(sit.Orientation.Horizontal, 10)
+        footer.AddCssClass("montage-status")
+        self.Status().SetXalign(0)
+        self.Status().SetHexpand(true)
+        self.Status().SetEllipsize(sit.EllipsizeMode.End)
+        self.Status().AddCssClass("caption")
+        self.Status().AddCssClass("dim-label")
+        footer.Append(self.Status())
+        self.QueueProgress().SetValign(sit.Align.Center)
+        self.QueueProgress().SetSizeRequest(160, -1)
+        self.QueueLabel().AddCssClass("caption")
+        self.QueueBox().Append(self.QueueLabel())
+        self.QueueBox().Append(self.QueueProgress())
+        self.QueueBox().SetVisible(false)
+        footer.Append(self.QueueBox())
+        root.Append(footer)
+        return root.AsWidget()
+    }
+
+    fn ScheduleFit(self) void {
+        if self.FitSource() != 0 return
+        const owner = self.Clone()
+        self.SetFitSource(sit.AddIdle(200, fn() bool capture($owner) {
+            owner.SetFitSource(0)
+            owner.FitMonitors()
+            return false
+        }))
+    }
+
+    fn FitMonitors(self) void {
+        if self.UserSized() return
+        const total = self.Vertical().GetHeight()
+        const width = self.ProgramView().base.GetWidth()
+        if total <= 0 || width <= 0 return
+        const aspect = f64.From(self.Ctl().Seq().Width()) / f64.From(self.Ctl().Seq().Height()) if self.Ctl().Seq().Height() > 0 else 16.0 / 9.0
+        const strip = 44
+        const chrome = self.MonitorsPaned().GetMarginTop() + self.MonitorsPaned().GetMarginBottom() + strip
+        const wanted = values.IntOfF64(f64.From(width) / aspect) + chrome
+        const position = numeric.ClampInt(wanted, 220, numeric.MaxInt(220, total - 300))
+        if values.AbsI32(self.Vertical().GetPosition() - position) < 2 return
+        self.SetFitting(true)
+        self.Vertical().SetPosition(position)
+        self.SetFitting(false)
+    }
+
+    fn Tip(self, label String, actionValue String) String {
+        if self.Keys().IsNull() {
+            self.SetKeys(Current(unported("ui_window:261", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")))
+        }
+        if !self.Keys().Has(actionValue) return strings.Copy(label)
+        var key u32 = 0
+        var mods u32 = 0
+        const found = sit.AcceleratorParse(cells.OrEmpty(self.Keys().Get(actionValue)))
+        match found {
+            Some(place): {
+                key = place.AcceleratorKey
+                mods = place.AcceleratorMods
+            }
+            None: {}
+        }
+        discard (!found.IsNone())
+        if key == 0 return strings.Copy(label)
+        return label + " (" + sit.AcceleratorGetLabel(key, mods) + ")"
+    }
+
+    fn BuildBubbles(self) void {
+        const owner = self.Clone()
+        self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("go-previous-symbolic", i18n.TrIn("singularity-montage", "Close Project"), fn() void capture($owner) {
+            values.Must(owner.base().Window.AsApplicationWindow()).ActivateAction("close-project", .None)
+        }).AsWidget())
+        const owner2 = self.Clone()
+        self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("sidebar-show-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Project Panel"), "win.toggle-sidebar"), fn() void capture($owner2) {
+            owner2.base().SetSidebarVisible(!owner2.base().SidebarVisible())
+        }).AsWidget())
+        const owner3 = self.Clone()
+        self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("document-save-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Save Project"), "win.save"), fn() void capture($owner3) {
+            values.Must(owner3.base().Window.AsApplicationWindow()).ActivateAction("save", .None)
+        }).AsWidget())
+        const owner4 = self.Clone()
+        self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("edit-undo-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Undo"), "win.undo"), fn() void capture($owner4) {
+            values.Must(owner4.base().Window.AsApplicationWindow()).ActivateAction("undo", .None)
+        }).AsWidget())
+        const owner5 = self.Clone()
+        self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("edit-redo-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Redo"), "win.redo"), fn() void capture($owner5) {
+            values.Must(owner5.base().Window.AsApplicationWindow()).ActivateAction("redo", .None)
+        }).AsWidget())
+        self.Ribbon().base().Attach(self.Clone())
+        self.WorkspaceBubbles().Add(self.Ribbon().base().Tabs())
+        const owner6 = self.Clone()
+        self.WorkspaceBubbles().Add(self.base().AddBubbleIcon("sidebar-show-right-symbolic", self.Tip(i18n.TrIn("singularity-montage", "Inspector"), "win.toggle-inspector"), fn() void capture($owner6) {
+            owner6.InspectorRevealer().SetRevealChild(!owner6.InspectorRevealer().GetRevealChild())
+        }).AsWidget())
+        self.WorkspaceBubbles().Add(unported("ui_window:279", "AddBubbleSuggested wants label String, emitter Emitter, code u64").AsWidget())
+    }
+
+    fn ConnectSignals(self) void {
+        const owner = self.Clone()
+        discard self.Ctl().OnStatus(fn(value1 String) void capture($owner) { discard owner.Say(value1) })
+        const owner2 = self.Clone()
+        discard self.Timeline().OnEditFailed(fn(value1 String) void capture($owner2) { discard owner2.Say(value1) })
+        const owner3 = self.Clone()
+        discard self.Timeline().OnContextMenu(fn(value1 f64, value2 f64) void capture($owner3) { discard owner3.ShowContextMenu(value1, value2) })
+        const owner4 = self.Clone()
+        discard self.Ctl().Program().OnFrame(fn(f RenderedFrame) void capture($owner4) {
+            owner4.ProgramView().ShowTexture(.Some(f.Texture()))
+            owner4.ProgramView().SetAspect(f64.From(owner4.Ctl().Seq().Width()) / f64.From(owner4.Ctl().Seq().Height()))
+        })
+        const owner5 = self.Clone()
+        discard self.Ctl().Program().OnPositionChanged(fn(t i64) void capture($owner5) {
+            owner5.ProgramTime().SetLabel(montage.Format(t, owner5.Ctl().Seq().FpsN(), owner5.Ctl().Seq().FpsD()))
+            owner5.ProgramView().SetTimecode(owner5.ProgramTime().GetLabel())
+        })
+        const owner6 = self.Clone()
+        discard self.Ctl().Source().OnFrame(fn(f RenderedFrame) void capture($owner6) {
+            owner6.SourceView().ShowTexture(.Some(f.Texture()))
+        })
+        const owner7 = self.Clone()
+        discard self.Ctl().Source().OnPositionChanged(fn(t i64) void capture($owner7) {
+            const s = owner7.Ctl().Source().Sequence()
+            owner7.SourceTime().SetLabel(montage.Format(t, s.FpsN(), s.FpsD()))
+            owner7.SourceView().SetTimecode(owner7.SourceTime().GetLabel())
+        })
+        const owner8 = self.Clone()
+        discard self.MediaPanel().OnMediaActivated(fn(m montage.MediaItem) void capture($owner8) {
+            owner8.Ctl().ShowSource(m)
+            owner8.Inspector().ShowMedia(m)
+            owner8.Ctl().Select(montage.NoClip(), false)
+        })
+        const owner9 = self.Clone()
+        discard self.MediaPanel().OnRequestImport(fn() void capture($owner9) {
+            values.Must(owner9.base().Window.AsApplicationWindow()).ActivateAction("import", .None)
+        })
+        const owner10 = self.Clone()
+        discard self.Timeline().OnTrimPreview(fn(left i64, right i64, active bool) void capture($owner10) {
+            if !active {
+                owner10.ProgramView().ShowCompare(.None)
+                owner10.Ctl().Program().Seek(owner10.Ctl().Program().Position())
+                return
+            }
+            TrimPreviewShow(owner10, left, right)
+        })
+        const owner11 = self.Clone()
+        discard self.Project().OnChanged(fn() void capture($owner11) {
+            owner11.UpdateTitle()
+            if owner11.Ctl().Seq().Duration() == 0 {
+                owner11.ProgramView().ShowTexture(.None)
+            }
+        })
+        const owner12 = self.Clone()
+        discard self.Session().OnNotify("modified", fn() void capture($owner12) { discard owner12.UpdateTitle() })
+        const owner13 = self.Clone()
+        discard self.Ctl().Queue().OnChanged(fn() void capture($owner13) { discard owner13.UpdateQueue() })
+        const owner14 = self.Clone()
+        discard self.Ctl().Queue().OnJobFinished(fn(job montage.ExportJob, ok bool, err Option<String>) void capture($owner14) {
+            if ok {
+                owner14.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "Exported %s with %s. %s"), job.Title(), job.EncoderUsed(), job.Message()))
+            } else {
+                owner14.Say(i18n.Fill2(i18n.TrIn("singularity-montage", "Export of %s failed: %s"), job.Title(), cells.Or(err, "")))
+            }
+            owner14.SendNotification(i18n.TrIn("singularity-montage", "Export finished") if ok else i18n.TrIn("singularity-montage", "Export failed"), job.Title() if ok else cells.Or(err, job.Title()))
+        })
+        const owner15 = self.Clone()
+        discard self.Ctl().Proxies().OnFinished(fn(id String, ok bool, err Option<String>) void capture($owner15) {
+            const m = owner15.Project().FindMedia(id)
+            owner15.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Proxy ready for %s"), (m.Name() if !m.IsNull() else "")) if ok else i18n.Fill1(i18n.TrIn("singularity-montage", "Proxy failed: %s"), cells.Or(err, "")))
+        })
+        const keys = sit.NewEventControllerKey()
+        const owner16 = self.Clone()
+        discard keys.OnKeyPressed(fn(key u32, code u32, mods u32) bool capture($owner16) {
+            if owner16.Pages().GetVisibleChildName() != "workspace" return false
+            if key == sit.Keyf() && (mods & sit.ModifierTypeControlMask()) != 0 {
+                owner16.FocusSearch()
+                return true
+            }
+            if !unported("ui_window:336", "member Sit.Window.focus_widget of Singularity.Widgets.Window").AsEditable().IsNone() || !unported("ui_window:336", "member Sit.Window.focus_widget of Singularity.Widgets.Window").AsTextView().IsNone() return false
+            if key >= sit.Key1() && key <= sit.Key9() && (mods & (sit.ModifierTypeControlMask() | sit.ModifierTypeAltMask())) == 0 {
+                const c = owner16.Ctl().Primary()
+                if !c.IsNull() && c.Kind() == montage.ClipKind.Multicam {
+                    Cut(owner16.Ctl(), c, owner16.Ctl().Program().Position(), values.IntOfU32(values.SubU32(key, sit.Key1())))
+                    return true
+                }
+            }
+            return false
+        })
+        unported("ui_window:346", "cast from Singularity.Apps.Montage.MontageWindow to Sit.Widget").AddController(keys)
+    }
+
+    fn SendNotification(self, title String, body String) void {
+        const n = unported("ui_window:350", "new GLib.Notification (GLib.Notification)")
+        unported("ui_window:351", "call GLib.Notification.set_body on GLib.Notification")
+        unported("ui_window:352", "call GLib.Application.send_notification on Sit.Application?")
+    }
+
+    fn UpdateQueue(self) void {
+        const q = self.Ctl().Queue()
+        self.QueueBox().SetVisible(q.Pending() > 0)
+        if !q.Current().IsNull() {
+            self.QueueProgress().SetFraction(q.Current().Fraction())
+            self.QueueLabel().SetLabel(i18n.Fill2(i18n.TrNIn("singularity-montage", "Exporting %s, %d in queue", "Exporting %s, %d in queue", q.Pending()), q.Current().Title(), format.I32(q.Pending())))
+        }
+    }
+
+    fn Say(self, message String) void {
+        self.Status().SetLabel(message)
+    }
+
+    fn ShowContextMenu(self, x f64, y f64) void {
+        const menu = sinty.NewContextMenu(self.Timeline().base())
+        const owner = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Split at Playhead"), "edit-cut-symbolic", fn() void capture($owner) {
+            values.Must(owner.base().Window.AsApplicationWindow()).ActivateAction("split", .None)
+        })
+        const owner2 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Ripple Delete"), "edit-delete-symbolic", fn() void capture($owner2) {
+            values.Must(owner2.base().Window.AsApplicationWindow()).ActivateAction("ripple-delete", .None)
+        })
+        menu.AddSeparator()
+        const owner3 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Speed…"), "media-seek-forward-symbolic", fn() void capture($owner3) {
+            values.Must(owner3.base().Window.AsApplicationWindow()).ActivateAction("speed", .None)
+        })
+        const owner4 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Enable or Disable"), "object-select-symbolic", fn() void capture($owner4) {
+            values.Must(owner4.base().Window.AsApplicationWindow()).ActivateAction("toggle-clip", .None)
+        })
+        const owner5 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Link"), "insert-link-symbolic", fn() void capture($owner5) {
+            values.Must(owner5.base().Window.AsApplicationWindow()).ActivateAction("link", .None)
+        })
+        const owner6 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Unlink"), "edit-clear-symbolic", fn() void capture($owner6) {
+            values.Must(owner6.base().Window.AsApplicationWindow()).ActivateAction("unlink", .None)
+        })
+        const owner7 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Nest"), "folder-symbolic", fn() void capture($owner7) {
+            values.Must(owner7.base().Window.AsApplicationWindow()).ActivateAction("nest", .None)
+        })
+        const owner8 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Move into Sync"), "emblem-synchronizing-symbolic", fn() void capture($owner8) {
+            values.Must(owner8.base().Window.AsApplicationWindow()).ActivateAction("resync", .None)
+        })
+        menu.AddSeparator()
+        const owner9 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Add Default Transition"), "list-add-symbolic", fn() void capture($owner9) {
+            values.Must(owner9.base().Window.AsApplicationWindow()).ActivateAction("add-transition", .None)
+        })
+        const owner10 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Stabilize"), "camera-video-symbolic", fn() void capture($owner10) {
+            values.Must(owner10.base().Window.AsApplicationWindow()).ActivateAction("stabilize", .None)
+        })
+        const owner11 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Detect Scenes"), "edit-find-symbolic", fn() void capture($owner11) {
+            values.Must(owner11.base().Window.AsApplicationWindow()).ActivateAction("detect-scenes", .None)
+        })
+        const owner12 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-montage", "Edit in Wave"), "audio-x-generic-symbolic", fn() void capture($owner12) {
+            values.Must(owner12.base().Window.AsApplicationWindow()).ActivateAction("send-wave", .None)
+        })
+        menu.AddSeparator()
+        const owner13 = self.Clone()
+        menu.AddStyledItem(i18n.TrIn("singularity-montage", "Delete"), "user-trash-symbolic", "destructive-action", fn() void capture($owner13) {
+            values.Must(owner13.base().Window.AsApplicationWindow()).ActivateAction("lift", .None)
+        })
+        menu.Popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
+        menu.Popup()
+    }
+
+    fn FocusSearch(self) void {
+        if self.Pages().GetVisibleChildName() != "workspace" return
+        self.base().SetSidebarVisible(true)
+        self.MediaPanel().FocusSearch()
+    }
+
+    fn UpdateTitle(self) void {
+        if self.Pages().GetVisibleChildName() != "workspace" {
+            self.base().SetTitle(i18n.TrIn("singularity-montage", "Montage"))
+            return
+        }
+        const name = cells.Or(self.Session().Origin().GetBasename(), i18n.TrIn("singularity-montage", "Untitled")) if !self.Session().Origin().IsNull() else i18n.TrIn("singularity-montage", "Untitled")
+        self.base().SetTitle(("* " if self.Session().Modified() else "") + name + " - " + self.Ctl().Seq().Name())
+    }
+
+    fn ShowWelcome(self) void {
+        self.Pages().SetVisibleChildName("welcome")
+        self.base().SetSidebarVisible(false)
+        for b in self.WorkspaceBubbles().Items() {
+            b.SetVisible(false)
+        }
+        self.UpdateTitle()
+    }
+
+    fn ShowWorkspace(self) void {
+        self.Pages().SetVisibleChildName("workspace")
+        self.base().SetSidebarVisible(!self.Simple())
+        for b in self.WorkspaceBubbles().Items() {
+            b.SetVisible(true)
+        }
+        self.UpdateTitle()
+        self.Ctl().Program().Seek(self.Ctl().Program().Position())
+    }
+
+    fn NewProject(self) void {
+        const p = montage.NewProject()
+        const app = unported("ui_window:422", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+        const s = p.Sequence()
+        const res = app.GetStr("default-resolution", "1920x1080")
+        const parts = cells.Split(res, "x", 0)
+        if parts.Size() == 2 {
+            s.SetWidth(numeric.ClampInt(numeric.ParseInt(parts.At(0)), 16, 16384))
+            s.SetHeight(numeric.ClampInt(numeric.ParseInt(parts.At(1)), 16, 16384))
+        }
+        const fps = app.GetInt("default-frame-rate", 30)
+        if fps == 2997 {
+            s.SetFpsN(30000)
+            s.SetFpsD(1001)
+        } else {
+            if fps == 2398 {
+                s.SetFpsN(24000)
+                s.SetFpsD(1001)
+            } else {
+                s.SetFpsN(fps)
+                s.SetFpsD(1)
+            }
+        }
+        p.SetUseProxies(self.Project().UseProxies())
+        self.Project().ReplaceWith(p)
+        self.Session().Opened(platform.NoFile())
+        self.ShowWorkspace()
+        self.Say(i18n.Fill3(i18n.TrIn("singularity-montage", "New project with a %dx%d sequence at %.3g frames per second."), format.I32(s.Width()), format.I32(s.Height()), values.General(f64.From(s.FpsN()) / f64.From(s.FpsD()), 3)))
+    }
+
+    fn OpenFile(self, file platform.File) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const name = cells.Or(file.GetBasename(), "")
+            var p = montage.NoProject()
+            if strings.EndsWith(name, ".montage") {
+                const got = montage.Load(file) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                p = got.Clone()
+            } else {
+                const got = montage.ImportersRead(file) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                p = got.Clone()
+            }
+            self.Project().ReplaceWith(p)
+            if strings.EndsWith(name, ".montage") {
+                self.Session().Opened(file)
+            } else {
+                self.Session().Opened(platform.NoFile())
+            }
+            montage.RefreshLocks(self.Project(), self.Session().Origin())
+            self.ShowWorkspace()
+            self.Timeline().ZoomFit()
+            RecentAdd(file)
+            var missing = 0
+            for m in self.Project().Media().Items() {
+                if m.Offline() {
+                    missing += 1
+                }
+            }
+            self.Say(i18n.Fill2(i18n.TrNIn("singularity-montage", "Opened %s. %d media file is offline.", "Opened %s. %d media files are offline.", missing), name, format.I32(missing)) if missing > 0 else i18n.Fill1(i18n.TrIn("singularity-montage", "Opened %s."), name))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Say(i18n.Fill2(i18n.TrIn("singularity-montage", "Can't open %s: %s"), cells.OrEmpty(file.GetBasename()), e.Message))
+            }
+            None: {}
+        }
+    }
+
+    fn OpenMedia(self, files cells.List<platform.File>, simpleMode bool, edits Option<String>) void {
+        if self.Pages().GetVisibleChildName() != "workspace" {
+            self.NewProject()
+        }
+        if simpleMode {
+            self.ApplySimple(true)
+        }
+        const owner = self.Clone()
+        const files2 = files.Clone()
+        const edits2 = cells.CopyOption(edits)
+        fibers.Start(fn() void capture($owner, $files2, $edits2) {
+            const outcome = ImportFiles(owner, files2, .None)
+            discard outcome
+            if !edits2.IsNone() {
+                ApplyEdits(owner, cells.OrEmpty(edits2))
+            }
+        })
+    }
+
+    fn SaveMigration(self) appcore.Variant {
+        const d = appcore.NewVariantDict(appcore.NoVariant())
+        d.InsertValue("page", appcore.VariantString(self.Pages().GetVisibleChildName()))
+        d.InsertValue("project", appcore.VariantString(self.Project().Serialize(false)))
+        d.InsertValue("history", self.Project().SaveHistory())
+        d.InsertValue("home", appcore.VariantString(platform.FileForPath(values.HomeDirectory()).GetUri()))
+        d.InsertValue("origin", appcore.VariantString(sinty.MigrationPortablePath(self.Session().Origin()) if !self.Session().Origin().IsNull() else ""))
+        d.InsertValue("modified", appcore.VariantBoolean(self.Session().Modified()))
+        d.InsertValue("simple", appcore.VariantBoolean(self.Simple()))
+        d.InsertValue("sidebar", appcore.VariantBoolean(self.base().SidebarVisible()))
+        d.InsertValue("inspector", appcore.VariantBoolean(self.InspectorRevealer().GetRevealChild()))
+        const found = self.InspectorStack().GetVisibleChildName()
+        d.InsertValue("workspace", appcore.VariantString(strings.Copy(found) if !false else ""))
+        d.InsertValue("tool", appcore.VariantString(self.Ctl().Tool()))
+        d.InsertValue("snapping", appcore.VariantBoolean(self.Ctl().Snapping()))
+        d.InsertValue("linked", appcore.VariantBoolean(self.Ctl().Linked()))
+        const ids = cells.Texts()
+        ids.AddAll(self.Ctl().Selection().Keys())
+        ids.Sort(fn(a String, b String) i32 {
+            strings.Compare(strings.Copy(a), strings.Copy(b))
+        })
+        d.InsertValue("selection", appcore.VariantStrv(ids.Copy()))
+        d.InsertValue("track", appcore.VariantString(self.Ctl().SelectedTrack()))
+        d.InsertValue("playhead", appcore.VariantInt64(self.Ctl().Playhead()))
+        d.InsertValue("source", appcore.VariantString(self.Ctl().SourceMedia().IdValue() if !self.Ctl().SourceMedia().IsNull() else ""))
+        d.InsertValue("source-position", appcore.VariantInt64(self.Ctl().Source().Position()))
+        d.InsertValue("inspected", appcore.VariantString(self.Inspector().Media().IdValue() if !self.Inspector().Media().IsNull() else ""))
+        d.InsertValue("zoom", appcore.VariantDouble(self.Timeline().PixelsPerSecond()))
+        d.InsertValue("offset", appcore.VariantDouble(self.Timeline().Offset()))
+        d.InsertValue("status", appcore.VariantString(self.Status().GetLabel()))
+        return d.End()
+    }
+
+    fn RestoreMigration(self, data appcore.Variant) void {
+        const d = appcore.NewVariantDict(data)
+        const found = d.LookupValue("home", "s")
+        const home = (found.Clone() if !found.IsNull() else appcore.VariantString("")).GetString()
+        const here = platform.FileForPath(values.HomeDirectory()).GetUri()
+        const text = d.LookupValue("project", "s")
+        if !text.IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = montage.ProjectParse(MontageWindowRehome(text.GetString(), home, here)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.Project().ReplaceWith(got)
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.Say(e.Message)
+                }
+                None: {}
+            }
+            const history = d.LookupValue("history", "(asasasas)")
+            if !history.IsNull() {
+                self.Project().RestoreHistory(MontageWindowRehomeAll(history.GetChildValue(0).GetStrv(), home, here), history.GetChildValue(1).GetStrv(), MontageWindowRehomeAll(history.GetChildValue(2).GetStrv(), home, here), history.GetChildValue(3).GetStrv())
+            }
+            const found2 = d.LookupValue("origin", "s")
+            const origin = (found2.Clone() if !found2.IsNull() else appcore.VariantString("")).GetString()
+            const found3 = d.LookupValue("modified", "b")
+            const modified = (found3.Clone() if !found3.IsNull() else appcore.VariantBoolean(false)).GetBoolean()
+            self.Session().Adopt(unported("ui_window:526", "function Singularity.Migration.local_file") if origin != "" else platform.NoFile(), modified)
+            montage.RefreshLocks(self.Project(), self.Session().Origin())
+        }
+        const found2 = d.LookupValue("page", "s")
+        const page = (found2.Clone() if !found2.IsNull() else appcore.VariantString("welcome")).GetString()
+        if page == "workspace" {
+            self.ShowWorkspace()
+        } else {
+            self.ShowWelcome()
+        }
+        const simpleMode = d.LookupValue("simple", "b")
+        if !simpleMode.IsNull() && simpleMode.GetBoolean() != self.Simple() {
+            self.ApplySimple(simpleMode.GetBoolean())
+        }
+        const sidebar = d.LookupValue("sidebar", "b")
+        if !sidebar.IsNull() {
+            self.base().SetSidebarVisible(sidebar.GetBoolean())
+        }
+        const found3 = d.LookupValue("workspace", "s")
+        const workspace = (found3.Clone() if !found3.IsNull() else appcore.VariantString("")).GetString()
+        if workspace != "" && !self.InspectorStack().GetChildByName(workspace).IsNone() {
+            self.WorkspaceSwitch().Switcher.SetActive(workspace)
+            self.InspectorStack().SetVisibleChildName(workspace)
+        }
+        const inspector = d.LookupValue("inspector", "b")
+        if !inspector.IsNull() {
+            self.InspectorRevealer().SetRevealChild(inspector.GetBoolean())
+        }
+        const found4 = d.LookupValue("tool", "s")
+        const tool = (found4.Clone() if !found4.IsNull() else appcore.VariantString("select")).GetString()
+        if self.ToolButtons().Has(tool) {
+            values.ValueOr<sit.ToggleButton>(self.ToolButtons().Get(tool), unported("", "no empty value for Sit.ToggleButton")).SetActive(true)
+        }
+        const snapping = d.LookupValue("snapping", "b")
+        if !snapping.IsNull() {
+            self.Ctl().SetSnapping(snapping.GetBoolean())
+        }
+        const linked = d.LookupValue("linked", "b")
+        if !linked.IsNull() {
+            self.Ctl().SetLinked(linked.GetBoolean())
+        }
+        self.Ribbon().Sync()
+        const selection = d.LookupValue("selection", "as")
+        if !selection.IsNull() {
+            const ids = cells.Texts()
+            for id in selection.GetStrv().Items() {
+                if !self.Ctl().Seq().Clip(id).IsNull() {
+                    ids.Add(strings.Copy(id))
+                }
+            }
+            self.Ctl().SelectIds(ids)
+        }
+        const found5 = d.LookupValue("track", "s")
+        self.Ctl().SetSelectedTrack((found5.Clone() if !found5.IsNull() else appcore.VariantString("")).GetString())
+        const found6 = d.LookupValue("source", "s")
+        const source = self.Project().FindMedia((found6.Clone() if !found6.IsNull() else appcore.VariantString("")).GetString())
+        if !source.IsNull() {
+            self.Ctl().ShowSource(source)
+            const found7 = d.LookupValue("source-position", "x")
+            self.Ctl().Source().Seek((found7.Clone() if !found7.IsNull() else appcore.VariantInt64(0)).GetInt64())
+        }
+        const found7 = d.LookupValue("inspected", "s")
+        const inspected = self.Project().FindMedia((found7.Clone() if !found7.IsNull() else appcore.VariantString("")).GetString())
+        if !inspected.IsNull() {
+            self.Inspector().ShowMedia(inspected)
+        }
+        const playhead = d.LookupValue("playhead", "x")
+        if !playhead.IsNull() {
+            self.Ctl().Seek(playhead.GetInt64())
+        }
+        const zoom = d.LookupValue("zoom", "d")
+        const offset = d.LookupValue("offset", "d")
+        if !zoom.IsNull() && !offset.IsNull() {
+            self.Timeline().RestoreView(zoom.GetDouble(), offset.GetDouble())
+        }
+        self.UpdateTitle()
+        const message = d.LookupValue("status", "s")
+        if !message.IsNull() {
+            self.Say(message.GetString())
+        }
+    }
+
+    fn MigrationFiles(self, found cells.List<String>) void {
+        if !self.Session().Origin().IsNull() {
+            const path = sinty.MigrationPortablePath(self.Session().Origin())
+            if !found.Contains(path) {
+                found.Add(strings.Copy(path))
+            }
+        }
+        for m in self.Project().Media().Items() {
+            if m.Kind() != "file" || !strings.StartsWith(m.Uri(), "file://") continue
+            const path = sinty.MigrationPortablePath(platform.FileForUri(m.Uri()))
+            if !found.Contains(path) {
+                found.Add(strings.Copy(path))
+            }
+        }
+    }
+
+    fn ApplySimple(self, valueValue bool) void {
+        self.SetSimple(valueValue)
+        self.SourcePane().SetVisible(!valueValue)
+        self.InspectorRevealer().SetRevealChild(!valueValue)
+        if self.Pages().GetVisibleChildName() == "workspace" {
+            self.base().SetSidebarVisible(!valueValue)
+        }
+        self.Say(i18n.TrIn("singularity-montage", "Simple mode: cut, trim and export. Open the View menu to bring back the panels.") if valueValue else i18n.TrIn("singularity-montage", "All panels are shown."))
+    }
+
+    fn TearDown(self) void {
+        if self.TornDown() return
+        self.SetTornDown(true)
+        self.Ctl().Queue().CancelAll()
+        self.Ctl().Shutdown()
+        self.Session().Close()
+    }
+
+    fn OnClose(self) bool {
+        if self.ClosingConfirmed() || !self.Session().Modified() {
+            self.TearDown()
+            return false
+        }
+        const dialog = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.TrIn("singularity-montage", "Save Changes?"), "dialog-warning", i18n.TrIn("singularity-montage", "The project has unsaved changes."), i18n.TrIn("singularity-montage", "Discard"), sinty.ConfirmActionStyle.Destructive)
+        dialog.Dialog.Window.SetTransientFor(self.Clone())
+        dialog.SetSecondary(i18n.TrIn("singularity-montage", "Save"), sinty.ConfirmActionStyle.Suggested)
+        const owner2 = self.Clone()
+        discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($owner2) {
+            if response.Same(sinty.ConfirmResponse.Cancel) return
+            if response.Same(sinty.ConfirmResponse.Secondary) {
+                const owner = owner2.Clone()
+                fibers.Start(fn() void capture($owner) {
+                    const outcome = Save(owner, false)
+                    if outcome {
+                        owner.SetClosingConfirmed(true)
+                        owner.base().Window.Close()
+                    }
+                })
+            } else {
+                owner2.Session().DiscardRecovery()
+                owner2.SetClosingConfirmed(true)
+                owner2.base().Window.Close()
+            }
+        })
+        dialog.Present()
+        return true
+    }
+}
+
+fn NoMontageWindow() MontageWindow { MontageWindow { native = .None cell = cells.NullCell<montageWindowData>() } }
+
+fn montageWindowFields() montageWindowData {
+
+    montageWindowData {
+        project = montage.NewProject()
+        ctl = NoController()
+        session = montage.NoSession()
+        pages = .Some(sit.NewStack())
+        welcome = .Some(sinty.NewWelcomePage("", "", ""))
+        mediaPanel = NoMediaBin()
+        sourceView = NewViewer()
+        programView = NewViewer()
+        timeline = NoTimelineView()
+        inspector = NoInspector()
+        inspectorPanel = NewInspectorPanel(360)
+        inspectorStack = .None
+        inspectorRevealer = .Some(sit.NewRevealer())
+        monitorStack = .Some(sit.NewStack())
+        status = .Some(sit.NewLabel(""))
+        sourceTime = .Some(sit.NewLabel("00:00:00:00"))
+        programTime = .Some(sit.NewLabel("00:00:00:00"))
+        queueBox = .Some(sit.NewBox(sit.Orientation.Horizontal, 8))
+        vertical = .Some(sit.NewPaned(sit.Orientation.Vertical))
+        fitting = false
+        userSized = false
+        queueProgress = .Some(sit.NewProgressBar())
+        queueLabel = .Some(sit.NewLabel(""))
+        workspaceSwitch = unported("", "no empty value for Singularity.Widgets.SidebarTabs")
+        ribbon = NoEditRibbon()
+        toolButtons = cells.TextMap<sit.ToggleButton>(fn(value sit.ToggleButton) sit.ToggleButton { value })
+        workspaceBubbles = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+        sourcePane = .None
+        monitorsPaned = .None
+        programPane = .None
+        simple = false
+        recoveryBox = .Some(sit.NewBox(sit.Orientation.Vertical, 6))
+        closingConfirmed = false
+        tornDown = false
+        fitSource = 0
+        keys = cells.NullMap<String, String>()
+    }
+}
+
+fn freshMontageWindow() MontageWindow {
+    const base = unported("src_ui_window.vala", "base widget Singularity.Widgets.Window")
+    MontageWindow { native = .Some(base) cell = cells.NewCell(montageWindowFields()) }
+}
+
+fn NewMontageWindow(app MontageApp) MontageWindow {
+    const made = freshMontageWindow()
+    made.base().Window.SetApplication(app.Clone())
+    made.base().SetTitle(i18n.TrIn("singularity-montage", "Montage"))
+    unported("ui_window:42", "property default_width")
+    unported("ui_window:42", "property default_height")
+    made.SetCtl(NewController(made.Project()))
+    made.SetSession(montage.NewSession(made.Project()))
+    made.Session().SetVersions(app.GetInt("auto-save-versions", 5))
+    made.Project().SetUseProxies(app.GetBool("use-proxies", true))
+    made.Ctl().Program().SetPreviewScale(1.0 if app.GetStr("preview-resolution", "half") == "full" else (0.25 if app.GetStr("preview-resolution", "half") == "quarter" else 0.5))
+    made.Ctl().Prerender().SetScale(made.Ctl().Program().PreviewScale())
+    made.Ctl().Prerender().SetEnabled(app.GetBool("background-render", true))
+    made.Ctl().SetSnapping(app.GetBool("snapping", true))
+    made.SetTimeline(NewTimelineView(made.Ctl()))
+    made.SetInspector(NewInspector(made.Ctl()))
+    made.SetMediaPanel(NewMediaBin(made.Ctl()))
+    made.SetInspectorStack(made.InspectorPanel().Stack())
+    made.SetWorkspaceSwitch(made.InspectorPanel().Tabs())
+    made.Pages().SetTransitionType(sit.StackTransitionType.Crossfade)
+    made.SetRibbon(NewEditRibbon(made))
+    discard made.Pages().AddNamed(made.BuildWelcome(), "welcome")
+    discard made.Pages().AddNamed(made.BuildWorkspace(), "workspace")
+    made.base().SetContent(made.Pages())
+    made.base().SetSidebar(made.MediaPanel().base().Root)
+    made.BuildBubbles()
+    WindowActionsInstall(made)
+    made.ConnectSignals()
+    made.ShowWelcome()
+    const owner = made.Clone()
+    discard made.base().Window.OnCloseRequest(fn() bool capture($owner) { owner.OnClose() })
+    made
+}
+
+fn MontageWindowRehome(text String, home String, here String) String {
+    if home == "" || home == here return strings.Copy(text)
+    return values.Replaced(text, home + "/", here + "/")
+}
+
+fn MontageWindowRehomeAll(textsValue cells.List<String>, home String, here String) cells.List<String> {
+    var r = cells.Texts()
+    for t in textsValue.Items() {
+        r.Add(MontageWindowRehome(t, home, here))
+    }
+    return r.Copy()
+}

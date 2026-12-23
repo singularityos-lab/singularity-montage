@@ -1,0 +1,518 @@
+package montage
+
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct projectData {
+    name String
+    media cells.List<MediaItem>
+    bins cells.List<Bin>
+    sequences cells.List<Sequence>
+    active String
+    useProxies bool
+    foreignLocks cells.Set<String>
+    notes String
+    undoStack cells.List<String>
+    redoStack cells.List<String>
+    undoLabels cells.List<String>
+    redoLabels cells.List<String>
+    batchDepth i32
+    coalesceKey String
+    coalesceTime i64
+    revision i32
+    changedEvent cells.Signal<bool>
+    mediaChangedEvent cells.Signal<bool>
+}
+
+struct Project implements cells.Handle<Project> {
+    cell cells.Cell<projectData>
+
+    fn Clone(self) Project { Project { cell = self.cell.Clone() } }
+
+    fn Same(self, other Project) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data projectData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Media(self) cells.List<MediaItem> { cells.Read(self.cell, fn(data projectData) cells.List<MediaItem> { data.media.Clone() }) }
+
+    fn SetMedia(self, value cells.List<MediaItem>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.media = value.Clone() }) }
+
+    fn Bins(self) cells.List<Bin> { cells.Read(self.cell, fn(data projectData) cells.List<Bin> { data.bins.Clone() }) }
+
+    fn SetBins(self, value cells.List<Bin>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.bins = value.Clone() }) }
+
+    fn Sequences(self) cells.List<Sequence> { cells.Read(self.cell, fn(data projectData) cells.List<Sequence> { data.sequences.Clone() }) }
+
+    fn SetSequences(self, value cells.List<Sequence>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.sequences = value.Clone() }) }
+
+    fn Active(self) String { cells.Read(self.cell, fn(data projectData) String { strings.Copy(data.active) }) }
+
+    fn SetActive(self, value String) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.active = strings.Copy(value) }) }
+
+    fn UseProxies(self) bool { cells.Read(self.cell, fn(data projectData) bool { data.useProxies }) }
+
+    fn SetUseProxies(self, value bool) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.useProxies = value }) }
+
+    fn ForeignLocks(self) cells.Set<String> { cells.Read(self.cell, fn(data projectData) cells.Set<String> { data.foreignLocks.Clone() }) }
+
+    fn SetForeignLocks(self, value cells.Set<String>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.foreignLocks = value.Clone() }) }
+
+    fn Notes(self) String { cells.Read(self.cell, fn(data projectData) String { strings.Copy(data.notes) }) }
+
+    fn SetNotes(self, value String) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.notes = strings.Copy(value) }) }
+
+    fn UndoStack(self) cells.List<String> { cells.Read(self.cell, fn(data projectData) cells.List<String> { data.undoStack.Clone() }) }
+
+    fn SetUndoStack(self, value cells.List<String>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.undoStack = value.Clone() }) }
+
+    fn RedoStack(self) cells.List<String> { cells.Read(self.cell, fn(data projectData) cells.List<String> { data.redoStack.Clone() }) }
+
+    fn SetRedoStack(self, value cells.List<String>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.redoStack = value.Clone() }) }
+
+    fn UndoLabels(self) cells.List<String> { cells.Read(self.cell, fn(data projectData) cells.List<String> { data.undoLabels.Clone() }) }
+
+    fn SetUndoLabels(self, value cells.List<String>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.undoLabels = value.Clone() }) }
+
+    fn RedoLabels(self) cells.List<String> { cells.Read(self.cell, fn(data projectData) cells.List<String> { data.redoLabels.Clone() }) }
+
+    fn SetRedoLabels(self, value cells.List<String>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.redoLabels = value.Clone() }) }
+
+    fn BatchDepth(self) i32 { cells.Read(self.cell, fn(data projectData) i32 { data.batchDepth }) }
+
+    fn SetBatchDepth(self, value i32) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.batchDepth = value }) }
+
+    fn CoalesceKey(self) String { cells.Read(self.cell, fn(data projectData) String { strings.Copy(data.coalesceKey) }) }
+
+    fn SetCoalesceKey(self, value String) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.coalesceKey = strings.Copy(value) }) }
+
+    fn CoalesceTime(self) i64 { cells.Read(self.cell, fn(data projectData) i64 { data.coalesceTime }) }
+
+    fn SetCoalesceTime(self, value i64) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.coalesceTime = value }) }
+
+    fn Revision(self) i32 { cells.Read(self.cell, fn(data projectData) i32 { data.revision }) }
+
+    fn SetRevision(self, value i32) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.revision = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data projectData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data projectData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data projectData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnMediaChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data projectData) cells.Signal<bool> { data.mediaChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitMediaChanged(self) void { cells.Read(self.cell, fn(data projectData) cells.Signal<bool> { data.mediaChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetMediaChanged(self, id u64) void { cells.Read(self.cell, fn(data projectData) cells.Signal<bool> { data.mediaChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data projectData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data projectData) cells.Signal<bool> { data.mediaChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Sequence(self) Sequence {
+        for s in self.Sequences().Items() {
+            if s.IdValue() == self.Active() return s.Clone()
+        }
+        return self.Sequences().At(0)
+    }
+
+    fn CanUndo(self) bool {
+        return self.UndoStack().Size() > 0
+    }
+
+    fn CanRedo(self) bool {
+        return self.RedoStack().Size() > 0
+    }
+
+    fn UndoLabel(self) String {
+        return self.UndoLabels().At(self.UndoLabels().Size() - 1) if self.UndoLabels().Size() > 0 else ""
+    }
+
+    fn FindSequence(self, id String) Sequence {
+        for s in self.Sequences().Items() {
+            if s.IdValue() == id return s.Clone()
+        }
+        return NoSequence()
+    }
+
+    fn FindMedia(self, id String) MediaItem {
+        for m in self.Media().Items() {
+            if m.IdValue() == id return m.Clone()
+        }
+        return NoMediaItem()
+    }
+
+    fn MediaByUri(self, uri String) MediaItem {
+        for m in self.Media().Items() {
+            if m.Uri() == uri return m.Clone()
+        }
+        return NoMediaItem()
+    }
+
+    fn FindBin(self, id String) Bin {
+        for b in self.Bins().Items() {
+            if b.IdValue() == id return b.Clone()
+        }
+        return NoBin()
+    }
+
+    fn BeginBatch(self, label String) void {
+        if self.BatchDepth() == 0 {
+            self.Checkpoint(label)
+        }
+        self.SetBatchDepth(self.BatchDepth() + 1)
+    }
+
+    fn EndBatch(self) void {
+        if self.BatchDepth() > 0 {
+            self.SetBatchDepth(self.BatchDepth() - 1)
+        }
+        if self.BatchDepth() == 0 {
+            self.Commit()
+        }
+    }
+
+    fn Checkpoint(self, label String) void {
+        if self.BatchDepth() > 0 return
+        self.SetCoalesceKey("")
+        self.PushUndo(label)
+    }
+
+    fn PushUndo(self, label String) void {
+        self.UndoStack().Add(self.Serialize(false))
+        self.UndoLabels().Add(strings.Copy(label))
+        if self.UndoStack().Size() > 200 {
+            discard self.UndoStack().RemoveAt(0)
+            discard self.UndoLabels().RemoveAt(0)
+        }
+        self.RedoStack().Clear()
+        self.RedoLabels().Clear()
+    }
+
+    fn CheckpointOnce(self, key String, label String) void {
+        const now = values.MonotonicMicros()
+        if key == self.CoalesceKey() && now - self.CoalesceTime() < 1500000 && self.UndoStack().Size() > 0 {
+            self.SetCoalesceTime(now)
+            return
+        }
+        self.PushUndo(label)
+        self.SetCoalesceKey(strings.Copy(key))
+        self.SetCoalesceTime(now)
+    }
+
+    fn DropCheckpoint(self) void {
+        if self.UndoStack().Size() == 0 return
+        discard self.UndoStack().RemoveAt(self.UndoStack().Size() - 1)
+        discard self.UndoLabels().RemoveAt(self.UndoLabels().Size() - 1)
+    }
+
+    fn Commit(self) void {
+        self.SetRevision(self.Revision() + 1)
+        self.EmitChanged()
+    }
+
+    fn SaveHistory(self) appcore.Variant {
+        return appcore.VariantTuple(appcore.VariantsOf([appcore.VariantStrv(self.UndoStack().Copy()), appcore.VariantStrv(self.UndoLabels().Copy()), appcore.VariantStrv(self.RedoStack().Copy()), appcore.VariantStrv(self.RedoLabels().Copy())]))
+    }
+
+    fn RestoreHistory(self, undo cells.List<String>, undoNames cells.List<String>, redo cells.List<String>, redoNames cells.List<String>) void {
+        if undo.Size() != undoNames.Size() || redo.Size() != redoNames.Size() return
+        self.UndoStack().Clear()
+        self.UndoLabels().Clear()
+        self.RedoStack().Clear()
+        self.RedoLabels().Clear()
+        for s in undo.Items() {
+            self.UndoStack().Add(strings.Copy(s))
+        }
+        for s2 in undoNames.Items() {
+            self.UndoLabels().Add(strings.Copy(s2))
+        }
+        for s3 in redo.Items() {
+            self.RedoStack().Add(strings.Copy(s3))
+        }
+        for s4 in redoNames.Items() {
+            self.RedoLabels().Add(strings.Copy(s4))
+        }
+        self.EmitChanged()
+    }
+
+    fn Undo(self) void {
+        if !self.CanUndo() return
+        self.RedoStack().Add(self.Serialize(false))
+        self.RedoLabels().Add(self.UndoLabels().RemoveAt(self.UndoLabels().Size() - 1))
+        self.Restore(self.UndoStack().RemoveAt(self.UndoStack().Size() - 1))
+    }
+
+    fn Redo(self) void {
+        if !self.CanRedo() return
+        self.UndoStack().Add(self.Serialize(false))
+        self.UndoLabels().Add(self.RedoLabels().RemoveAt(self.RedoLabels().Size() - 1))
+        self.Restore(self.RedoStack().RemoveAt(self.RedoStack().Size() - 1))
+    }
+
+    fn Restore(self, data String) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = ProjectParse(data) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const other = got.Clone()
+            self.Take(other)
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("Could not restore project state: " + e.Message)
+            }
+            None: {}
+        }
+        self.SetRevision(self.Revision() + 1)
+        self.EmitMediaChanged()
+        self.EmitChanged()
+    }
+
+    fn Take(self, other Project) void {
+        self.SetName(other.Name())
+        self.SetMedia(other.Media())
+        self.SetBins(other.Bins())
+        self.SetSequences(other.Sequences())
+        self.SetActive(other.Active())
+        self.SetUseProxies(other.UseProxies())
+        self.SetNotes(other.Notes())
+    }
+
+    fn ReplaceWith(self, other Project) void {
+        self.Take(other)
+        self.UndoStack().Clear()
+        self.RedoStack().Clear()
+        self.UndoLabels().Clear()
+        self.RedoLabels().Clear()
+        self.SetRevision(self.Revision() + 1)
+        self.EmitMediaChanged()
+        self.EmitChanged()
+    }
+
+    fn Duplicate(self) Project {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = ProjectParse(self.Serialize(false)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Clone()
+        }
+        match failure {
+            Some(e): {
+                panic("Project clone failed: " + e.Message)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Serialize(self, pretty bool) String {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        S(b, "format", "montage")
+        I(b, "version", i64.From(ProjectVersion()))
+        S(b, "name", self.Name())
+        S(b, "active", self.Active())
+        F(b, "proxies", self.UseProxies())
+        S(b, "notes", self.Notes())
+        b.SetMemberName("bins")
+        b.BeginArray()
+        for bin in self.Bins().Items() {
+            b.BeginObject()
+            S(b, "id", bin.IdValue())
+            S(b, "name", bin.Name())
+            S(b, "parent", bin.Parent())
+            I(b, "label", i64.From(bin.Label()))
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("media")
+        b.BeginArray()
+        for m in self.Media().Items() {
+            m.Write(b)
+        }
+        b.EndArray()
+        b.SetMemberName("sequences")
+        b.BeginArray()
+        for s in self.Sequences().Items() {
+            s.Write(b)
+        }
+        b.EndArray()
+        b.EndObject()
+        return JsWrite(b.GetRoot(), pretty)
+    }
+
+    fn Search(self, query String, binId String, label i32) cells.List<MediaItem> {
+        const r = cells.Handles<MediaItem>()
+        for m in self.Media().Items() {
+            if binId != "*" && m.Bin() != binId continue
+            if label > 0 && m.Label() != label continue
+            if !m.Matches(query) continue
+            r.Add(m.Clone())
+        }
+        return r
+    }
+
+    fn SequenceContains(self, outer Sequence, innerId String) bool {
+        if outer.IdValue() == innerId return true
+        for c in outer.Clips().Items() {
+            if c.Kind() != ClipKind.Sequence continue
+            const nested = self.FindSequence(c.Sequence())
+            if !nested.IsNull() && self.SequenceContains(nested, innerId) return true
+        }
+        return false
+    }
+
+    fn MediaLength(self, c Clip) i64 {
+        const subject = c.Kind()
+        match subject {
+            Media: {
+                const m = self.FindMedia(c.Media())
+                if m.IsNull() || m.Still() return 9223372036854775807 / 4
+                return m.Duration()
+            }
+            Sequence: {
+                const s = self.FindSequence(c.Sequence())
+                return s.Duration() if !s.IsNull() else 0
+            }
+            Multicam: {
+                const m = self.FindMedia(c.Media())
+                return m.Duration() if !m.IsNull() else 0
+            }
+            _: {
+                return 9223372036854775807 / 4
+            }
+        }
+    }
+
+    fn ClipLabel(self, c Clip) String {
+        if c.Name() != "" return c.Name()
+        const subject = c.Kind()
+        if subject == ClipKind.Media || subject == ClipKind.Multicam {
+            const m = self.FindMedia(c.Media())
+            return m.Name() if !m.IsNull() else i18n.TrIn("singularity-montage", "Missing Media")
+        }
+        if subject == ClipKind.Sequence {
+            const s = self.FindSequence(c.Sequence())
+            return s.Name() if !s.IsNull() else i18n.TrIn("singularity-montage", "Missing Sequence")
+        }
+        if subject == ClipKind.Title {
+            return values.Replaced(Expand(c.Title().Layers().At(0).Text(), c.Title()), "\n", " ") if !c.Title().IsNull() && c.Title().Layers().Size() > 0 else i18n.TrIn("singularity-montage", "Title")
+        }
+        if subject == ClipKind.Color return i18n.TrIn("singularity-montage", "Colour Matte")
+        if subject == ClipKind.Adjustment return i18n.TrIn("singularity-montage", "Adjustment Layer")
+        if subject == ClipKind.Composition {
+            return cells.Or(platform.FileForUri(c.Composition()).GetBasename(), i18n.TrIn("singularity-montage", "Composition"))
+        }
+        if subject == ClipKind.Subtitle return c.Text()
+        return ""
+    }
+}
+
+fn NoProject() Project { Project { cell = cells.NullCell<projectData>() } }
+
+fn projectFields() projectData {
+
+    projectData {
+        name = ""
+        media = cells.Handles<MediaItem>()
+        bins = cells.Handles<Bin>()
+        sequences = cells.Handles<Sequence>()
+        active = ""
+        useProxies = true
+        foreignLocks = cells.TextSet()
+        notes = ""
+        undoStack = cells.Texts()
+        redoStack = cells.Texts()
+        undoLabels = cells.Texts()
+        redoLabels = cells.Texts()
+        batchDepth = 0
+        coalesceKey = ""
+        coalesceTime = 0
+        revision = 0
+        changedEvent = cells.NewSignal<bool>()
+        mediaChangedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshProject() Project {
+
+    Project { cell = cells.NewCell(projectFields()) }
+}
+
+fn NewProject() Project {
+    const made = freshProject()
+    const s = NewSequence(i18n.TrIn("singularity-montage", "Sequence 1"))
+    s.AddDefaultTracks()
+    made.Sequences().Add(s.Clone())
+    made.SetActive(s.IdValue())
+    made
+}
+
+fn ProjectVersion() i32 { 3 }
+
+fn ProjectParse(data String) Result<Project, values.Fault> {
+    if cells.Length(data) > 256 * 1024 * 1024 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The project is too large to open.")))
+    }
+    const got = JsParse(data) else fault { return .Err(fault) }
+    const o = got.Clone()
+    if Str(o, "format", "") != "montage" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This is not a Montage project.")))
+    }
+    if Integer(o, "version", 0) > i64.From(ProjectVersion()) {
+        return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-montage", "This project was made by a newer Montage.")))
+    }
+    const p = NewProject()
+    p.Sequences().Clear()
+    p.SetName(Str(o, "name", ""))
+    p.SetUseProxies(Flag(o, "proxies", true))
+    p.SetNotes(Str(o, "notes", ""))
+    for bo in Objects(o, "bins").Items() {
+        const bin = NewBin(Str(bo, "name", i18n.TrIn("singularity-montage", "Bin")))
+        bin.SetIdValue(Str(bo, "id", NewId()))
+        bin.SetParent(Str(bo, "parent", ""))
+        bin.SetLabel(values.IntOfI64(Integer(bo, "label", 0)))
+        p.Bins().Add(bin.Clone())
+    }
+    const ids = cells.TextSet()
+    for mo in Objects(o, "media").Items() {
+        const m = MediaItemRead(mo)
+        if !ids.Add(m.IdValue()) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The project has a duplicated media item.")))
+        }
+        if m.Kind() == "file" && (cells.Length(m.Uri()) > 8192 || platform.UriPeekScheme(m.Uri()).IsNone()) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The project has an invalid media location.")))
+        }
+        p.Media().Add(m.Clone())
+    }
+    for so in Objects(o, "sequences").Items() {
+        const got2 = SequenceRead(so) else fault { return .Err(fault) }
+        p.Sequences().Add(got2.Clone())
+    }
+    if p.Sequences().Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The project has no sequences.")))
+    }
+    p.SetActive(Str(o, "active", p.Sequences().At(0).IdValue()))
+    if p.FindSequence(p.Active()).IsNull() {
+        p.SetActive(p.Sequences().At(0).IdValue())
+    }
+    return .Ok(p)
+}

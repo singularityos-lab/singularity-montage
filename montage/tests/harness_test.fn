@@ -1,0 +1,187 @@
+package montage
+
+import sinty.cells
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var failuresKept i32 = 0
+
+fn Failures() i32 { failuresKept.With(fn(value i32) i32 { value }) }
+
+fn SetFailures(fresh i32) void {
+    failuresKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var checksKept i32 = 0
+
+fn Checks() i32 { checksKept.With(fn(value i32) i32 { value }) }
+
+fn SetChecks(fresh i32) void {
+    checksKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn Check(condition bool, message String) void {
+    SetChecks(Checks() + 1)
+    if !condition {
+        SetFailures(Failures() + 1)
+        values.PrintError("FAIL: " + message + "\n")
+        return
+    }
+    values.Print("ok " + message + "\n")
+}
+
+fn CloseTo(a f64, b f64, tolerance f64, message String) void {
+    Check(numeric.Abs(a - b) <= tolerance, message + " (got " + values.General(a, 6) + ", expected " + values.General(b, 6) + ")")
+}
+
+fn OutDir() String {
+    const dir = cells.Or(values.EnvironmentText("MONTAGE_TEST_OUT"), values.JoinPath([values.TemporaryDirectory(), "montage-test-out"]))
+    discard values.MakeDirectories(dir)
+    return dir
+}
+
+fn TestKitPath(name String) String {
+    return values.JoinPath([OutDir(), strings.Copy(name)])
+}
+
+fn TestKitInit(args cells.List<String>) void {
+    var a = args.Clone()
+    unported("tests_harness:32", "function Gst.init")
+    unported("tests_harness:33", "function GLib.Environment.set_variable")
+    SetHardwareDecoding(false)
+    values.UseLocale()
+}
+
+fn Finish(name String) i32 {
+    if Failures() > 0 {
+        values.PrintError(name + ": " + format.I32(Failures()) + " of " + format.I32(Checks()) + " checks failed\n")
+        return 1
+    }
+    values.Print(name + ": " + format.I32(Checks()) + " checks passed\n")
+    return 0
+}
+
+fn FrameRed(i i32) u8 {
+    return values.ByteOfI32(i * 9 % 240 + 8)
+}
+
+fn FrameGreen(i i32) u8 {
+    return values.ByteOfI32(i / 26 * 40 % 240 + 8)
+}
+
+fn MakeVideo(name String, frames i32, fps i32, w i32, h i32, audio bool, tone f64, blueText String) Result<String, values.Fault> {
+    const file = TestKitPath(name)
+    if values.FileExists(file) return .Ok(file)
+    var desc = "appsrc name=v format=time ! videoconvert ! vp9enc deadline=1 cpu-used=8 end-usage=cq cq-level=4 ! queue ! mux. "
+    if audio {
+        desc += "appsrc name=a format=time ! audioconvert ! opusenc bitrate=128000 ! queue ! mux. "
+    }
+    desc += "webmmux name=mux ! filesink location=\"" + file + "\""
+    const pipeline = unported("tests_harness:61", "cast from Gst.Element? to Gst.Pipeline")
+    const v = unported("tests_harness:62", "cast from Gst.Element? to Gst.App.Src")
+    unported("tests_harness:63", "assignment to Gst.App.Src.caps")
+    const a Unported_Gst_App_Src_ = .Some(unported("tests_harness:64", "cast from Gst.Element? to Gst.App.Src")) if audio else .None
+    if !a.IsNone() {
+        unported("tests_harness:65", "assignment to Gst.App.Src.caps")
+    }
+    unported("tests_harness:66", "call Gst.Element.set_state on Gst.Pipeline")
+    const frameNs = unported("tests_harness:67", "operator / on Gst.ClockTimeDiff and int")
+    const samplesPerFrame = 48000 / fps
+    for i in range(0, frames, 1) {
+        const data = values.NewOctets(w * h * 4)
+        for p in range(0, w * h, 1) {
+            data.Set(p * 4, FrameRed(i))
+            data.Set(p * 4 + 1, FrameGreen(i))
+            data.Set(p * 4 + 2, values.ByteOfI32(p % w * 255 / w))
+            data.Set(p * 4 + 3, 255)
+        }
+        const buf = unported("tests_harness:77", "new Gst.Buffer (Gst.Buffer.wrapped)")
+        unported("tests_harness:78", "assignment to Gst.Buffer.pts")
+        unported("tests_harness:79", "assignment to Gst.Buffer.duration")
+        unported("tests_harness:80", "call Gst.App.Src.push_buffer on Gst.App.Src")
+        if !a.IsNone() {
+            const s = samples.NewSingles(samplesPerFrame * 2)
+            for k in range(0, samplesPerFrame, 1) {
+                const n = i64.From(i) * i64.From(samplesPerFrame) + i64.From(k)
+                const val = values.Single(0.25 * numeric.Sin(2.0 * numeric.Pi() * tone * values.RealOfI64(n) / 48000.0))
+                s.Set(k * 2, val)
+                s.Set(k * 2 + 1, val)
+            }
+            const bytes = values.NewOctets(s.Size() * 4)
+            unported("tests_harness:90", "function GLib.Memory.copy")
+            const ab = unported("tests_harness:91", "new Gst.Buffer (Gst.Buffer.wrapped)")
+            unported("tests_harness:92", "assignment to Gst.Buffer.pts")
+            unported("tests_harness:93", "assignment to Gst.Buffer.duration")
+            unported("tests_harness:94", "call Gst.App.Src.push_buffer on Gst.App.Src?")
+        }
+    }
+    unported("tests_harness:97", "emission of Gst.App.Src.end_of_stream")
+    if !a.IsNone() {
+        unported("tests_harness:98", "emission of Gst.App.Src.end_of_stream")
+    }
+    const msg = unported("tests_harness:99", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+    unported("tests_harness:100", "call Gst.Element.set_state on Gst.Pipeline")
+    if msg.IsNone() || unported("tests_harness:101", "member Gst.Message.type of Gst.Message?").Same(unported("tests_harness:101", "enum value Gst.MessageType.ERROR")) {
+        return .Err(values.NewFault("GLib.IOError.FAILED", "could not create test media"))
+    }
+    return .Ok(file)
+}
+
+fn MakeWav(name String, seconds f64, tone f64, amplitude f64) Result<String, values.Fault> {
+    const file = TestKitPath(name)
+    if values.FileExists(file) return .Ok(file)
+    const pipeline = unported("tests_harness:108", "cast from Gst.Element? to Gst.Pipeline")
+    const a = unported("tests_harness:109", "cast from Gst.Element? to Gst.App.Src")
+    unported("tests_harness:110", "assignment to Gst.App.Src.caps")
+    unported("tests_harness:111", "call Gst.Element.set_state on Gst.Pipeline")
+    const total = values.IntOfF64(seconds * 48000.0)
+    const block = 4800
+    var start = 0
+    while start < total {
+        const n = numeric.MinInt(block, total - start)
+        const s = samples.NewSingles(n * 2)
+        for k in range(0, n, 1) {
+            const val = values.Single(amplitude * numeric.Sin(2.0 * numeric.Pi() * tone * f64.From(start + k) / 48000.0)) if tone > 0.0 else values.Single(amplitude)
+            s.Set(k * 2, val)
+            s.Set(k * 2 + 1, val)
+        }
+        const bytes = values.NewOctets(s.Size() * 4)
+        unported("tests_harness:123", "function GLib.Memory.copy")
+        const b = unported("tests_harness:124", "new Gst.Buffer (Gst.Buffer.wrapped)")
+        unported("tests_harness:125", "assignment to Gst.Buffer.pts")
+        unported("tests_harness:126", "assignment to Gst.Buffer.duration")
+        unported("tests_harness:127", "call Gst.App.Src.push_buffer on Gst.App.Src")
+        start += block
+    }
+    unported("tests_harness:129", "emission of Gst.App.Src.end_of_stream")
+    const msg = unported("tests_harness:130", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+    unported("tests_harness:131", "call Gst.Element.set_state on Gst.Pipeline")
+    if msg.IsNone() || unported("tests_harness:132", "member Gst.Message.type of Gst.Message?").Same(unported("tests_harness:132", "enum value Gst.MessageType.ERROR")) {
+        return .Err(values.NewFault("GLib.IOError.FAILED", "could not create test audio"))
+    }
+    return .Ok(file)
+}
+
+fn SavePng(img rasters.FloatImage, name String) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = Png(img, TestKitPath(name), false, "sdr") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("png: " + e.Message + "\n")
+        }
+        None: {}
+    }
+}

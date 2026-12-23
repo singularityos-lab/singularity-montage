@@ -1,0 +1,525 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct recoverableData {
+    file platform.File
+    origin String
+    time i64
+    name String
+}
+
+struct Recoverable implements cells.Handle<Recoverable> {
+    cell cells.Cell<recoverableData>
+
+    fn Clone(self) Recoverable { Recoverable { cell = self.cell.Clone() } }
+
+    fn Same(self, other Recoverable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn File(self) platform.File { cells.Read(self.cell, fn(data recoverableData) platform.File { data.file.Clone() }) }
+
+    fn SetFile(self, value platform.File) void { self.cell.Edit(fn(&data recoverableData) void capture(value) { data.file = value.Clone() }) }
+
+    fn Origin(self) String { cells.Read(self.cell, fn(data recoverableData) String { strings.Copy(data.origin) }) }
+
+    fn SetOrigin(self, value String) void { self.cell.Edit(fn(&data recoverableData) void capture(value) { data.origin = strings.Copy(value) }) }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data recoverableData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data recoverableData) void capture(value) { data.time = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data recoverableData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data recoverableData) void capture(value) { data.name = strings.Copy(value) }) }
+}
+
+fn NoRecoverable() Recoverable { Recoverable { cell = cells.NullCell<recoverableData>() } }
+
+fn recoverableFields() recoverableData {
+
+    recoverableData {
+        file = platform.NoFile()
+        origin = ""
+        time = 0
+        name = ""
+    }
+}
+
+fn freshRecoverable() Recoverable {
+
+    Recoverable { cell = cells.NewCell(recoverableFields()) }
+}
+
+fn NewRecoverable() Recoverable {
+    const made = freshRecoverable()
+    made
+}
+
+struct sessionData {
+    project Project
+    id String
+    savedRevision i32
+    pending u32
+    recovery platform.File
+    lockFile platform.File
+    versions i32
+    origin platform.File
+    modified bool
+}
+
+struct Session implements cells.Handle<Session> {
+    cell cells.Cell<sessionData>
+
+    fn Clone(self) Session { Session { cell = self.cell.Clone() } }
+
+    fn Same(self, other Session) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Project(self) Project { cells.Read(self.cell, fn(data sessionData) Project { data.project.Clone() }) }
+
+    fn SetProject(self, value Project) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.project = value.Clone() }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data sessionData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn SavedRevision(self) i32 { cells.Read(self.cell, fn(data sessionData) i32 { data.savedRevision }) }
+
+    fn SetSavedRevision(self, value i32) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.savedRevision = value }) }
+
+    fn Pending(self) u32 { cells.Read(self.cell, fn(data sessionData) u32 { data.pending }) }
+
+    fn SetPending(self, value u32) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.pending = value }) }
+
+    fn Recovery(self) platform.File { cells.Read(self.cell, fn(data sessionData) platform.File { data.recovery.Clone() }) }
+
+    fn SetRecovery(self, value platform.File) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.recovery = value.Clone() }) }
+
+    fn LockFile(self) platform.File { cells.Read(self.cell, fn(data sessionData) platform.File { data.lockFile.Clone() }) }
+
+    fn SetLockFile(self, value platform.File) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.lockFile = value.Clone() }) }
+
+    fn Versions(self) i32 { cells.Read(self.cell, fn(data sessionData) i32 { data.versions }) }
+
+    fn SetVersions(self, value i32) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.versions = value }) }
+
+    fn Origin(self) platform.File { cells.Read(self.cell, fn(data sessionData) platform.File { data.origin.Clone() }) }
+
+    fn SetOrigin(self, value platform.File) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.origin = value.Clone() }) }
+
+    fn Modified(self) bool { cells.Read(self.cell, fn(data sessionData) bool { data.modified }) }
+
+    fn SetModified(self, value bool) void { self.cell.Edit(fn(&data sessionData) void capture(value) { data.modified = value }) }
+
+    fn Schedule(self) void {
+        if self.Pending() != 0 {
+            discard sit.RemoveSource(self.Pending())
+        }
+        const owner = self.Clone()
+        self.SetPending(sit.AddTimeout(0, 800, fn() bool capture($owner) {
+            owner.SetPending(0)
+            owner.WriteRecovery()
+            return false
+        }))
+    }
+
+    fn WriteRecovery(self) void {
+        if !self.Modified() {
+            var failure Option<values.Fault> = .None
+            while true {
+                if self.Recovery().QueryExists() {
+                    const got = self.Recovery().Delete() else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                }
+                break
+            }
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const b = jsondoc.NewBuilder()
+            b.BeginObject()
+            S(b, "origin", self.Origin().GetUri() if !self.Origin().IsNull() else "")
+            I(b, "time", platform.DateTimeNowUtc().ToUnix())
+            b.EndObject()
+            const zip = NewZipArchive()
+            const done = zip.AddText("project.json", self.Project().Serialize(false), true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const done2 = zip.AddText("recovery.json", JsWrite(b.GetRoot(), false), true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            const tmp = self.Recovery().GetParent().GetChild(self.IdValue() + ".part")
+            const done3 = zip.Save(tmp) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done3
+            const got = platform.MoveFile(tmp, self.Recovery(), 1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("recovery: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn Flush(self) void {
+        if self.Pending() != 0 {
+            discard sit.RemoveSource(self.Pending())
+            self.SetPending(0)
+            self.WriteRecovery()
+        }
+    }
+
+    fn Opened(self, file platform.File) void {
+        self.SetOrigin(file.Clone())
+        self.SetSavedRevision(self.Project().Revision())
+        self.SetModified(false)
+    }
+
+    fn Adopt(self, file platform.File, changed bool) void {
+        self.SetOrigin(file.Clone())
+        self.SetSavedRevision(self.Project().Revision() - 1 if changed else self.Project().Revision())
+        self.SetModified(changed)
+        if changed {
+            self.Schedule()
+        }
+    }
+
+    fn Save(self, file platform.File) Result<bool, values.Fault> {
+        if file.QueryExists() && self.Versions() > 0 {
+            self.KeepVersion(file)
+        }
+        const done = Save(self.Project(), file) else fault { return .Err(fault) }
+        discard done
+        self.SetOrigin(file.Clone())
+        self.SetSavedRevision(self.Project().Revision())
+        self.SetModified(false)
+        self.WriteRecovery()
+        .Ok(true)
+    }
+
+    fn KeepVersion(self, file platform.File) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const dir = file.GetParent().GetChild("Montage Auto-Save")
+            if !dir.QueryExists() {
+                const got = platform.MakeDirectory(dir) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            const stamp = platform.DateTimeNowLocal().Format("%Y-%m-%d_%H-%M-%S")
+            const got = platform.CopyFile(file, dir.GetChild(values.Replaced(cells.Or(file.GetBasename(), "project"), ".montage", "") + "." + stamp + ".montage"), 1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const list = cells.Texts()
+            const got2 = platform.EnumerateChildren(dir, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got2.Clone()
+            var info = platform.NoFileInfo()
+            const prefix = values.Replaced(cells.Or(file.GetBasename(), "project"), ".montage", "") + "."
+            while true {
+                info = e.NextFile()
+                if !(!info.IsNull()) break
+                if strings.StartsWith(info.GetName(), prefix) {
+                    list.Add(info.GetName())
+                }
+            }
+            list.Sort(strings.Compare)
+            var i = 0
+            while i < list.Size() - self.Versions() {
+                const got3 = dir.GetChild(list.At(i)).Delete() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                i += 1
+            }
+            if !failure.IsNone() break
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("auto-save version: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn Close(self) void {
+        if self.Pending() != 0 {
+            discard sit.RemoveSource(self.Pending())
+        }
+        self.SetPending(0)
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.Recovery().QueryExists() {
+                const got = self.Recovery().Delete() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            if self.LockFile().QueryExists() {
+                const got = self.LockFile().Delete() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            break
+        }
+    }
+
+    fn DiscardRecovery(self) void {
+        self.SetModified(false)
+        self.SetSavedRevision(self.Project().Revision())
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.Recovery().QueryExists() {
+                const got = self.Recovery().Delete() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            break
+        }
+    }
+
+    fn Recover(self, rec Recoverable) Result<Project, values.Fault> {
+        const got = ZipArchiveRead(rec.File()) else fault { return .Err(fault) }
+        const zip = got.Clone()
+        const got2 = zip.Text("project.json") else fault { return .Err(fault) }
+        const got3 = ProjectParse(cells.OrEmpty(got2)) else fault { return .Err(fault) }
+        const p = got3.Clone()
+        self.SetOrigin(platform.FileForUri(rec.Origin()) if rec.Origin() != "" else platform.NoFile())
+        const got4 = rec.File().Delete() else fault { return .Err(fault) }
+        const sid = values.Replaced(cells.Or(rec.File().GetBasename(), ""), ".montage", "")
+        const lockf = SessionRecoveryDir().GetChild(sid + ".lock")
+        if lockf.QueryExists() {
+            const got5 = lockf.Delete() else fault { return .Err(fault) }
+        }
+        return .Ok(p)
+    }
+
+    fn MarkModified(self) void {
+        self.SetSavedRevision(-1)
+        self.SetModified(true)
+        self.Schedule()
+    }
+}
+
+fn NoSession() Session { Session { cell = cells.NullCell<sessionData>() } }
+
+fn sessionFields() sessionData {
+
+    sessionData {
+        project = NoProject()
+        id = NewId()
+        savedRevision = 0
+        pending = 0
+        recovery = platform.NoFile()
+        lockFile = platform.NoFile()
+        versions = 5
+        origin = platform.NoFile()
+        modified = false
+    }
+}
+
+fn freshSession() Session {
+
+    Session { cell = cells.NewCell(sessionFields()) }
+}
+
+fn NewSession(project Project) Session {
+    const made = freshSession()
+    made.SetProject(project.Clone())
+    const dir = SessionRecoveryDir()
+    discard values.MakeDirectories(cells.OrEmpty(dir.GetPath()))
+    made.SetRecovery(dir.GetChild(made.IdValue() + ".montage"))
+    made.SetLockFile(dir.GetChild(made.IdValue() + ".lock"))
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = values.WriteFile(cells.OrEmpty(made.LockFile().GetPath()), values.OctetsOfText(format.I32(unported("io_native:64", "cast from Posix.pid_t to int")))) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    const owner = made.Clone()
+    const project2 = project.Clone()
+    discard project.OnChanged(fn() void capture($owner, $project2) {
+        owner.SetModified(project2.Revision() != owner.SavedRevision())
+        owner.Schedule()
+    })
+    made
+}
+
+fn SessionRecoveryDir() platform.File {
+    return platform.FileForPath(values.JoinPath([unported("io_native:74", "function GLib.Environment.get_user_state_dir"), "singularity-montage", "recovery"]))
+}
+
+fn SessionOrphans() cells.List<Recoverable> {
+    const r = cells.Handles<Recoverable>()
+    const dir = SessionRecoveryDir()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.EnumerateChildren(dir, true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        var info = platform.NoFileInfo()
+        while true {
+            info = e.NextFile()
+            if !(!info.IsNull()) break
+            const name = info.GetName()
+            if !strings.EndsWith(name, ".montage") continue
+            const sid = cells.Substring(name, 0, cells.Length(name) - 8)
+            const lockf = dir.GetChild(sid + ".lock")
+            if lockf.QueryExists() {
+                var pidText Option<String> = .None
+                const got2 = values.ReadFile(cells.OrEmpty(lockf.GetPath())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                pidText = .Some(got2.Text())
+                const pid = numeric.ParseInt(cells.OrEmpty(pidText))
+                if pid > 0 && values.FileExists("/proc/" + format.I32(pid)) continue
+            }
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got2 = ZipArchiveRead(dir.GetChild(name)) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const zip = got2.Clone()
+                const got3 = zip.Text("recovery.json") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const got4 = JsParse(cells.Or(got3, "{}")) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const meta = got4.Clone()
+                const rec = NewRecoverable()
+                rec.SetFile(dir.GetChild(name))
+                rec.SetOrigin(Str(meta, "origin", ""))
+                rec.SetTime(Integer(meta, "time", 0))
+                rec.SetName(cells.Or(platform.FileForUri(rec.Origin()).GetBasename(), i18n.TrIn("singularity-montage", "Untitled")) if rec.Origin() != "" else i18n.TrIn("singularity-montage", "Untitled"))
+                r.Add(rec.Clone())
+                break
+            }
+            match failure2 {
+                Some(err): {
+                    values.Warn("recovery " + name + ": " + err.Message)
+                }
+                None: {}
+            }
+        }
+        if !failure.IsNone() break
+        break
+    }
+    return r
+}
+
+fn Extension() String { ".montage" }
+
+fn Save(p Project, file platform.File) Result<bool, values.Fault> {
+    const zip = NewZipArchive()
+    const done = zip.AddText("mimetype", "application/x-montage-project", false) else fault { return .Err(fault) }
+    discard done
+    const done2 = zip.AddText("project.json", p.Serialize(true), true) else fault { return .Err(fault) }
+    discard done2
+    for s in p.Sequences().Items() {
+        const done3 = zip.AddText("timelines/" + Safe(s.Name(), s.IdValue()) + ".otio", OtioWrite(p, s), true) else fault { return .Err(fault) }
+        discard done3
+    }
+    const done3 = zip.AddText("README.txt", "Montage project.\nproject.json is the full project in JSON.\ntimelines/ holds every sequence as OpenTimelineIO, readable by other editors.\n", true) else fault { return .Err(fault) }
+    discard done3
+    const tmp = file.GetParent().GetChild("." + cells.OrEmpty(file.GetBasename()) + ".part")
+    const done4 = zip.Save(tmp) else fault { return .Err(fault) }
+    discard done4
+    const got = platform.MoveFile(tmp, file, 1) else fault { return .Err(fault) }
+    .Ok(true)
+}
+
+fn Safe(name String, id String) String {
+    const sb = cells.NewWriter()
+    for c in values.OctetsOfText(name).Items() {
+        sb.Append(values.ByteText(c if cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 45 || c == 95 else 95))
+    }
+    return sb.Text() + "-" + id if sb.Len() > 0 else strings.Copy(id)
+}
+
+fn Load(file platform.File) Result<Project, values.Fault> {
+    var head = values.NoOctets()
+    const got = streams.OpenFile(cells.OrEmpty(file.GetPath())) else fault { return .Err(fault) }
+    const stream = got.Clone()
+    head = values.NewOctets(2)
+    var n u64 = 0
+    var count i64 = 0
+    const got2 = stream.ReadAll(head, &count, streams.NoCancellable()) else fault { return .Err(fault) }
+    n = values.UlongOfI64(count)
+    const got3 = stream.Close(streams.NoCancellable()) else fault { return .Err(fault) }
+    if n == 2 && i32.From(head.At(0)) == 80 && i32.From(head.At(1)) == 75 {
+        const got4 = ZipArchiveRead(file) else fault { return .Err(fault) }
+        const zip = got4.Clone()
+        const got5 = zip.Text("project.json") else fault { return .Err(fault) }
+        const text = cells.CopyOption(got5)
+        if !text.IsNone() {
+            const got6 = ProjectParse(cells.OrEmpty(text)) else fault { return .Err(fault) }
+            return .Ok(got6.Clone())
+        }
+        for name in zip.Names().Keys().Items() {
+            if strings.EndsWith(name, ".otio") {
+                const got6 = zip.Text(name) else fault { return .Err(fault) }
+                const got7 = OtioRead(cells.OrEmpty(got6), file) else fault { return .Err(fault) }
+                return .Ok(got7.Clone())
+            }
+        }
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The project archive has no timeline.")))
+    }
+    var data = values.NoOctets()
+    const got4 = file.LoadContents() else fault { return .Err(fault) }
+    data = got4
+    const got5 = JsParse(data.Text()) else fault { return .Err(fault) }
+    const root = got5.Clone()
+    if Detect(root) {
+        const got6 = LegacyFormatRead(root) else fault { return .Err(fault) }
+        return .Ok(got6.Clone())
+    }
+    const got6 = ProjectParse(data.Text()) else fault { return .Err(fault) }
+    return .Ok(got6.Clone())
+}

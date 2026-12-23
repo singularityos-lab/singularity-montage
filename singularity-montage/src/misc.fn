@@ -1,0 +1,306 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import montage
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+fn PanelsInstall(w MontageWindow) void {
+    w.InspectorPanel().AddPage("color", i18n.TrIn("singularity-montage", "Colour"), NewColorPanel(w).base().AsWidget())
+    w.InspectorPanel().AddPage("audio", i18n.TrIn("singularity-montage", "Audio"), NewMixerPanel(w).base().AsWidget())
+    w.InspectorPanel().AddPage("captions", i18n.TrIn("singularity-montage", "Captions"), NewCaptionsPanel(w).base().AsWidget())
+    w.InspectorPanel().AddPage("review", i18n.TrIn("singularity-montage", "Review"), NewReviewPanel(w).base().AsWidget())
+}
+
+fn QueueWindowShow(w MontageWindow) void {
+    const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, false)
+    dialog.Window.SetTitle(i18n.TrIn("singularity-montage", "Export Queue"))
+    dialog.Window.SetTransientFor(w.Clone())
+    dialog.Window.SetDefaultSize(520, 560)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginEnd(16)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginBottom(16)
+    const jobs = sinty.NewPreferencesGroup("")
+    jobs.SetTitle(i18n.TrIn("singularity-montage", "Exports"))
+    const empty = sinty.NewStatusPage("", "", "")
+    empty.SetCompact(true)
+    empty.SetIconName("dev.sinty.montage")
+    empty.SetTitle(i18n.TrIn("singularity-montage", "No Exports"))
+    empty.SetDescription(i18n.TrIn("singularity-montage", "Exports you add from the Export dialog run here in the background."))
+    empty.Root.SetVexpand(true)
+    empty.Root.SetValign(sit.Align.Center)
+    box.Append(empty.Root)
+    box.Append(jobs.AsWidget())
+    const controls = sinty.NewPreferencesGroup("")
+    controls.SetTitle(i18n.TrIn("singularity-montage", "Queue"))
+    const pause = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Pause Queue"), i18n.TrIn("singularity-montage", "Finish the current export, then wait"), w.Ctl().Queue().Paused())
+    const w2 = w.Clone()
+    discard pause.Switch.OnNotify("active", fn() void capture($w2, pause) {
+        w2.Ctl().Queue().ApplyPaused(pause.GetActive())
+    })
+    controls.AddRow(pause.AsWidget())
+    const w3 = w.Clone()
+    controls.AddRow(Action(i18n.TrIn("singularity-montage", "Clear Finished"), .Some(i18n.TrIn("singularity-montage", "Remove done, failed and cancelled exports from the list")), NewAction(fn() void capture($w3) {
+        w3.Ctl().Queue().ClearFinished()
+    })).AsWidget())
+    const encoders = sinty.NewExpanderRow(i18n.TrIn("singularity-montage", "Encoders"), i18n.TrIn("singularity-montage", "What this system can encode"), "")
+    const info = sit.NewLabel("")
+    info.SetXalign(0)
+    info.SetWrap(true)
+    info.SetSelectable(true)
+    info.AddCssClass("numeric")
+    info.AddCssClass("caption")
+    info.SetMarginEnd(12)
+    info.SetMarginStart(info.GetMarginEnd())
+    info.SetMarginBottom(10)
+    info.SetMarginTop(info.GetMarginBottom())
+    encoders.AddRow(info)
+    discard encoders.OnExpandedChanged(fn() void capture(encoders, info) {
+        if encoders.Expanded() && info.GetLabel() == "" {
+            info.SetLabel(montage.Report())
+        }
+    })
+    controls.AddRow(encoders.AsWidget())
+    box.Append(controls.AsWidget())
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(box)
+    dialog.Content.Append(scroll)
+    const handler = values.NewVar<u64>(0, fn(value u64) u64 { value })
+    const w5 = w.Clone()
+    const refresh = NewAction(fn() void capture(jobs, empty, $w5) {
+        jobs.Clear()
+        empty.Root.SetVisible(w5.Ctl().Queue().Jobs().Size() == 0)
+        jobs.Root.SetVisible(!empty.Root.GetVisible())
+        for item in w5.Ctl().Queue().Jobs().Items() {
+            const job = item.Clone()
+            var stateValue Option<String> = .None
+            const subject = job.State()
+            if subject == "running" {
+                stateValue = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Exporting %d%%"), format.I32(values.IntOfF64(job.Fraction() * 100.0))))
+            }
+            if subject == "done" {
+                stateValue = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Done in %.1f s"), values.Fixed(values.RealOfI64(job.Elapsed()) / 1e6, 1)))
+            }
+            if subject == "failed" {
+                stateValue = .Some(i18n.TrIn("singularity-montage", "Failed"))
+            }
+            if subject == "cancelled" {
+                stateValue = .Some(i18n.TrIn("singularity-montage", "Cancelled"))
+            }
+            if subject != "running" && subject != "done" && subject != "failed" && subject != "cancelled" {
+                stateValue = .Some(i18n.TrIn("singularity-montage", "Waiting"))
+            }
+            const detail = job.Settings().Preset().Name() + ", " + (job.EncoderUsed() if job.EncoderUsed() != "" else i18n.TrIn("singularity-montage", "encoder chosen at start")) + (". " + job.Message() if job.Message() != "" else "")
+            const row = sinty.NewActionRow(job.Title(), cells.OrEmpty(stateValue) + ". " + detail)
+            if job.State() == "running" {
+                const bar = sit.NewProgressBar()
+                bar.SetFraction(job.Fraction())
+                bar.SetValign(sit.Align.Center)
+                bar.SetSizeRequest(90, -1)
+                row.AddSuffix(bar)
+            }
+            if job.State() == "queued" || job.State() == "running" {
+                const cancel = sit.NewButtonFromIconName("process-stop-symbolic")
+                cancel.AddCssClass("flat")
+                cancel.SetValign(sit.Align.Center)
+                cancel.SetTooltipText(i18n.TrIn("singularity-montage", "Cancel Export"))
+                const job2 = job.Clone()
+                const w4 = w5.Clone()
+                discard cancel.OnClicked(fn() void capture($job2, $w4) {
+                    if job2.State() == "queued" {
+                        job2.SetState("cancelled")
+                    }
+                    w4.Ctl().Queue().Remove(job2)
+                })
+                row.AddSuffix(cancel)
+            }
+            if job.State() == "done" {
+                const open = sit.NewButtonFromIconName("folder-open-symbolic")
+                open.AddCssClass("flat")
+                open.SetValign(sit.Align.Center)
+                open.SetTooltipText(i18n.TrIn("singularity-montage", "Show in Files"))
+                const w4 = w5.Clone()
+                discard open.OnClicked(fn() void capture($w4) {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        unported("ui_misc:102", "function GLib.AppInfo.launch_default_for_uri")
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            w4.Say(e.Message)
+                        }
+                        None: {}
+                    }
+                })
+                row.AddSuffix(open)
+            }
+            jobs.AddRow(row.AsWidget())
+        }
+    })
+    refresh.Call()
+    const refresh2 = refresh.Clone()
+    handler.Set(w.Ctl().Queue().OnChanged(fn() void capture($refresh2) {
+        refresh2.Call()
+    }))
+    const w6 = w.Clone()
+    const handler2 = handler.Clone()
+    discard dialog.Window.OnCloseRequest(fn() bool capture($w6, $handler2) {
+        w6.Ctl().Queue().DisconnectHandler(handler2.Get())
+        return false
+    })
+    dialog.OpenDialog()
+}
+
+fn StoryboardPrintRun(w MontageWindow) void {
+    const snap = w.Project().Duplicate()
+    const seq = snap.Sequence()
+    const clips = cells.Handles<montage.Clip>()
+    for t in seq.TracksOf(montage.TrackKind.Video).Items() {
+        clips.AddAll(seq.OnTrack(t.IdValue()))
+    }
+    clips.Sort(fn(a montage.Clip, b montage.Clip) i32 {
+        -1 if a.Position() < b.Position() else (1 if a.Position() > b.Position() else 0)
+    })
+    const renderer = montage.NewRenderer(snap, seq, 320.0 / f64.From(seq.Width()), false)
+    const thumbs = cells.NewList<drawing.Picture>(fn(value drawing.Picture) drawing.Picture { value.Clone() }, fn(left drawing.Picture, right drawing.Picture) bool { false })
+    for c in clips.Items() {
+        thumbs.Add(montage.ToSurface(renderer.Render(c.Position() + values.MinLong(c.Duration() / 2, montage.Second()))))
+    }
+    renderer.Close()
+    const perPage = 6
+    const source = unported("ui_misc:134", "new Singularity.Print.CallbackSource (Singularity.Print.CallbackSource)")
+    var failure Option<values.Fault> = .None
+    while true {
+        unported("ui_misc:194", "function Singularity.Print.run_source")
+        break
+    }
+    match failure {
+        Some(e): {
+            w.Say(e.Message)
+        }
+        None: {}
+    }
+}
+
+@threadlocal
+var compositionWatchMonitorsKept cells.Map<String, platform.FileMonitor> = cells.NullMap<String, platform.FileMonitor>()
+
+fn CompositionWatchMonitors() cells.Map<String, platform.FileMonitor> { compositionWatchMonitorsKept.With(fn(value cells.Map<String, platform.FileMonitor>) cells.Map<String, platform.FileMonitor> { value.Clone() }) }
+
+fn SetCompositionWatchMonitors(fresh cells.Map<String, platform.FileMonitor>) void {
+    compositionWatchMonitorsKept.Edit(fn(&value cells.Map<String, platform.FileMonitor>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn CompositionWatchWatch(w MontageWindow, f platform.File) void {
+    if CompositionWatchMonitors().IsNull() {
+        SetCompositionWatchMonitors(cells.TextMap<platform.FileMonitor>(fn(value platform.FileMonitor) platform.FileMonitor { value.Clone() }))
+    }
+    if CompositionWatchMonitors().Has(f.GetUri()) return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MonitorFile(f, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const monitor = got.Clone()
+        unported("ui_misc:209", "signal GLib.FileMonitor.changed")
+        CompositionWatchMonitors().Set(f.GetUri(), monitor.Clone())
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Warn("watch " + f.GetUri() + ": " + e.Message)
+        }
+        None: {}
+    }
+}
+
+fn NearbyImportRun(w MontageWindow) void {
+    const client = unported("ui_misc:224", "function Singularity.NearbyClient.get_default")
+    unported("ui_misc:225", "call Singularity.NearbyClient.refresh on Singularity.NearbyClient")
+    const items = unported("ui_misc:226", "call Singularity.NearbyClient.list on Singularity.NearbyClient")
+    const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+    for d in items.Items() {
+        const path = unported("ui_misc:229", "function Singularity.NearbyClient.text_of")
+        if path == "" || !unported("ui_misc:230", "function Singularity.NearbyClient.flag_of") continue
+        if !montage.IsMediaName(path) continue
+        files.Add(platform.FileForPath(path))
+    }
+    if !unported("ui_misc:234", "member Singularity.NearbyClient.running of Singularity.NearbyClient") {
+        w.Say(i18n.TrIn("singularity-montage", "The phone service is not running. Pair your phone in Settings, Connected Devices."))
+        return
+    }
+    if files.Size() == 0 {
+        w.Say(i18n.TrIn("singularity-montage", "No videos, songs or pictures have been received from your phone yet. Send them with the share button on the phone."))
+        return
+    }
+    if w.Pages().GetVisibleChildName() != "workspace" {
+        w.NewProject()
+    }
+    w.Project().Checkpoint(i18n.TrIn("singularity-montage", "New Bin"))
+    const bin = montage.NewBin(i18n.TrIn("singularity-montage", "From Phone"))
+    w.Project().Bins().Add(bin.Clone())
+    w.Project().Commit()
+    discard ImportFiles(w, files, .Some(bin.IdValue()))
+}
+
+fn ShortcutsShow(w MontageWindow) void {
+    const app = unported("ui_misc:253", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+    const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, false)
+    dialog.Window.SetTitle(i18n.TrIn("singularity-montage", "Keyboard Shortcuts"))
+    dialog.Window.SetTransientFor(w.Clone())
+    dialog.Window.SetDefaultSize(520, 640)
+    const map = Current(app)
+    const keys = cells.Texts()
+    keys.AddAll(map.Keys())
+    keys.Sort(strings.Compare)
+    const group = sinty.NewPreferencesGroup("")
+    for k in keys.Items() {
+        var key u32 = 0
+        var mods u32 = 0
+        const found = sit.AcceleratorParse(cells.OrEmpty(map.Get(k)))
+        match found {
+            Some(place): {
+                key = place.AcceleratorKey
+                mods = place.AcceleratorMods
+            }
+            None: {}
+        }
+        discard (!found.IsNone())
+        const words = cells.Split(values.Replaced(values.Replaced(values.Replaced(values.Replaced(k, "win.", ""), "app.", ""), "::", " "), "-", " "), " ", 0)
+        for i in range(0, words.Size(), 1) {
+            if words.At(i) != "" {
+                words.Set(i, values.Up(cells.Substring(words.At(i), 0, 1)) + cells.Substring(words.At(i), 1, -1))
+            }
+        }
+        const row = sinty.NewActionRow(cells.Join(" ", words), "")
+        const label = sit.NewLabel(sit.AcceleratorGetLabel(key, mods))
+        label.AddCssClass("dim-label")
+        label.AddCssClass("numeric")
+        row.AddSuffix(label)
+        group.AddRow(row.AsWidget())
+    }
+    group.SetTitle(i18n.TrIn("singularity-montage", "Shortcuts"))
+    group.SetDescription(i18n.Fill1(i18n.TrIn("singularity-montage", "The key layout follows the Keyboard Layout setting of Montage in Settings. Personal changes go in %s as JSON, for example {\"win.split\": \"<Control>b\"}."), CustomFile()))
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginEnd(16)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginBottom(16)
+    box.Append(group.AsWidget())
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    scroll.SetChild(box)
+    dialog.Content.Append(scroll)
+    dialog.OpenDialog()
+}

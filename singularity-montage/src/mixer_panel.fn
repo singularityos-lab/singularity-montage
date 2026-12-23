@@ -1,0 +1,787 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.keyframes
+import montage
+import sinty.numeric
+import sinty.samples
+import sinty.sounds
+import sinty.values
+import sit
+import std.text as strings
+
+struct meterData {
+    level f64
+    peakHold f64
+}
+
+struct Meter implements cells.Handle<Meter> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<meterData>
+
+    fn Clone(self) Meter { Meter { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other Meter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Level(self) f64 { cells.Read(self.cell, fn(data meterData) f64 { data.level }) }
+
+    fn SetLevel(self, value f64) void { self.cell.Edit(fn(&data meterData) void capture(value) { data.level = value }) }
+
+    fn PeakHold(self) f64 { cells.Read(self.cell, fn(data meterData) f64 { data.peakHold }) }
+
+    fn SetPeakHold(self, value f64) void { self.cell.Edit(fn(&data meterData) void capture(value) { data.peakHold = value }) }
+
+    fn Push(self, valueValue f64) void {
+        self.SetLevel(self.Level() * 0.6 + valueValue * 0.4)
+        if valueValue > self.PeakHold() {
+            self.SetPeakHold(valueValue)
+        } else {
+            self.SetPeakHold(self.PeakHold() * 0.985)
+        }
+        self.base().QueueDraw()
+    }
+}
+
+fn NoMeter() Meter { Meter { native = .None cell = cells.NullCell<meterData>() } }
+
+fn meterFields() meterData {
+
+    meterData {
+        level = 0.0
+        peakHold = 0.0
+    }
+}
+
+fn freshMeter() Meter {
+    const base = sit.NewDrawingArea()
+    Meter { native = .Some(base) cell = cells.NewCell(meterFields()) }
+}
+
+fn NewMeter() Meter {
+    const made = freshMeter()
+    made.base().AddCssClass("montage-meter")
+    made.base().SetSizeRequest(8, 60)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($owner) {
+        const fg = a.GetColor()
+        cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.1)
+        cr.Paint()
+        const db = sounds.GainToDb(owner.Level())
+        const k = numeric.Clamp((db + 60.0) / 66.0, 0.0, 1.0)
+        const grad = drawing.LinearInk(0.0, f64.From(h), 0.0, 0.0)
+        grad.AddStop(0.0, 0.2, 0.75, 0.35, 1.0)
+        grad.AddStop(0.75, 0.9, 0.8, 0.2, 1.0)
+        grad.AddStop(1.0, 0.9, 0.2, 0.2, 1.0)
+        cr.SetSource(grad.Clone())
+        cr.Rectangle(0.0, f64.From(h) * (1.0 - k), f64.From(w), f64.From(h) * k)
+        cr.Fill()
+        const hold = numeric.Clamp((sounds.GainToDb(owner.PeakHold()) + 60.0) / 66.0, 0.0, 1.0)
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.Rectangle(0.0, f64.From(h) * (1.0 - hold), f64.From(w), 1.5)
+        cr.Fill()
+    })
+    made
+}
+
+struct pickedData {
+    run fn(i32) void
+}
+
+struct Picked implements cells.Handle<Picked> {
+    cell cells.Cell<pickedData>
+
+    fn Clone(self) Picked { Picked { cell = self.cell.Clone() } }
+
+    fn Same(self, other Picked) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, index i32) void { self.cell.With(fn(data pickedData) void capture(index) { runPicked(data.run, index) }) }
+}
+
+fn NoPicked() Picked { Picked { cell = cells.NullCell<pickedData>() } }
+
+fn NewPicked($run fn(i32) void) Picked { Picked { cell = cells.NewCell<pickedData>(pickedData { run = run }) } }
+
+fn runPicked(call fn(i32) void, index i32) void { call(index) }
+
+struct channelStripData {
+    meter Meter
+    valueLabel Option<sit.Label>
+    pickedEvent cells.Signal<bool>
+}
+
+struct ChannelStrip implements cells.Handle<ChannelStrip> {
+    native Option<sit.Box>
+    cell cells.Cell<channelStripData>
+
+    fn Clone(self) ChannelStrip { ChannelStrip { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ChannelStrip) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Meter(self) Meter { cells.Read(self.cell, fn(data channelStripData) Meter { data.meter.Clone() }) }
+
+    fn SetMeter(self, value Meter) void { self.cell.Edit(fn(&data channelStripData) void capture(value) { data.meter = value.Clone() }) }
+
+    fn ValueLabel(self) sit.Label { cells.Read(self.cell, fn(data channelStripData) sit.Label { values.Must(data.valueLabel) }) }
+
+    fn SetValueLabel(self, value sit.Label) void { self.cell.Edit(fn(&data channelStripData) void capture(value) { data.valueLabel = .Some(value) }) }
+
+    fn OnPicked(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data channelStripData) cells.Signal<bool> { data.pickedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPicked(self) void { cells.Read(self.cell, fn(data channelStripData) cells.Signal<bool> { data.pickedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPicked(self, id u64) void { cells.Read(self.cell, fn(data channelStripData) cells.Signal<bool> { data.pickedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data channelStripData) cells.Signal<bool> { data.pickedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn AddPan(self, valueValue f64) sit.Scale {
+        const pan = sit.NewScaleWithRange(sit.Orientation.Horizontal, -100.0, 100.0, 1.0)
+        pan.AddCssClass("sx-strip-pan")
+        pan.SetDrawValue(false)
+        pan.SetValue(valueValue)
+        pan.AddMark(0.0, sit.PositionType.Bottom, .None)
+        pan.SetTooltipText(i18n.TrIn("singularity-montage", "Pan"))
+        pan.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-montage", "Pan")))
+        pan.SetValign(sit.Align.Center)
+        const holder = sit.NewBox(sit.Orientation.Horizontal, 0)
+        holder.SetSizeRequest(-1, 26)
+        pan.SetHexpand(true)
+        holder.Append(pan)
+        self.base().Append(holder)
+        return pan
+    }
+
+    fn AddPanPlaceholder(self) void {
+        const pan = self.AddPan(0.0)
+        pan.SetOpacity(0.0)
+        pan.SetCanTarget(false)
+        pan.SetCanFocus(false)
+    }
+
+    fn AddFader(self, valueValue f64, meters cells.List<sit.WidgetRef>) sit.Scale {
+        const mid = sit.NewBox(sit.Orientation.Horizontal, 4)
+        mid.SetHalign(sit.Align.Center)
+        const fader = sit.NewScaleWithRange(sit.Orientation.Vertical, -60.0, 12.0, 0.5)
+        fader.SetInverted(true)
+        fader.SetDrawValue(false)
+        fader.SetValue(valueValue)
+        fader.SetSizeRequest(-1, 168)
+        fader.AddMark(0.0, sit.PositionType.Left, .Some("0"))
+        fader.AddMark(-12.0, sit.PositionType.Left, .None)
+        fader.AddMark(-36.0, sit.PositionType.Left, .None)
+        fader.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-montage", "Volume")))
+        mid.Append(fader)
+        for m in meters.Items() {
+            m.SetMarginBottom(9)
+            m.SetMarginTop(m.GetMarginBottom())
+            mid.Append(m)
+        }
+        self.base().Append(mid)
+        self.SetValueLabel(sit.NewLabel(""))
+        self.ValueLabel().AddCssClass("caption")
+        self.ValueLabel().AddCssClass("numeric")
+        self.base().Append(self.ValueLabel())
+        self.ShowValue(valueValue)
+        const owner = self.Clone()
+        discard fader.OnValueChanged(fn() void capture($owner, fader) {
+            owner.ShowValue(fader.GetValue())
+        })
+        return fader
+    }
+
+    fn ShowValue(self, db f64) void {
+        self.ValueLabel().SetLabel(i18n.TrIn("singularity-montage", "Off") if db <= -59.9 else values.Signed(values.Fixed(db, 1)) + " dB")
+    }
+
+    fn AddToggleRow(self) sit.Box {
+        const toggles = sit.NewBox(sit.Orientation.Horizontal, 4)
+        toggles.SetHalign(sit.Align.Center)
+        self.base().Append(toggles)
+        return toggles
+    }
+
+    fn AddMenu(self, labels cells.List<String>, current i32, tooltip String, picked Picked) sit.Button {
+        const b = sit.NewButton()
+        b.AddCssClass("flat")
+        b.AddCssClass("sx-strip-menu")
+        b.SetTooltipText(tooltip)
+        const box = sit.NewBox(sit.Orientation.Horizontal, 2)
+        const label = sit.NewLabel(labels.At(numeric.ClampInt(current, 0, labels.Size() - 1)))
+        label.SetEllipsize(sit.EllipsizeMode.End)
+        label.SetHexpand(true)
+        label.AddCssClass("caption")
+        box.Append(label)
+        const arrow = sit.NewImageFromIconName("pan-down-symbolic")
+        arrow.SetPixelSize(12)
+        box.Append(arrow)
+        b.SetChild(box)
+        const items = labels.Copy()
+        const items2 = items.Clone()
+        const picked3 = picked.Clone()
+        discard b.OnClicked(fn() void capture(b, $items2, current, $picked3) {
+            const menu = sinty.NewContextMenu(b)
+            for i in range(0, items2.Size(), 1) {
+                const index = i
+                const picked2 = picked3.Clone()
+                menu.AddItem(items2.At(i), cells.OrEmpty(.Some("object-select-symbolic") if index == current else .None), fn() void capture(index, $picked2) {
+                    picked2.Call(index)
+                })
+            }
+            menu.Popup()
+        })
+        self.base().Append(b)
+        return b
+    }
+}
+
+fn NoChannelStrip() ChannelStrip { ChannelStrip { native = .None cell = cells.NullCell<channelStripData>() } }
+
+fn channelStripFields() channelStripData {
+
+    channelStripData {
+        meter = NoMeter()
+        valueLabel = .None
+        pickedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshChannelStrip() ChannelStrip {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ChannelStrip { native = .Some(base) cell = cells.NewCell(channelStripFields()) }
+}
+
+fn NewChannelStrip(name String, selected bool) ChannelStrip {
+    const made = freshChannelStrip()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(6)
+    made.base().AddCssClass("sx-channel-strip")
+    if selected {
+        made.base().AddCssClass("selected")
+    }
+    made.base().SetSizeRequest(96, -1)
+    const title = sit.NewLabel(name)
+    title.AddCssClass("heading")
+    title.SetEllipsize(sit.EllipsizeMode.End)
+    title.SetMaxWidthChars(8)
+    made.base().Append(title)
+    const click = sit.NewGestureClick()
+    const owner = made.Clone()
+    discard click.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner) {
+        owner.EmitPicked()
+    })
+    made.base().AddController(click)
+    made
+}
+
+fn ChannelStripToggle(row sit.Box, text String, tooltip String, kind String, active bool) sit.ToggleButton {
+    const b = sit.NewToggleButtonWithLabel(text)
+    b.SetTooltipText(tooltip)
+    b.AddCssClass("flat")
+    b.AddCssClass("sx-strip-toggle")
+    b.AddCssClass(kind)
+    b.SetActive(active)
+    row.Append(b)
+    return b
+}
+
+struct mixerPanelData {
+    w MontageWindow
+    ctl Controller
+    strips Option<sit.Box>
+    details Option<sit.Box>
+    meters cells.Map<String, Meter>
+    masterLeft Meter
+    masterRight Meter
+    loudnessRow Option<sinty.ActionRow>
+    automation bool
+    selected String
+    timer u32
+}
+
+struct MixerPanel implements cells.Handle<MixerPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<mixerPanelData>
+
+    fn Clone(self) MixerPanel { MixerPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MixerPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn W(self) MontageWindow { cells.Read(self.cell, fn(data mixerPanelData) MontageWindow { data.w.Clone() }) }
+
+    fn SetW(self, value MontageWindow) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.w = value.Clone() }) }
+
+    fn Ctl(self) Controller { cells.Read(self.cell, fn(data mixerPanelData) Controller { data.ctl.Clone() }) }
+
+    fn SetCtl(self, value Controller) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.ctl = value.Clone() }) }
+
+    fn Strips(self) sit.Box { cells.Read(self.cell, fn(data mixerPanelData) sit.Box { values.Must(data.strips) }) }
+
+    fn SetStrips(self, value sit.Box) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.strips = .Some(value) }) }
+
+    fn Details(self) sit.Box { cells.Read(self.cell, fn(data mixerPanelData) sit.Box { values.Must(data.details) }) }
+
+    fn SetDetails(self, value sit.Box) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.details = .Some(value) }) }
+
+    fn Meters(self) cells.Map<String, Meter> { cells.Read(self.cell, fn(data mixerPanelData) cells.Map<String, Meter> { data.meters.Clone() }) }
+
+    fn SetMeters(self, value cells.Map<String, Meter>) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.meters = value.Clone() }) }
+
+    fn MasterLeft(self) Meter { cells.Read(self.cell, fn(data mixerPanelData) Meter { data.masterLeft.Clone() }) }
+
+    fn SetMasterLeft(self, value Meter) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.masterLeft = value.Clone() }) }
+
+    fn MasterRight(self) Meter { cells.Read(self.cell, fn(data mixerPanelData) Meter { data.masterRight.Clone() }) }
+
+    fn SetMasterRight(self, value Meter) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.masterRight = value.Clone() }) }
+
+    fn LoudnessRow(self) sinty.ActionRow { cells.Read(self.cell, fn(data mixerPanelData) sinty.ActionRow { values.Must(data.loudnessRow) }) }
+
+    fn SetLoudnessRow(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.loudnessRow = .Some(value) }) }
+
+    fn Automation(self) bool { cells.Read(self.cell, fn(data mixerPanelData) bool { data.automation }) }
+
+    fn SetAutomation(self, value bool) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.automation = value }) }
+
+    fn Selected(self) String { cells.Read(self.cell, fn(data mixerPanelData) String { strings.Copy(data.selected) }) }
+
+    fn SetSelected(self, value String) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.selected = strings.Copy(value) }) }
+
+    fn Timer(self) u32 { cells.Read(self.cell, fn(data mixerPanelData) u32 { data.timer }) }
+
+    fn SetTimer(self, value u32) void { self.cell.Edit(fn(&data mixerPanelData) void capture(value) { data.timer = value }) }
+
+    fn UpdateMeters(self) bool {
+        const mixer = self.Ctl().Program().LiveMixer()
+        if !mixer.IsNull() && self.Ctl().Program().Playing() {
+            const table = self.Meters()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                const p = values.ValueOr<f64>(mixer.TrackPeaks().Get(key), values.Gap())
+                entry.Push(p if !values.IsGap(p) else 0.0)
+            }
+            self.MasterLeft().Push(mixer.PeakLeft())
+            self.MasterRight().Push(mixer.PeakRight())
+            if !mixer.Meter().IsNull() {
+                self.LoudnessRow().SetSubtitle(i18n.Fill3(i18n.TrIn("singularity-montage", "Momentary %.1f, short term %.1f, integrated %.1f LUFS"), values.Fixed(mixer.Meter().Momentary(), 1), values.Fixed(mixer.Meter().ShortTerm(), 1), values.Fixed(mixer.Meter().Integrated(), 1)))
+            }
+        } else {
+            for m in self.Meters().Values().Items() {
+                m.Push(0.0)
+            }
+            self.MasterLeft().Push(0.0)
+            self.MasterRight().Push(0.0)
+        }
+        return true
+    }
+
+    fn Strip(self, id String, name String, volume keyframes.AnimatedValue, pan keyframes.AnimatedValue, track montage.Track, bus montage.Bus) sit.WidgetRef {
+        const cs = NewChannelStrip(name, id == self.Selected())
+        const owner2 = self.Clone()
+        const id2 = strings.Copy(id)
+        discard cs.OnPicked(fn() void capture($owner2, $id2) {
+            if strings.Equal(owner2.Selected(), id2) return
+            owner2.SetSelected(strings.Copy(id2))
+            const owner = owner2.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner) {
+                owner.Rebuild()
+                return false
+            })
+        })
+        if id != "master" {
+            const panScale = cs.AddPan(pan.At(self.Ctl().Playhead()))
+            const owner3 = self.Clone()
+            const id3 = strings.Copy(id)
+            const pan2 = pan.Clone()
+            discard panScale.OnValueChanged(fn() void capture($owner3, $id3, $pan2, panScale) {
+                owner3.Ctl().Project().CheckpointOnce(id3 + "pan", i18n.TrIn("singularity-montage", "Pan"))
+                owner3.Write(pan2, panScale.GetValue())
+                owner3.Ctl().Project().Commit()
+            })
+        } else {
+            cs.AddPanPlaceholder()
+        }
+        var meterWidgets = cells.NullList<sit.WidgetRef>()
+        if !track.IsNull() {
+            const m = NewMeter()
+            self.Meters().Set(track.IdValue(), m.Clone())
+            const items = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+            items.Add(m.base().AsWidget())
+            meterWidgets = items.Clone()
+        } else {
+            if bus.IsNull() {
+                if !self.MasterLeft().base().GetParent().IsNone() {
+                    values.Must(values.Must(self.MasterLeft().base().GetParent()).AsBox()).Remove(self.MasterLeft().base())
+                }
+                if !self.MasterRight().base().GetParent().IsNone() {
+                    values.Must(values.Must(self.MasterRight().base().GetParent()).AsBox()).Remove(self.MasterRight().base())
+                }
+                const items = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+                items.Add(self.MasterLeft().base().AsWidget())
+                items.Add(self.MasterRight().base().AsWidget())
+                meterWidgets = items.Clone()
+            } else {
+                meterWidgets = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+            }
+        }
+        const fader = cs.AddFader(volume.At(self.Ctl().Playhead()), meterWidgets)
+        const owner3 = self.Clone()
+        const id3 = strings.Copy(id)
+        const volume2 = volume.Clone()
+        discard fader.OnValueChanged(fn() void capture($owner3, $id3, $volume2, fader) {
+            owner3.Ctl().Project().CheckpointOnce(id3 + "vol", i18n.TrIn("singularity-montage", "Volume"))
+            owner3.Write(volume2, fader.GetValue())
+            owner3.Ctl().Project().Commit()
+        })
+        const toggles = cs.AddToggleRow()
+        if !track.IsNull() {
+            const mute = ChannelStripToggle(toggles, "M", i18n.TrIn("singularity-montage", "Mute"), "mute", track.Muted())
+            const owner4 = self.Clone()
+            const track2 = track.Clone()
+            discard mute.OnToggled(fn() void capture($owner4, $track2, mute) {
+                owner4.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Mute"))
+                track2.SetMuted(mute.GetActive())
+                owner4.Ctl().Project().Commit()
+            })
+            const solo = ChannelStripToggle(toggles, "S", i18n.TrIn("singularity-montage", "Solo"), "solo", track.Solo())
+            const owner5 = self.Clone()
+            const track3 = track.Clone()
+            discard solo.OnToggled(fn() void capture($owner5, $track3, solo) {
+                owner5.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Solo"))
+                track3.SetSolo(solo.GetActive())
+                owner5.Ctl().Project().Commit()
+            })
+            const routes = cells.Texts()
+            const routeIds = cells.Texts()
+            routes.Add(i18n.TrIn("singularity-montage", "Master"))
+            routeIds.Add("master")
+            for b in self.Ctl().Seq().Buses().Items() {
+                routes.Add(b.Name())
+                routeIds.Add(b.IdValue())
+            }
+            const track4 = track.Clone()
+            const routeIds2 = routeIds.Clone()
+            const owner6 = self.Clone()
+            discard cs.AddMenu(routes.Copy(), numeric.MaxInt(0, routeIds.IndexOf(track.Bus())), i18n.TrIn("singularity-montage", "Output"), NewPicked(fn(i i32) void capture($track4, $routeIds2, $owner6) {
+                if strings.Equal(track4.Bus(), routeIds2.At(i)) return
+                owner6.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Route"))
+                track4.SetBus(routeIds2.At(i))
+                owner6.Ctl().Project().Commit()
+            }))
+            const roles = cells.TextsOf(["", "dialogue", "music", "effects"])
+            var roleIndex = 0
+            for i in range(0, 4, 1) {
+                if roles.At(i) == track.Role() {
+                    roleIndex = i
+                }
+            }
+            const track5 = track.Clone()
+            const roles2 = roles.Clone()
+            const owner7 = self.Clone()
+            discard cs.AddMenu(cells.TextsOf([i18n.TrIn("singularity-montage", "No Role"), i18n.TrIn("singularity-montage", "Dialogue"), i18n.TrIn("singularity-montage", "Music"), i18n.TrIn("singularity-montage", "Effects")]), roleIndex, i18n.TrIn("singularity-montage", "Role for automatic ducking"), NewPicked(fn(i i32) void capture($track5, $roles2, $owner7) {
+                if strings.Equal(track5.Role(), roles2.At(i)) return
+                owner7.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Track Role"))
+                track5.SetRole(roles2.At(i))
+                owner7.Ctl().Project().Commit()
+            }))
+        }
+        return cs.base().AsWidget()
+    }
+
+    fn Write(self, v keyframes.AnimatedValue, valueValue f64) void {
+        if self.Automation() && self.Ctl().Program().Playing() {
+            v.SetKey(self.Ctl().Program().Position(), valueValue, keyframes.Interpolation.Linear)
+        } else {
+            v.SetAt(self.Ctl().Program().Position(), valueValue)
+        }
+    }
+
+    fn Clear(self, b sit.Box) void {
+        var x Option<sit.WidgetRef> = .None
+        while true {
+            x = b.GetFirstChild()
+            if !(!x.IsNone()) break
+            b.Remove(values.Must(x))
+        }
+    }
+
+    fn Rebuild(self) void {
+        if self.Ctl().Program().Playing() && self.Automation() return
+        self.Clear(self.Strips())
+        self.Meters().Clear()
+        for t in self.Ctl().Seq().TracksOf(montage.TrackKind.Audio).Items() {
+            self.Strips().Append(self.Strip("track:" + t.IdValue(), t.Name(), t.Volume(), t.Pan(), t, montage.NoBus()))
+        }
+        for b in self.Ctl().Seq().Buses().Items() {
+            self.Strips().Append(self.Strip("bus:" + b.IdValue(), b.Name(), b.Volume(), b.Pan(), montage.NoTrack(), b))
+        }
+        const dummyPan = keyframes.NewAnimatedValue(0.0)
+        const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+        spacer.SetHexpand(true)
+        self.Strips().Append(spacer)
+        const master = self.Strip("master", i18n.TrIn("singularity-montage", "Master"), self.Ctl().Seq().MasterVolume(), dummyPan, montage.NoTrack(), montage.NoBus())
+        master.AddCssClass("master")
+        self.Strips().Append(master)
+        self.Clear(self.Details())
+        const effects = values.NewVar<cells.List<montage.Effect>>(cells.NullList<montage.Effect>(), fn(value cells.List<montage.Effect>) cells.List<montage.Effect> { value.Clone() })
+        var title = ""
+        if strings.StartsWith(self.Selected(), "track:") {
+            const t2 = self.Ctl().Seq().Track(cells.Substring(self.Selected(), 6, -1))
+            if !t2.IsNull() {
+                effects.Set(t2.Effects())
+                title = t2.Name()
+            }
+        } else {
+            if strings.StartsWith(self.Selected(), "bus:") {
+                const b2 = self.Ctl().Seq().Bus(cells.Substring(self.Selected(), 4, -1))
+                if !b2.IsNull() {
+                    effects.Set(b2.Effects())
+                    title = b2.Name()
+                }
+            } else {
+                if self.Selected() == "master" {
+                    effects.Set(self.Ctl().Seq().MasterEffects())
+                    title = i18n.TrIn("singularity-montage", "Master")
+                }
+            }
+        }
+        if effects.Get().IsNull() return
+        const group = sinty.NewPreferencesGroup("")
+        group.SetTitle(i18n.Fill1(i18n.TrIn("singularity-montage", "%s Effects"), title))
+        for item in effects.Get().Items() {
+            const e = item.Clone()
+            const info = montage.CatalogFind(e.Type())
+            if info.IsNull() continue
+            const exp = sinty.NewExpanderRow(info.Label(), "", "")
+            for spec in info.Params().Items() {
+                const sp = spec.Clone()
+                const e2 = e.Clone()
+                const sp2 = sp.Clone()
+                const owner = self.Clone()
+                exp.AddRow(NewParamRow(self.Ctl(), e.IdValue() + sp.Name(), sp.Label(), sp, NewValueSource(fn() keyframes.AnimatedValue capture($e2, $sp2) {
+                    e2.Params().Ensure(sp2.Name(), sp2.Fallback())
+                }), NewKeySource(fn() i64 capture($owner) {
+                    owner.Ctl().Program().Position()
+                })).base().AsWidget())
+            }
+            if e.Type() == "audio.eq" {
+                const curve = sit.NewDrawingArea()
+                curve.SetSizeRequest(-1, 90)
+                const owner = self.Clone()
+                const e2 = e.Clone()
+                curve.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, cw i32, ch i32) void capture($owner, $e2) {
+                    owner.DrawEq(cr, cw, ch, e2)
+                })
+                exp.AddRow(curve)
+            }
+            const owner = self.Clone()
+            const effects2 = effects.Clone()
+            const e2 = e.Clone()
+            exp.AddRow(Remove(i18n.TrIn("singularity-montage", "Remove Effect"), NewAction(fn() void capture($owner, $effects2, $e2) {
+                owner.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Remove Effect"))
+                discard effects2.Get().Remove(e2)
+                owner.Ctl().Project().Commit()
+            })).AsWidget())
+            group.AddRow(exp.AsWidget())
+        }
+        const add = sit.NewMenuButton()
+        add.SetLabel(i18n.TrIn("singularity-montage", "Add Effect"))
+        add.SetValign(sit.Align.Center)
+        const pop = sit.NewPopover()
+        const list = sit.NewBox(sit.Orientation.Vertical, 2)
+        list.SetMarginEnd(6)
+        list.SetMarginStart(list.GetMarginEnd())
+        list.SetMarginBottom(list.GetMarginStart())
+        list.SetMarginTop(list.GetMarginBottom())
+        for info in montage.CatalogAll().Items() {
+            if !info.Audio() continue
+            const item2 = info.Clone()
+            const b2 = sit.NewButtonWithLabel(info.Label())
+            b2.AddCssClass("flat")
+            const owner = self.Clone()
+            const effects2 = effects.Clone()
+            const item22 = item2.Clone()
+            discard b2.OnClicked(fn() void capture(pop, $owner, $effects2, $item22) {
+                pop.Popdown()
+                owner.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Add Effect"))
+                effects2.Get().Add(item22.Create())
+                owner.Ctl().Project().Commit()
+            })
+            list.Append(b2)
+        }
+        pop.SetChild(list)
+        add.SetPopover(pop)
+        group.AddHeaderSuffix(add)
+        if effects.Get().Size() == 0 {
+            group.SetDescription(i18n.TrIn("singularity-montage", "No effects on this channel."))
+        }
+        self.Details().Append(group.AsWidget())
+    }
+
+    fn DrawEq(self, cr sit.Canvas, w i32, h i32, e montage.Effect) void {
+        cr.SetSourceRgb(0.08, 0.08, 0.09)
+        cr.Paint()
+        const proc = sounds.NewEqualizer(48000.0, 2)
+        const p = e.Params()
+        const k = self.Ctl().Program().Position()
+        const hp = p.GetValue("highpass", k, 0.0)
+        const lp = p.GetValue("lowpass", k, 0.0)
+        if hp > 0.0 {
+            proc.Bands().Add(sounds.NewEqBand(sounds.FilterType.HighPass, hp, 0.0, 0.707))
+        }
+        proc.Bands().Add(sounds.NewEqBand(sounds.FilterType.LowShelf, p.GetValue("low-freq", k, 120.0), p.GetValue("low-gain", k, 0.0), 0.707))
+        proc.Bands().Add(sounds.NewEqBand(sounds.FilterType.Peak, p.GetValue("mid-freq", k, 1000.0), p.GetValue("mid-gain", k, 0.0), p.GetValue("mid-q", k, 1.0)))
+        proc.Bands().Add(sounds.NewEqBand(sounds.FilterType.HighShelf, p.GetValue("high-freq", k, 8000.0), p.GetValue("high-gain", k, 0.0), 0.707))
+        if lp > 0.0 {
+            proc.Bands().Add(sounds.NewEqBand(sounds.FilterType.LowPass, lp, 0.0, 0.707))
+        }
+        proc.Update()
+        cr.SetSourceRgba(1.0, 1.0, 1.0, 0.15)
+        cr.MoveTo(0.0, f64.From(h) / 2.0)
+        cr.LineTo(f64.From(w), f64.From(h) / 2.0)
+        cr.Stroke()
+        cr.SetSourceRgb(1.0, 0.8, 0.3)
+        cr.SetLineWidth(2.0)
+        for x in range(0, w + 1, 1) {
+            const f = 20.0 * numeric.Pow(1000.0, f64.From(x) / f64.From(w))
+            const db = numeric.Clamp(proc.ResponseDb(f), -24.0, 24.0)
+            const y = f64.From(h) / 2.0 - db / 24.0 * f64.From(h) / 2.0
+            if x == 0 {
+                cr.MoveTo(f64.From(x), y)
+            } else {
+                cr.LineTo(f64.From(x), y)
+            }
+        }
+        cr.Stroke()
+    }
+}
+
+fn NoMixerPanel() MixerPanel { MixerPanel { native = .None cell = cells.NullCell<mixerPanelData>() } }
+
+fn mixerPanelFields() mixerPanelData {
+
+    mixerPanelData {
+        w = NoMontageWindow()
+        ctl = NoController()
+        strips = .Some(sit.NewBox(sit.Orientation.Horizontal, 0))
+        details = .Some(sit.NewBox(sit.Orientation.Vertical, 12))
+        meters = cells.TextMap<Meter>(fn(value Meter) Meter { value.Clone() })
+        masterLeft = NewMeter()
+        masterRight = NewMeter()
+        loudnessRow = .None
+        automation = false
+        selected = ""
+        timer = 0
+    }
+}
+
+fn freshMixerPanel() MixerPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    MixerPanel { native = .Some(base) cell = cells.NewCell(mixerPanelFields()) }
+}
+
+fn NewMixerPanel(w MontageWindow) MixerPanel {
+    const made = freshMixerPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.SetW(w.Clone())
+    made.SetCtl(w.Ctl())
+    const group = sinty.NewPreferencesGroup("")
+    group.SetTitle(i18n.TrIn("singularity-montage", "Mixer"))
+    const hscroll = sit.NewScrolledWindow()
+    const policy = hscroll.GetPolicy()
+    hscroll.SetPolicy(policy.HscrollbarPolicy, sit.PolicyType.Never)
+    hscroll.SetPropagateNaturalHeight(true)
+    hscroll.SetChild(made.Strips())
+    group.AddRow(hscroll)
+    const auto = sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Write Automation"), i18n.TrIn("singularity-montage", "Fader moves during playback write keyframes"), false)
+    const owner = made.Clone()
+    discard auto.Switch.OnNotify("active", fn() void capture($owner, auto) {
+        owner.SetAutomation(auto.GetActive())
+    })
+    group.AddRow(auto.AsWidget())
+    made.base().Append(group.AsWidget())
+    const loud = sinty.NewPreferencesGroup("")
+    loud.SetTitle(i18n.TrIn("singularity-montage", "Loudness"))
+    made.SetLoudnessRow(sinty.NewActionRow(i18n.TrIn("singularity-montage", "Measured"), i18n.TrIn("singularity-montage", "Play the sequence to measure its loudness")))
+    loud.AddRow(made.LoudnessRow().AsWidget())
+    const targets = samples.DoublesOf([-14.0, -16.0, -23.0, -24.0])
+    var targetIndex = 0
+    for i in range(0, 4, 1) {
+        if targets.At(i) == made.Ctl().Seq().LoudnessTarget() {
+            targetIndex = i
+        }
+    }
+    const owner2 = made.Clone()
+    const targets2 = targets.Clone()
+    loud.AddRow(Choice(i18n.TrIn("singularity-montage", "Export Target"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Web and Social, -14 LUFS"), i18n.TrIn("singularity-montage", "Podcast, -16 LUFS"), i18n.TrIn("singularity-montage", "Broadcast EBU R128, -23 LUFS"), i18n.TrIn("singularity-montage", "Broadcast ATSC A/85, -24 LUFS")]), targetIndex, NewIndexChanged(fn(i i32) void capture($owner2, $targets2) {
+        owner2.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Loudness Target"))
+        owner2.Ctl().Seq().SetLoudnessTarget(targets2.At(i))
+        owner2.Ctl().Project().Commit()
+    })).AsWidget())
+    const w2 = w.Clone()
+    loud.AddRow(Action(i18n.TrIn("singularity-montage", "Match Clip Loudness"), .Some(i18n.TrIn("singularity-montage", "Bring the selected audio clips to the export target")), NewAction(fn() void capture($w2) {
+        values.Must(w2.base().Window.AsApplicationWindow()).ActivateAction("normalize", .None)
+    })).AsWidget())
+    made.base().Append(loud.AsWidget())
+    const tools = sinty.NewPreferencesGroup("")
+    tools.SetTitle(i18n.TrIn("singularity-montage", "Sound"))
+    const w3 = w.Clone()
+    tools.AddRow(Action(i18n.TrIn("singularity-montage", "Duck Music"), .Some(i18n.TrIn("singularity-montage", "Lower music clips while dialogue plays")), NewAction(fn() void capture($w3) {
+        values.Must(w3.base().Window.AsApplicationWindow()).ActivateAction("auto-duck", .None)
+    })).AsWidget())
+    const w4 = w.Clone()
+    tools.AddRow(Action(i18n.TrIn("singularity-montage", "Record Voiceover"), .Some(i18n.TrIn("singularity-montage", "Record from the microphone at the playhead")), NewAction(fn() void capture($w4) {
+        values.Must(w4.base().Window.AsApplicationWindow()).ActivateAction("record", .None)
+    })).AsWidget())
+    const w5 = w.Clone()
+    tools.AddRow(Action(i18n.TrIn("singularity-montage", "Edit Sound in Wave"), .Some(i18n.TrIn("singularity-montage", "Mix the sequence in Wave and bring it back")), NewAction(fn() void capture($w5) {
+        values.Must(w5.base().Window.AsApplicationWindow()).ActivateAction("sound-in-wave", .None)
+    })).AsWidget())
+    made.base().Append(tools.AsWidget())
+    made.base().Append(made.Details())
+    const owner3 = made.Clone()
+    discard made.Ctl().Project().OnChanged(fn() void capture($owner3) {
+        if owner3.base().GetMapped() {
+            owner3.Rebuild()
+        }
+    })
+    const owner5 = made.Clone()
+    discard made.base().OnMap(fn() void capture($owner5) {
+        owner5.Rebuild()
+        const owner4 = owner5.Clone()
+        SetMixerPanelTimer(sit.AddTimeout(0, 50, fn() bool capture($owner4) { owner4.UpdateMeters() }))
+    })
+    discard made.base().OnUnmap(fn() void {
+        if Timer() != 0 {
+            discard sit.RemoveSource(Timer())
+        }
+        SetMixerPanelTimer(0)
+    })
+    made
+}

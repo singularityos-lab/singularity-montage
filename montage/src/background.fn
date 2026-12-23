@@ -1,0 +1,479 @@
+package montage
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct proxyManagerProgress {
+    mediaId String
+    fraction f64
+}
+
+struct proxyManagerFinished {
+    mediaId String
+    ok bool
+    error Option<String>
+}
+
+struct proxyManagerData {
+    project Project
+    waiting cells.List<String>
+    running bool
+    stopFlag i32
+    maxHeight i32
+    progressEvent cells.Signal<proxyManagerProgress>
+    finishedEvent cells.Signal<proxyManagerFinished>
+}
+
+struct ProxyManager implements cells.Handle<ProxyManager> {
+    cell cells.Cell<proxyManagerData>
+
+    fn Clone(self) ProxyManager { ProxyManager { cell = self.cell.Clone() } }
+
+    fn Same(self, other ProxyManager) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Project(self) Project { cells.Read(self.cell, fn(data proxyManagerData) Project { data.project.Clone() }) }
+
+    fn SetProject(self, value Project) void { self.cell.Edit(fn(&data proxyManagerData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Waiting(self) cells.List<String> { cells.Read(self.cell, fn(data proxyManagerData) cells.List<String> { data.waiting.Clone() }) }
+
+    fn SetWaiting(self, value cells.List<String>) void { self.cell.Edit(fn(&data proxyManagerData) void capture(value) { data.waiting = value.Clone() }) }
+
+    fn Running(self) bool { cells.Read(self.cell, fn(data proxyManagerData) bool { data.running }) }
+
+    fn SetRunning(self, value bool) void { self.cell.Edit(fn(&data proxyManagerData) void capture(value) { data.running = value }) }
+
+    fn StopFlag(self) i32 { cells.Read(self.cell, fn(data proxyManagerData) i32 { data.stopFlag }) }
+
+    fn SetStopFlag(self, value i32) void { self.cell.Edit(fn(&data proxyManagerData) void capture(value) { data.stopFlag = value }) }
+
+    fn MaxHeight(self) i32 { cells.Read(self.cell, fn(data proxyManagerData) i32 { data.maxHeight }) }
+
+    fn SetMaxHeight(self, value i32) void { self.cell.Edit(fn(&data proxyManagerData) void capture(value) { data.maxHeight = value }) }
+
+    fn OnProgress(self, $handler fn(String, f64) void) u64 { cells.Read(self.cell, fn(data proxyManagerData) cells.Signal<proxyManagerProgress> { data.progressEvent.Clone() }).Connect(fn(value proxyManagerProgress) void capture($handler) { handler(value.mediaId, value.fraction) }) }
+
+    fn EmitProgress(self, mediaId String, fraction f64) void { cells.Read(self.cell, fn(data proxyManagerData) cells.Signal<proxyManagerProgress> { data.progressEvent.Clone() }).Emit(proxyManagerProgress { mediaId = strings.Copy(mediaId) fraction = fraction }) }
+
+    fn ForgetProgress(self, id u64) void { cells.Read(self.cell, fn(data proxyManagerData) cells.Signal<proxyManagerProgress> { data.progressEvent.Clone() }).Disconnect(id) }
+
+    fn OnFinished(self, $handler fn(String, bool, Option<String>) void) u64 { cells.Read(self.cell, fn(data proxyManagerData) cells.Signal<proxyManagerFinished> { data.finishedEvent.Clone() }).Connect(fn(value proxyManagerFinished) void capture($handler) { handler(value.mediaId, value.ok, value.error) }) }
+
+    fn EmitFinished(self, mediaId String, ok bool, error Option<String>) void { cells.Read(self.cell, fn(data proxyManagerData) cells.Signal<proxyManagerFinished> { data.finishedEvent.Clone() }).Emit(proxyManagerFinished { mediaId = strings.Copy(mediaId) ok = ok error = cells.CopyOption(error) }) }
+
+    fn ForgetFinished(self, id u64) void { cells.Read(self.cell, fn(data proxyManagerData) cells.Signal<proxyManagerFinished> { data.finishedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data proxyManagerData) cells.Signal<proxyManagerProgress> { data.progressEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data proxyManagerData) cells.Signal<proxyManagerFinished> { data.finishedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn NeedsProxy(self, m MediaItem, threshold i32) bool {
+        if m.Kind() != "file" || !m.HasVideo() || m.Still() return false
+        return m.Height() > threshold || m.VariableRate() || m.Depth() > 8
+    }
+
+    fn Request(self, m MediaItem) void {
+        if m.Kind() != "file" || !m.HasVideo() || m.Still() return
+        if m.ProxyState() == "ready" && m.ProxyUri() != "" && platform.FileForUri(m.ProxyUri()).QueryExists() return
+        if self.Waiting().Contains(m.IdValue()) return
+        m.SetProxyState("queued")
+        self.Waiting().Add(m.IdValue())
+        self.Project().EmitMediaChanged()
+        self.Next()
+    }
+
+    fn Stop(self) void {
+        unported("engine_background:35", "function GLib.AtomicInt.set")
+    }
+
+    fn Next(self) void {
+        if self.Running() || self.Waiting().Size() == 0 return
+        const id = self.Waiting().RemoveAt(0)
+        const m = self.Project().FindMedia(id)
+        if m.IsNull() {
+            self.Next()
+            return
+        }
+        self.SetRunning(true)
+        m.SetProxyState("running")
+        self.Project().EmitMediaChanged()
+        const uri = m.Uri()
+        const fpsN = m.FpsN()
+        const fpsD = m.FpsD()
+        const h = numeric.MinInt(self.MaxHeight(), m.Height()) & (~1)
+        const w = values.IntOfF64(numeric.Round(f64.From(m.Width()) * f64.From(h) / f64.From(numeric.MaxInt(1, m.Height())))) & (~1)
+        const audio = m.HasAudio()
+        const duration = m.Duration()
+        const outPath = values.JoinPath([ProxyManagerProxyDir(), platform.ComputeForText(platform.ChecksumType.Sha1, uri) + "-" + format.I32(h) + "p.mkv"])
+        const owner = self.Clone()
+        const uri2 = strings.Copy(uri)
+        const outPath2 = strings.Copy(outPath)
+        const id2 = strings.Copy(id)
+        fibers.Start(fn() void capture($owner, $uri2, $outPath2, w, h, fpsN, fpsD, audio, duration, $id2) {
+            unported("engine_background:57", "function Posix.setpriority")
+            var error Option<String> = .None
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = owner.Generate(uri2, outPath2, w, h, fpsN, fpsD, audio, duration, id2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    error = .Some(strings.Copy(e.Message))
+                }
+                None: {}
+            }
+            if true {
+                owner.SetRunning(false)
+                const item = owner.Project().FindMedia(id2)
+                if !item.IsNull() {
+                    item.SetProxyState("ready" if error.IsNone() else "failed")
+                    if error.IsNone() {
+                        item.SetProxyUri(platform.FileForPath(outPath2).GetUri())
+                    }
+                    owner.Project().EmitMediaChanged()
+                    owner.Project().Commit()
+                }
+                owner.EmitFinished(id2, error.IsNone(), error)
+                owner.Next()
+            }
+            return
+        })
+    }
+
+    fn Generate(self, uri String, outPath String, w i32, h i32, fpsN i32, fpsD i32, audio bool, duration i64, id String) Result<bool, values.Fault> {
+        discard values.MakeDirectories(values.DirectoryName(outPath))
+        const tmp = outPath + ".part"
+        const desc = cells.NewWriter()
+        desc.Append("uridecodebin name=d uri=\"" + values.Replaced(uri, "\"", "%22") + "\" ")
+        desc.Append("d. ! queue ! videoconvert ! videoscale ! videorate ! video/x-raw,format=RGB,width=" + format.I32(w) + ",height=" + format.I32(h) + ",pixel-aspect-ratio=1/1,framerate=" + format.I32(fpsN) + "/" + format.I32(fpsD) + " ! jpegenc quality=85 ! queue ! mux.video_%u ")
+        if audio {
+            desc.Append("d. ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=2 ! queue ! mux.audio_%u ")
+        }
+        desc.Append("matroskamux name=mux ! filesink location=\"" + tmp + "\"")
+        const pipeline = unported("engine_background:88", "cast from Gst.Element? to Gst.Pipeline")
+        unported("engine_background:89", "call Gst.Element.set_state on Gst.Pipeline")
+        const bus = unported("engine_background:90", "call Gst.Pipeline.get_bus on Gst.Pipeline")
+        var failure Option<String> = .None
+        while true {
+            if unported("engine_background:93", "function GLib.AtomicInt.get") != 0 {
+                failure = .Some(i18n.TrIn("singularity-montage", "Proxy generation stopped."))
+                break
+            }
+            const msg = unported("engine_background:97", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+            var pos i64 = 0
+            if duration > 0 && unported("engine_background:99", "call Gst.Element.query_position on Gst.Pipeline") {
+                const f = values.RealOfI64(pos) / values.RealOfI64(duration)
+                const owner = self.Clone()
+                const id2 = strings.Copy(id)
+                discard sit.AddIdle(200, fn() bool capture($owner, $id2, f) {
+                    owner.EmitProgress(id2, numeric.Clamp(f, 0.0, 1.0))
+                    return false
+                })
+            }
+            if msg.IsNone() continue
+            if unported("engine_background:107", "member Gst.Message.type of Gst.Message?").Same(unported("engine_background:107", "enum value Gst.MessageType.ERROR")) {
+                var e = values.NoFault()
+                var debug Option<String> = .None
+                unported("engine_background:110", "call Gst.Message.parse_error on Gst.Message?")
+                failure = .Some(strings.Copy(e.Message))
+            }
+            break
+        }
+        unported("engine_background:115", "call Gst.Element.set_state on Gst.Pipeline")
+        if !failure.IsNone() {
+            discard values.RemoveFile(tmp)
+            return .Err(values.NewFault("GLib.IOError.FAILED", cells.OrEmpty(failure)))
+        }
+        if values.RenameFile(tmp, outPath) != 0 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "Couldn't store the proxy file.")))
+        }
+        .Ok(true)
+    }
+}
+
+fn NoProxyManager() ProxyManager { ProxyManager { cell = cells.NullCell<proxyManagerData>() } }
+
+fn proxyManagerFields() proxyManagerData {
+
+    proxyManagerData {
+        project = NoProject()
+        waiting = cells.Texts()
+        running = false
+        stopFlag = 0
+        maxHeight = 540
+        progressEvent = cells.NewSignal<proxyManagerProgress>()
+        finishedEvent = cells.NewSignal<proxyManagerFinished>()
+    }
+}
+
+fn freshProxyManager() ProxyManager {
+
+    ProxyManager { cell = cells.NewCell(proxyManagerFields()) }
+}
+
+fn NewProxyManager(project Project) ProxyManager {
+    const made = freshProxyManager()
+    made.SetProject(project.Clone())
+    made
+}
+
+fn ProxyManagerProxyDir() String {
+    return values.JoinPath([values.UserCacheDirectory(), "singularity-montage", "proxies"])
+}
+
+struct prerenderData {
+    project Project
+    cache FrameCache
+    scale f64
+    enabled bool
+    heavyStarts cells.List<i64>
+    heavyEnds cells.List<i64>
+    done cells.Set<i64>
+    timer u32
+    generation i32
+    worker Unported_GLib_Thread_void___
+    mutex i32
+    heldUntil i64
+    updatedEvent cells.Signal<bool>
+}
+
+struct Prerender implements cells.Handle<Prerender> {
+    cell cells.Cell<prerenderData>
+
+    fn Clone(self) Prerender { Prerender { cell = self.cell.Clone() } }
+
+    fn Same(self, other Prerender) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Project(self) Project { cells.Read(self.cell, fn(data prerenderData) Project { data.project.Clone() }) }
+
+    fn SetProject(self, value Project) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Cache(self) FrameCache { cells.Read(self.cell, fn(data prerenderData) FrameCache { data.cache.Clone() }) }
+
+    fn SetCache(self, value FrameCache) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.cache = value.Clone() }) }
+
+    fn Scale(self) f64 { cells.Read(self.cell, fn(data prerenderData) f64 { data.scale }) }
+
+    fn SetScale(self, value f64) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.scale = value }) }
+
+    fn Enabled(self) bool { cells.Read(self.cell, fn(data prerenderData) bool { data.enabled }) }
+
+    fn SetEnabled(self, value bool) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.enabled = value }) }
+
+    fn HeavyStarts(self) cells.List<i64> { cells.Read(self.cell, fn(data prerenderData) cells.List<i64> { data.heavyStarts.Clone() }) }
+
+    fn SetHeavyStarts(self, value cells.List<i64>) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.heavyStarts = value.Clone() }) }
+
+    fn HeavyEnds(self) cells.List<i64> { cells.Read(self.cell, fn(data prerenderData) cells.List<i64> { data.heavyEnds.Clone() }) }
+
+    fn SetHeavyEnds(self, value cells.List<i64>) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.heavyEnds = value.Clone() }) }
+
+    fn Done(self) cells.Set<i64> { cells.Read(self.cell, fn(data prerenderData) cells.Set<i64> { data.done.Clone() }) }
+
+    fn SetDone(self, value cells.Set<i64>) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.done = value.Clone() }) }
+
+    fn Timer(self) u32 { cells.Read(self.cell, fn(data prerenderData) u32 { data.timer }) }
+
+    fn SetTimer(self, value u32) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.timer = value }) }
+
+    fn Generation(self) i32 { cells.Read(self.cell, fn(data prerenderData) i32 { data.generation }) }
+
+    fn SetGeneration(self, value i32) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.generation = value }) }
+
+    fn Worker(self) Unported_GLib_Thread_void___ { cells.Read(self.cell, fn(data prerenderData) Unported_GLib_Thread_void___ { data.worker }) }
+
+    fn SetWorker(self, value Unported_GLib_Thread_void___) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.worker = value }) }
+
+    fn Mutex(self) i32 { cells.Read(self.cell, fn(data prerenderData) i32 { data.mutex }) }
+
+    fn SetMutex(self, value i32) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.mutex = value }) }
+
+    fn HeldUntil(self) i64 { cells.Read(self.cell, fn(data prerenderData) i64 { data.heldUntil }) }
+
+    fn SetHeldUntil(self, value i64) void { self.cell.Edit(fn(&data prerenderData) void capture(value) { data.heldUntil = value }) }
+
+    fn OnUpdated(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data prerenderData) cells.Signal<bool> { data.updatedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitUpdated(self) void { cells.Read(self.cell, fn(data prerenderData) cells.Signal<bool> { data.updatedEvent.Clone() }).Emit(true) }
+
+    fn ForgetUpdated(self, id u64) void { cells.Read(self.cell, fn(data prerenderData) cells.Signal<bool> { data.updatedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data prerenderData) cells.Signal<bool> { data.updatedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Schedule(self) void {
+        if !self.Enabled() return
+        unported("engine_background:166", "function GLib.AtomicInt.inc")
+        if self.Timer() != 0 {
+            discard sit.RemoveSource(self.Timer())
+        }
+        const owner = self.Clone()
+        self.SetTimer(sit.AddTimeout(0, 1500, fn() bool capture($owner) {
+            owner.SetTimer(0)
+            owner.Start()
+            return false
+        }))
+    }
+
+    fn Stop(self) void {
+        unported("engine_background:176", "function GLib.AtomicInt.inc")
+        if self.Timer() != 0 {
+            discard sit.RemoveSource(self.Timer())
+        }
+        self.SetTimer(0)
+        self.Release()
+    }
+
+    fn Release(self) void {
+        if self.Worker().IsNone() return
+        const old = self.Worker()
+        self.SetWorker(.None)
+        fibers.Start(fn() void capture(old) {
+            unported("engine_background:187", "call GLib.Thread.join on GLib.Thread<void*>?")
+            return
+        })
+    }
+
+    fn Hold(self) void {
+        discard 0
+        self.SetHeldUntil(values.MonotonicMicros() + 400000)
+        discard 0
+    }
+
+    fn Held(self) bool {
+        discard 0
+        const r = values.MonotonicMicros() < self.HeldUntil()
+        discard 0
+        return r
+    }
+
+    fn DoneMask(self, start i64, end i64, frame i64) cells.List<bool> {
+        const n = values.IntOfI64(values.MaxLong(0, (end - start + frame - 1) / frame))
+        const mask = values.FlagsFilled(n, false)
+        discard 0
+        for i in range(0, n, 1) {
+            mask.Set(i, self.Done().Has(start + i64.From(i) * frame))
+        }
+        discard 0
+        return mask.Copy()
+    }
+
+    fn IsDone(self, frameTime i64) bool {
+        discard 0
+        const r = self.Done().Has(frameTime)
+        discard 0
+        return r
+    }
+
+    fn Start(self) void {
+        self.Release()
+        const snap = self.Project().Duplicate()
+        const seq = snap.Sequence()
+        const gen = unported("engine_background:225", "function GLib.AtomicInt.get")
+        const starts = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const ends = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const frame = seq.Frame()
+        var runStart i64 = -1
+        var t i64 = 0
+        while t < seq.Duration() {
+            const h = PrerenderHeavy(snap, seq, t)
+            if h && runStart < 0 {
+                runStart = t
+            }
+            if !h && runStart >= 0 {
+                starts.Add(runStart)
+                ends.Add(t)
+                runStart = -1
+            }
+            t += frame
+        }
+        if runStart >= 0 {
+            starts.Add(runStart)
+            ends.Add(seq.Duration())
+        }
+        self.SetHeavyStarts(starts.Clone())
+        self.SetHeavyEnds(ends.Clone())
+        discard 0
+        self.Done().Clear()
+        discard 0
+        self.EmitUpdated()
+        if starts.Size() == 0 return
+        const proxies = snap.UseProxies()
+        self.SetWorker(.Some(unported("engine_background:251", "new GLib.Thread<void*> (GLib.Thread)")))
+    }
+}
+
+fn NoPrerender() Prerender { Prerender { cell = cells.NullCell<prerenderData>() } }
+
+fn prerenderFields() prerenderData {
+
+    prerenderData {
+        project = NoProject()
+        cache = NoFrameCache()
+        scale = 0.5
+        enabled = true
+        heavyStarts = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        heavyEnds = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        done = cells.LongSet()
+        timer = 0
+        generation = 0
+        worker = .None
+        mutex = 0
+        heldUntil = 0
+        updatedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshPrerender() Prerender {
+
+    Prerender { cell = cells.NewCell(prerenderFields()) }
+}
+
+fn NewPrerender(project Project, cache FrameCache) Prerender {
+    const made = freshPrerender()
+    made.SetProject(project.Clone())
+    made.SetCache(cache.Clone())
+    made
+}
+
+fn PrerenderHeavy(p Project, s Sequence, t i64) bool {
+    var layers = 0
+    for tr in s.Transitions().Items() {
+        const a = s.Clip(tr.FromClip())
+        const b = s.Clip(tr.ToClip())
+        const cut i64 = a.End() if !a.IsNull() else (b.Position() if !b.IsNull() else -1)
+        if cut < 0 continue
+        const start = tr.StartAt(cut)
+        if t >= start && t < start + tr.Duration() return true
+    }
+    for c in s.Clips().Items() {
+        const track = s.Track(c.Track())
+        if track.IsNull() || track.Kind() != TrackKind.Video || !track.Visible() || !c.Enabled() continue
+        if t < c.Position() || t >= c.End() continue
+        layers += 1
+        if c.Effects().Size() > 0 || c.Kind() != ClipKind.Media || c.SpeedChanged() || c.Params().Animated() return true
+    }
+    return layers > 1
+}

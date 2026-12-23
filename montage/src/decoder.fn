@@ -1,0 +1,550 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.media
+import sinty.numeric
+import sinty.samples
+import sinty.values
+import std.format
+import std.text as strings
+
+struct frameData {
+    pts i64
+    duration i64
+    width i32
+    height i32
+    wide bool
+    bytes values.Octets
+    words Words
+}
+
+/// One decoded picture: eight bits in Bytes, or sixteen in Words when Wide.
+struct Frame implements cells.Handle<Frame> {
+    cell cells.Cell<frameData>
+
+    fn Clone(self) Frame { Frame { cell = self.cell.Clone() } }
+
+    fn Same(self, other Frame) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Pts(self) i64 { cells.Read(self.cell, fn(data frameData) i64 { data.pts }) }
+
+    fn SetPts(self, value i64) void { self.cell.Edit(fn(&data frameData) void capture(value) { data.pts = value }) }
+
+    fn Duration(self) i64 { cells.Read(self.cell, fn(data frameData) i64 { data.duration }) }
+
+    fn SetDuration(self, value i64) void { self.cell.Edit(fn(&data frameData) void capture(value) { data.duration = value }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data frameData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data frameData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data frameData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data frameData) void capture(value) { data.height = value }) }
+
+    fn Wide(self) bool { cells.Read(self.cell, fn(data frameData) bool { data.wide }) }
+
+    fn SetWide(self, value bool) void { self.cell.Edit(fn(&data frameData) void capture(value) { data.wide = value }) }
+
+    fn Bytes(self) values.Octets { cells.Read(self.cell, fn(data frameData) values.Octets { data.bytes.Clone() }) }
+
+    fn SetBytes(self, value values.Octets) void { self.cell.Edit(fn(&data frameData) void capture(value) { data.bytes = value.Clone() }) }
+
+    fn Words(self) Words { cells.Read(self.cell, fn(data frameData) Words { data.words.Clone() }) }
+
+    fn SetWords(self, value Words) void { self.cell.Edit(fn(&data frameData) void capture(value) { data.words = value.Clone() }) }
+}
+
+fn NoFrame() Frame { Frame { cell = cells.NullCell<frameData>() } }
+
+fn NewFrame() Frame {
+    Frame { cell = cells.NewCell(frameData { pts = 0 duration = 0 width = 0 height = 0 wide = false bytes = values.NoOctets() words = NoWords() }) }
+}
+
+/// The running decoder of a reader: its pipeline and where the data comes out.
+struct openDecoder {
+    run runningPipeline
+    sink media.Element
+}
+
+struct videoReaderData {
+    uri String
+    width i32
+    height i32
+    wide bool
+    mediaDuration i64
+    overrides Option<String>
+    decoder Option<openDecoder>
+    current Frame
+    upcoming Frame
+    eos bool
+    broken bool
+    failure Option<String>
+    frameLength i64
+
+    fn drop(&self) void {
+        match self.decoder {
+            Some(_): discard openReaders(-1)
+            None: {}
+        }
+    }
+}
+
+/// Decodes the video of a file at one size and gives the frame shown at a time.
+struct VideoReader implements cells.Handle<VideoReader> {
+    cell cells.Cell<videoReaderData>
+
+    fn Clone(self) VideoReader { VideoReader { cell = self.cell.Clone() } }
+
+    fn Same(self, other VideoReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Uri(self) String { cells.Read(self.cell, fn(data videoReaderData) String { strings.Copy(data.uri) }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data videoReaderData) i32 { data.width }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data videoReaderData) i32 { data.height }) }
+
+    fn Wide(self) bool { cells.Read(self.cell, fn(data videoReaderData) bool { data.wide }) }
+
+    fn MediaDuration(self) i64 { cells.Read(self.cell, fn(data videoReaderData) i64 { data.mediaDuration }) }
+
+    fn SetMediaDuration(self, value i64) void { self.cell.Edit(fn(&data videoReaderData) void capture(value) { data.mediaDuration = value }) }
+
+    fn Overrides(self) Option<String> { cells.Read(self.cell, fn(data videoReaderData) Option<String> { cells.CopyOption(data.overrides) }) }
+
+    fn SetOverrides(self, value Option<String>) void { self.cell.Edit(fn(&data videoReaderData) void capture(value) { data.overrides = cells.CopyOption(value) }) }
+
+    fn Failure(self) Option<String> { cells.Read(self.cell, fn(data videoReaderData) Option<String> { cells.CopyOption(data.failure) }) }
+
+    fn current(self) Frame { cells.Read(self.cell, fn(data videoReaderData) Frame { data.current.Clone() }) }
+
+    fn setCurrent(self, value Frame) void { self.cell.Edit(fn(&data videoReaderData) void capture(value) { data.current = value.Clone() }) }
+
+    fn upcoming(self) Frame { cells.Read(self.cell, fn(data videoReaderData) Frame { data.upcoming.Clone() }) }
+
+    fn setUpcoming(self, value Frame) void { self.cell.Edit(fn(&data videoReaderData) void capture(value) { data.upcoming = value.Clone() }) }
+
+    fn eos(self) bool { cells.Read(self.cell, fn(data videoReaderData) bool { data.eos }) }
+
+    fn setEos(self, value bool) void { self.cell.Edit(fn(&data videoReaderData) void capture(value) { data.eos = value }) }
+
+    fn isOpen(self) bool { cells.Read(self.cell, fn(data videoReaderData) bool { data.decoder.IsSome() }) }
+
+    fn pipeline(self) Option<media.Element> { cells.Read(self.cell, fn(data videoReaderData) Option<media.Element> { decoderPipeline(data.decoder) }) }
+
+    fn sink(self) Option<media.Element> { cells.Read(self.cell, fn(data videoReaderData) Option<media.Element> { decoderSink(data.decoder) }) }
+
+    fn open(self) Result<bool, values.Fault> {
+        const threads = format.I32(numeric.MinInt(4, numeric.ProcessorCount()))
+        const sort = "RGBA64_LE" if self.Wide() else "RGBA"
+        const branch = "videoconvert n-threads=" + threads + " ! videoscale n-threads=" + threads + " add-borders=false ! video/x-raw,format=" + sort + ",width=" + format.I32(self.Width()) + ",height=" + format.I32(self.Height()) + ",pixel-aspect-ratio=1/1 ! appsink name=sink sync=false max-buffers=3 enable-last-sample=false"
+        const made = decoderFor(self.Uri(), branch, false, cells.OrEmpty(self.Overrides())) else fault { return .Err(fault) }
+        const whole = made.run.Pipeline.Share()
+        self.cell.Edit(fn(&data videoReaderData) void capture(var $made) { data.decoder = .Some($made) })
+        discard openReaders(1)
+        if !whole.SetState(.Paused) {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "The video decoder could not start.")))
+        }
+        const ready = waitReady(whole, 20000000) else fault { return .Err(fault) }
+        if !ready return .Err(values.NewFault("GLib.IOError.TIMED_OUT", i18n.TrIn("singularity-montage", "The video decoder did not answer in time.")))
+        match whole.Duration() {
+            Some(length): self.SetMediaDuration(length)
+            None: {}
+        }
+        discard whole.SetState(.Playing)
+        .Ok(true)
+    }
+
+    fn checkBus(self) Result<bool, values.Fault> {
+        const whole = self.pipeline() else { return .Ok(true) }
+        const problem = reportedProblem(whole) else { return .Ok(true) }
+        .Err(values.NewFault("Gst.StreamError", problem))
+    }
+
+    fn pull(self) Result<Frame, values.Fault> {
+        if self.eos() return .Ok(NoFrame())
+        const sink = self.sink() else { return .Ok(NoFrame()) }
+        const sample = sink.Pull(10 * media.MediaSecond()) else {
+            const done = self.checkBus() else fault { return .Err(fault) }
+            discard done
+            self.setEos(true)
+            return .Ok(NoFrame())
+        }
+        const f = NewFrame()
+        f.SetWidth(self.Width())
+        f.SetHeight(self.Height())
+        f.SetWide(self.Wide())
+        const pts = values.LongOfU64(sample.Pts())
+        const stream = values.LongOfU64(sample.StreamTime(sample.Pts()))
+        f.SetPts(stream if stream >= 0 else pts)
+        match sample.Picture() {
+            Some(shape): if shape.RateNum > 0 && shape.RateDen > 0 {
+                const length = values.LongOfF64(1000000000.0 * f64.From(shape.RateDen) / f64.From(shape.RateNum))
+                self.cell.Edit(fn(&data videoReaderData) void capture(length) { data.frameLength = length })
+            }
+            None: {}
+        }
+        const frameLength = cells.Read(self.cell, fn(data videoReaderData) i64 { data.frameLength })
+        const written = values.LongOfU64(sample.Duration())
+        f.SetDuration(written if written > 0 && written <= frameLength * 2 else frameLength)
+        const row = self.Width() * (8 if self.Wide() else 4)
+        const rows = self.Height()
+        const pixels = values.NewOctets(row * rows)
+        const whole = sample.WithData(fn(address u64, size u64) bool capture(pixels, row, rows) {
+            const stride = values.IntOfU64(size) / rows
+            if stride < row return false
+            // SAFETY: the sample lends rows lines of stride bytes and pixels has room for rows lines of row bytes.
+            unsafe { nativeRows(pointerCast<*u8>(pixels.Data()), pointerFromAddress<*const u8>(usize.From(address)), row, stride, rows) }
+            true
+        })
+        if !whole return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "Couldn't read a video frame.")))
+        if self.Wide() { f.SetWords(Words { Octets = pixels }) } else { f.SetBytes(pixels) }
+        .Ok(f)
+    }
+
+    fn seek(self, t i64) Result<bool, values.Fault> {
+        self.setEos(false)
+        self.setCurrent(NoFrame())
+        self.setUpcoming(NoFrame())
+        const whole = self.pipeline() else { return .Ok(true) }
+        if !whole.Seek(1.0, flushingSeek() | keyframeSeek(), values.MaxLong(0, t), -1) {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "Couldn't position the video.")))
+        }
+        .Ok(true)
+    }
+
+    /// The frame shown at a time of the media, none past its end. A reader that failed once keeps failing.
+    fn FrameAt(self, t i64) Result<Frame, values.Fault> {
+        if cells.Read(self.cell, fn(data videoReaderData) bool { data.broken }) {
+            return .Err(values.NewFault("GLib.IOError.FAILED", cells.Or(self.Failure(), i18n.TrIn("singularity-montage", "Couldn't decode the video."))))
+        }
+        const found = self.find(t) else fault {
+            const reason = strings.Copy(fault.Message)
+            self.cell.Edit(fn(&data videoReaderData) void capture(reason) {
+                data.broken = true
+                data.failure = .Some(strings.Copy(reason))
+            })
+            return .Err(fault)
+        }
+        .Ok(found)
+    }
+
+    fn find(self, t i64) Result<Frame, values.Fault> {
+        if !self.isOpen() {
+            const done = self.open() else fault { return .Err(fault) }
+            discard done
+        }
+        const shown = self.current()
+        if !shown.IsNull() && t >= shown.Pts() && t < shown.Pts() + shown.Duration() return .Ok(shown)
+        if shown.IsNull() || t < shown.Pts() || t > shown.Pts() + 2 * media.MediaSecond() {
+            if !shown.IsNull() || t > 0 {
+                const done = self.seek(t) else fault { return .Err(fault) }
+                discard done
+            }
+            const waiting = self.upcoming()
+            if waiting.IsNull() {
+                const got = self.pull() else fault { return .Err(fault) }
+                self.setCurrent(got)
+            } else {
+                self.setCurrent(waiting)
+            }
+            self.setUpcoming(NoFrame())
+            if self.current().IsNull() return .Ok(NoFrame())
+        }
+        while true {
+            const now = self.current()
+            if t < now.Pts() + now.Duration() return .Ok(now)
+            if self.upcoming().IsNull() {
+                const got = self.pull() else fault { return .Err(fault) }
+                self.setUpcoming(got)
+            }
+            const next = self.upcoming()
+            if next.IsNull() return .Ok(now)
+            self.setCurrent(next)
+            self.setUpcoming(NoFrame())
+        }
+        .Ok(NoFrame())
+    }
+
+    /// The frame after the one given last.
+    fn NextAfter(self, f Frame) Result<Frame, values.Fault> {
+        discard f
+        if self.upcoming().IsNull() {
+            const got = self.pull() else fault { return .Err(fault) }
+            self.setUpcoming(got)
+        }
+        .Ok(self.upcoming())
+    }
+
+    fn Close(self) void {
+        const gone = cells.Change<videoReaderData, Option<openDecoder>>(self.cell, fn(&data videoReaderData) Option<openDecoder> {
+            data.current = NoFrame()
+            data.upcoming = NoFrame()
+            replace data.decoder with .None
+        })
+        if gone.IsSome() { discard openReaders(-1) }
+    }
+}
+
+fn NoVideoReader() VideoReader { VideoReader { cell = cells.NullCell<videoReaderData>() } }
+
+fn NewVideoReader(uri String, width i32, height i32, wide bool) VideoReader {
+    VideoReader { cell = cells.NewCell(videoReaderData {
+        uri = strings.Copy(uri)
+        width = numeric.MaxInt(2, width & (~1))
+        height = numeric.MaxInt(2, height & (~1))
+        wide = wide
+        mediaDuration = -1
+        overrides = .None
+        decoder = .None
+        current = NoFrame()
+        upcoming = NoFrame()
+        eos = false
+        broken = false
+        failure = .None
+        frameLength = 33333333
+    }) }
+}
+
+/// How many video readers of the program are decoding.
+fn VideoReaderOpenCount() i32 { openReaders(0) }
+
+fn decoderPipeline(decoder Option<openDecoder>) Option<media.Element> {
+    match decoder {
+        Some(held): .Some(held.run.Pipeline.Share())
+        None: .None
+    }
+}
+
+fn decoderSink(decoder Option<openDecoder>) Option<media.Element> {
+    match decoder {
+        Some(held): .Some(held.sink.Share())
+        None: .None
+    }
+}
+
+/// Builds the decoder of a file with one branch for its first video or audio stream; the other streams go nowhere.
+fn decoderFor(uri String, branch String, audio bool, overrides String) Result<openDecoder, values.Fault> {
+    const whole = media.NewPipeline("") else { return .Err(missingDecoder()) }
+    const source = media.NewElement("uridecodebin") else { return .Err(missingDecoder()) }
+    discard source.SetText("uri", uri)
+    if overrides != "" { discard source.SetInner("keyframedec", "overrides", overrides) }
+    var made Option<media.Element> = .None
+    match media.ParseBin(branch) {
+        Ok(bin): made = .Some($bin)
+        Err(reason): return .Err(values.NewFault("Gst.ParseError", reason))
+    }
+    const bin = made else { return .Err(missingDecoder()) }
+    const sink = bin.Find("sink") else { return .Err(missingDecoder()) }
+    discard whole.Add(source)
+    discard whole.Add(bin)
+    if audio { discard whole.RoutePads(source, .None, .Some(bin.Share())) } else { discard whole.RoutePads(source, .Some(bin.Share()), .None) }
+    .Ok(openDecoder { run = runPipeline($whole) sink = sink })
+}
+
+fn missingDecoder() values.Fault { values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-montage", "GStreamer is missing uridecodebin.")) }
+
+struct audioReaderData {
+    uri String
+    rate i32
+    decoder Option<openDecoder>
+    buffer samples.Singles
+    buffered i32
+    bufferStart i64
+    eos bool
+    silent bool
+    firstAfterSeek bool
+}
+
+/// Decodes the sound of a file as stereo at one rate and gives it from any frame on.
+struct AudioReader implements cells.Handle<AudioReader> {
+    cell cells.Cell<audioReaderData>
+
+    fn Clone(self) AudioReader { AudioReader { cell = self.cell.Clone() } }
+
+    fn Same(self, other AudioReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Uri(self) String { cells.Read(self.cell, fn(data audioReaderData) String { strings.Copy(data.uri) }) }
+
+    fn Rate(self) i32 { cells.Read(self.cell, fn(data audioReaderData) i32 { data.rate }) }
+
+    fn AtEnd(self) bool { cells.Read(self.cell, fn(data audioReaderData) bool { data.eos || data.silent }) }
+
+    fn silent(self) bool { cells.Read(self.cell, fn(data audioReaderData) bool { data.silent }) }
+
+    fn bufferStart(self) i64 { cells.Read(self.cell, fn(data audioReaderData) i64 { data.bufferStart }) }
+
+    fn bufferEnd(self) i64 { cells.Read(self.cell, fn(data audioReaderData) i64 { data.bufferStart + i64.From(data.buffered) }) }
+
+    fn pipeline(self) Option<media.Element> { cells.Read(self.cell, fn(data audioReaderData) Option<media.Element> { decoderPipeline(data.decoder) }) }
+
+    fn open(self) Result<bool, values.Fault> {
+        const branch = "audioconvert ! audioresample ! audio/x-raw,format=F32LE,layout=interleaved,rate=" + format.I32(self.Rate()) + ",channels=2 ! appsink name=sink sync=false max-buffers=8 enable-last-sample=false"
+        const made = decoderFor(self.Uri(), branch, true, "") else fault { return .Err(fault) }
+        const whole = made.run.Pipeline.Share()
+        const sink = made.sink.Share()
+        self.cell.Edit(fn(&data audioReaderData) void capture(var $made) { data.decoder = .Some($made) })
+        if !whole.SetState(.Paused) {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "The audio decoder could not start.")))
+        }
+        const ready = waitReady(whole, 20000000) else fault { return .Err(fault) }
+        discard ready
+        if !sink.PadLinked("sink") { self.cell.Edit(fn(&data audioReaderData) void { data.silent = true }) }
+        discard whole.SetState(.Playing)
+        .Ok(true)
+    }
+
+    fn seek(self, frame i64) Result<bool, values.Fault> {
+        const rate = self.Rate()
+        self.cell.Edit(fn(&data audioReaderData) void capture(frame) {
+            data.eos = false
+            data.buffered = 0
+            data.bufferStart = frame
+        })
+        const whole = self.pipeline() else { return .Ok(true) }
+        const t = values.LongOfF64(values.RealOfI64(frame) * 1000000000.0 / f64.From(rate))
+        if !whole.Seek(1.0, flushingSeek() | accurateSeek(), t, -1) {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-montage", "Couldn't position the audio.")))
+        }
+        self.cell.Edit(fn(&data audioReaderData) void { data.firstAfterSeek = true })
+        .Ok(true)
+    }
+
+    fn fill(self) bool {
+        if cells.Read(self.cell, fn(data audioReaderData) bool { data.eos }) return false
+        const sink = cells.Read(self.cell, fn(data audioReaderData) Option<media.Element> { decoderSink(data.decoder) }) else { return false }
+        const sample = sink.Pull(10 * media.MediaSecond()) else {
+            self.cell.Edit(fn(&data audioReaderData) void { data.eos = true })
+            return false
+        }
+        var stream i64 = -1
+        if sample.Pts() != media.NoTime() { stream = values.LongOfU64(sample.StreamTime(sample.Pts())) }
+        discard sample.WithData(fn(address u64, size u64) bool capture(self, stream) {
+            self.cell.Edit(fn(&data audioReaderData) void capture(address, size, stream) { data.take(address, values.IntOfU64(size / 8), stream) })
+            true
+        })
+        true
+    }
+
+    fn dropBefore(self, frame i64) void {
+        self.cell.Edit(fn(&data audioReaderData) void capture(frame) {
+            const gone = values.IntOfI64(values.MinLong(i64.From(data.buffered), values.MaxLong(0, frame - data.bufferStart)))
+            if gone <= 0 return
+            if gone < data.buffered { data.buffer.Write(0, data.buffer, gone * 2, (data.buffered - gone) * 2) }
+            data.buffered -= gone
+            data.bufferStart += i64.From(gone)
+        })
+    }
+
+    /// Writes some stereo frames from startFrame on into output, silent where the media has none.
+    fn Read(self, startFrame i64, frames i32, output samples.Singles) Result<bool, values.Fault> {
+        if frames > 0 { output.FillRange(0, frames * 2, 0.0) }
+        if self.silent() return .Ok(true)
+        if startFrame < 0 {
+            const skip = values.IntOfI64(values.MinLong(i64.From(frames), -startFrame))
+            if skip >= frames return .Ok(true)
+            const rest = samples.NewSingles((frames - skip) * 2)
+            const done = self.Read(0, frames - skip, rest) else fault { return .Err(fault) }
+            discard done
+            output.Write(skip * 2, rest, 0, rest.Size())
+            return .Ok(true)
+        }
+        if self.pipeline().IsNone() {
+            const opened = self.open() else fault { return .Err(fault) }
+            discard opened
+            if self.silent() return .Ok(true)
+            const placed = self.seek(startFrame) else fault { return .Err(fault) }
+            discard placed
+        } else {
+            if startFrame < self.bufferStart() || startFrame > self.bufferEnd() + i64.From(self.Rate()) {
+                const placed = self.seek(startFrame) else fault { return .Err(fault) }
+                discard placed
+            }
+        }
+        self.dropBefore(startFrame)
+        const stop = startFrame + i64.From(frames)
+        while self.bufferEnd() < stop && self.fill() {
+            if self.bufferEnd() > stop + i64.From(self.Rate() * 4) break
+            if startFrame > self.bufferEnd() + i64.From(self.Rate() * 2) { self.dropBefore(self.bufferEnd()) }
+            self.dropBefore(startFrame)
+        }
+        cells.Read(self.cell, fn(data audioReaderData) void capture(startFrame, stop, output) {
+            const first = values.MaxLong(startFrame, data.bufferStart)
+            const last = values.MinLong(stop, data.bufferStart + i64.From(data.buffered))
+            if last <= first return
+            output.Write(values.IntOfI64(first - startFrame) * 2, data.buffer, values.IntOfI64(first - data.bufferStart) * 2, values.IntOfI64(last - first) * 2)
+        })
+        .Ok(true)
+    }
+
+    fn Close(self) void {
+        const gone = cells.Change<audioReaderData, Option<openDecoder>>(self.cell, fn(&data audioReaderData) Option<openDecoder> { replace data.decoder with .None })
+        discard gone
+    }
+}
+
+methods audioReaderData {
+    fn grow(&self, frames i32) void {
+        if self.buffer.Size() >= frames * 2 return
+        self.buffer.Resize(numeric.MaxInt(frames * 2, self.buffer.Size() * 2), 0.0)
+    }
+
+    /// Adds decoded frames at the place their time asks for: silence fills a gap, what overlaps is left out.
+    fn take(&self, address u64, frames i32, stream i64) void {
+        var from = self.bufferStart + i64.From(self.buffered)
+        if stream >= 0 { from = values.LongOfF64(numeric.Round(values.RealOfI64(stream) * f64.From(self.rate) / 1000000000.0)) }
+        if self.firstAfterSeek {
+            self.bufferStart = from
+            self.buffered = 0
+            self.firstAfterSeek = false
+        }
+        const expected = self.bufferStart + i64.From(self.buffered)
+        var skip = 0
+        if from > expected + 2 {
+            const gap = values.IntOfI64(values.MinLong(from - expected, i64.From(self.rate * 10)))
+            self.grow(self.buffered + gap)
+            self.buffer.FillRange(self.buffered * 2, gap * 2, 0.0)
+            self.buffered += gap
+        } else {
+            if from < expected - 2 { skip = values.IntOfI64(values.MinLong(expected - from, i64.From(frames))) }
+        }
+        const taken = frames - skip
+        if taken <= 0 return
+        self.grow(self.buffered + taken)
+        // SAFETY: the address holds frames stereo frames and the buffer has room for taken more.
+        unsafe {
+            const incoming = samples.SinglesOfRaw(pointerFromAddress<*const f32>(usize.From(address + values.UlongOfI32(skip) * 8)), taken * 2)
+            self.buffer.Write(self.buffered * 2, incoming, 0, taken * 2)
+        }
+        self.buffered += taken
+    }
+}
+
+fn NoAudioReader() AudioReader { AudioReader { cell = cells.NullCell<audioReaderData>() } }
+
+fn NewAudioReader(uri String, rate i32) AudioReader {
+    AudioReader { cell = cells.NewCell(audioReaderData {
+        uri = strings.Copy(uri)
+        rate = rate
+        decoder = .None
+        buffer = samples.NewSingles(0)
+        buffered = 0
+        bufferStart = 0
+        eos = false
+        silent = false
+        firstAfterSeek = false
+    }) }
+}

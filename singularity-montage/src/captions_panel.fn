@@ -1,0 +1,456 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collections
+import sinty.i18n
+import montage
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct captionsPanelData {
+    w MontageWindow
+    ctl Controller
+    words Option<sit.FlowBox>
+    transcriptGroup Option<sinty.PreferencesGroup>
+    captionGroup Option<sinty.PreferencesGroup>
+    removeRow Option<sinty.ActionRow>
+    selectionStart i32
+    selectionEnd i32
+    currentWords cells.List<montage.Word>
+    currentClip montage.Clip
+}
+
+struct CaptionsPanel implements cells.Handle<CaptionsPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<captionsPanelData>
+
+    fn Clone(self) CaptionsPanel { CaptionsPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other CaptionsPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn W(self) MontageWindow { cells.Read(self.cell, fn(data captionsPanelData) MontageWindow { data.w.Clone() }) }
+
+    fn SetW(self, value MontageWindow) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.w = value.Clone() }) }
+
+    fn Ctl(self) Controller { cells.Read(self.cell, fn(data captionsPanelData) Controller { data.ctl.Clone() }) }
+
+    fn SetCtl(self, value Controller) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.ctl = value.Clone() }) }
+
+    fn Words(self) sit.FlowBox { cells.Read(self.cell, fn(data captionsPanelData) sit.FlowBox { values.Must(data.words) }) }
+
+    fn SetWords(self, value sit.FlowBox) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.words = .Some(value) }) }
+
+    fn TranscriptGroup(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data captionsPanelData) sinty.PreferencesGroup { values.Must(data.transcriptGroup) }) }
+
+    fn SetTranscriptGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.transcriptGroup = .Some(value) }) }
+
+    fn CaptionGroup(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data captionsPanelData) sinty.PreferencesGroup { values.Must(data.captionGroup) }) }
+
+    fn SetCaptionGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.captionGroup = .Some(value) }) }
+
+    fn RemoveRow(self) sinty.ActionRow { cells.Read(self.cell, fn(data captionsPanelData) sinty.ActionRow { values.Must(data.removeRow) }) }
+
+    fn SetRemoveRow(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.removeRow = .Some(value) }) }
+
+    fn SelectionStart(self) i32 { cells.Read(self.cell, fn(data captionsPanelData) i32 { data.selectionStart }) }
+
+    fn SetSelectionStart(self, value i32) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.selectionStart = value }) }
+
+    fn SelectionEnd(self) i32 { cells.Read(self.cell, fn(data captionsPanelData) i32 { data.selectionEnd }) }
+
+    fn SetSelectionEnd(self, value i32) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.selectionEnd = value }) }
+
+    fn CurrentWords(self) cells.List<montage.Word> { cells.Read(self.cell, fn(data captionsPanelData) cells.List<montage.Word> { data.currentWords.Clone() }) }
+
+    fn SetCurrentWords(self, value cells.List<montage.Word>) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.currentWords = value.Clone() }) }
+
+    fn CurrentClip(self) montage.Clip { cells.Read(self.cell, fn(data captionsPanelData) montage.Clip { data.currentClip.Clone() }) }
+
+    fn SetCurrentClip(self, value montage.Clip) void { self.cell.Edit(fn(&data captionsPanelData) void capture(value) { data.currentClip = value.Clone() }) }
+
+    fn Clear(self, container sit.WidgetRef) void {
+        if !container.AsBox().IsNone() {
+            var x Option<sit.WidgetRef> = .None
+            while true {
+                x = values.Must(container.AsBox()).GetFirstChild()
+                if !(!x.IsNone()) break
+                values.Must(container.AsBox()).Remove(values.Must(x))
+            }
+        } else {
+            if unported("ui_captions_panel:118", "type test Sit.FlowBox") {
+                unported("ui_captions_panel:119", "cast from Sit.Widget to Sit.FlowBox").RemoveAll()
+            }
+        }
+    }
+
+    fn Rebuild(self) void {
+        self.CaptionGroup().Clear()
+        for t in self.Ctl().Seq().Tracks().Items() {
+            if t.Kind() != montage.TrackKind.Subtitle continue
+            for c in self.Ctl().Seq().OnTrack(t.IdValue()).Items() {
+                const clip = c.Clone()
+                const row = sinty.NewEntryRow(montage.Format(c.Position(), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD()) + "  " + montage.Clock(c.Duration()), "")
+                row.Entry.SetText(values.Replaced(c.Text(), "\n", " / "))
+                const owner = self.Clone()
+                const clip2 = clip.Clone()
+                discard row.Entry.OnActivate(fn() void capture($owner, $clip2, row) {
+                    owner.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Caption Text"))
+                    clip2.SetText(values.Replaced(row.Entry.GetText(), " / ", "\n"))
+                    owner.Ctl().Project().Commit()
+                })
+                const jump = sit.NewButtonFromIconName("media-playback-start-symbolic")
+                jump.AddCssClass("flat")
+                jump.SetValign(sit.Align.Center)
+                jump.SetTooltipText(i18n.TrIn("singularity-montage", "Go to caption"))
+                const owner2 = self.Clone()
+                const clip3 = clip.Clone()
+                discard jump.OnClicked(fn() void capture($owner2, $clip3) {
+                    owner2.Ctl().Seek(clip3.Position())
+                })
+                row.AddSuffix(jump)
+                const del = sit.NewButtonFromIconName("user-trash-symbolic")
+                del.AddCssClass("flat")
+                del.SetValign(sit.Align.Center)
+                del.SetTooltipText(i18n.TrIn("singularity-montage", "Delete caption"))
+                const owner3 = self.Clone()
+                const clip4 = clip.Clone()
+                discard del.OnClicked(fn() void capture($owner3, $clip4) {
+                    owner3.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Delete Caption"))
+                    discard owner3.Ctl().Seq().Clips().Remove(clip4)
+                    owner3.Ctl().Project().Commit()
+                })
+                row.AddSuffix(del)
+                self.CaptionGroup().AddRow(row.AsWidget())
+            }
+        }
+        self.CaptionGroup().SetDescription(i18n.TrIn("singularity-montage", "No captions yet. Transcribe a clip or import a subtitle file.") if unported("ui_captions_panel:155", "member Gee.Collection.size of #col.Vec<sit.WidgetRef>") == 0 else "")
+        self.Clear(self.Words().AsWidget())
+        self.CurrentWords().Clear()
+        self.SetCurrentClip(montage.NoClip())
+        const c = self.Ctl().Primary()
+        var m = montage.NoMediaItem()
+        if !c.IsNull() && c.Media() != "" {
+            m = self.Ctl().Project().FindMedia(c.Media())
+        }
+        if m.IsNull() || m.Transcript() == "" {
+            self.TranscriptGroup().SetDescription(i18n.TrIn("singularity-montage", "Select a clip on the timeline to see its transcript.") if m.IsNull() else i18n.TrIn("singularity-montage", "This clip has no transcript yet."))
+            self.Words().SetVisible(false)
+            self.RemoveRow().Row.SetVisible(false)
+            return
+        }
+        self.SetCurrentClip(c.Clone())
+        const all = montage.TranscriptParse(m.Transcript())
+        const src0 = c.InPoint()
+        const src1 = c.InPoint() + c.SourceSpan()
+        for word in all.Items() {
+            if word.End() > src0 && word.Start() < src1 {
+                self.CurrentWords().Add(word.Clone())
+            }
+        }
+        self.TranscriptGroup().SetDescription(i18n.TrIn("singularity-montage", "Click a word to move there. Click the first and Shift click the last word of a phrase to select it."))
+        self.Words().SetVisible(self.CurrentWords().Size() > 0)
+        self.RemoveRow().Row.SetVisible(self.CurrentWords().Size() > 0)
+        var i = 0
+        while i < self.CurrentWords().Size() {
+            const index = i
+            const b = sit.NewToggleButtonWithLabel(self.CurrentWords().At(i).Text())
+            b.AddCssClass("flat")
+            b.SetActive(self.SelectionStart() >= 0 && index >= self.SelectionStart() && index <= self.SelectionEnd())
+            const click = sit.NewGestureClick()
+            const owner2 = self.Clone()
+            discard click.OnPressed(fn(n i32, x f64, y f64) void capture(click, $owner2, index) {
+                const stateValue = click.GetCurrentEventState()
+                if (stateValue & sit.ModifierTypeShiftMask()) != 0 && owner2.SelectionStart() >= 0 {
+                    owner2.SetSelectionEnd(index)
+                    if owner2.SelectionEnd() < owner2.SelectionStart() {
+                        const tmp = owner2.SelectionStart()
+                        owner2.SetSelectionStart(owner2.SelectionEnd())
+                        owner2.SetSelectionEnd(tmp)
+                    }
+                } else {
+                    owner2.SetSelectionEnd(index)
+                    owner2.SetSelectionStart(owner2.SelectionEnd())
+                    const clip = owner2.CurrentClip()
+                    if !clip.IsNull() {
+                        owner2.Ctl().Seek(clip.Position() + (owner2.CurrentWords().At(index).Start() - clip.InPoint()))
+                    }
+                }
+                const owner = owner2.Clone()
+                discard sit.AddIdle(200, fn() bool capture($owner) {
+                    owner.Rebuild()
+                    return false
+                })
+            })
+            b.AddController(click)
+            self.Words().Append(b)
+            i += 1
+        }
+    }
+
+    fn RemoveSelection(self) void {
+        if self.CurrentClip().IsNull() || self.SelectionStart() < 0 || self.SelectionEnd() >= self.CurrentWords().Size() {
+            self.W().Say(i18n.TrIn("singularity-montage", "Select words in the transcript first."))
+            return
+        }
+        const c = self.CurrentClip()
+        const s = self.CurrentWords().At(self.SelectionStart()).Start()
+        const e = self.CurrentWords().At(self.SelectionEnd()).End()
+        const t0 = c.Position() + values.MaxLong(0, s - c.InPoint())
+        const t1 = c.Position() + values.MinLong(c.Duration(), e - c.InPoint())
+        const starts = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const ends = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        starts.Add(self.Ctl().Seq().Snap(t0))
+        ends.Add(self.Ctl().Seq().Snap(t1))
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Ctl().Edits().RemoveRanges(starts, ends, i18n.TrIn("singularity-montage", "Remove Words")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.W().Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Removed \"%s\" from the timeline."), self.SelectedText()))
+            self.SetSelectionEnd(-1)
+            self.SetSelectionStart(self.SelectionEnd())
+            break
+        }
+        match failure {
+            Some(err): {
+                self.W().Say(err.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn SelectedText(self) String {
+        const sb = cells.NewWriter()
+        var i = self.SelectionStart()
+        while i <= self.SelectionEnd() && i < self.CurrentWords().Size() {
+            if sb.Len() > 0 {
+                sb.Append(" ")
+            }
+            sb.Append(self.CurrentWords().At(i).Text())
+            i += 1
+        }
+        return sb.Text()
+    }
+
+    fn MakeCaptions(self) void {
+        const cues = cells.Handles<montage.Cue>()
+        for c in self.Ctl().Seq().Clips().Items() {
+            const t = self.Ctl().Seq().Track(c.Track())
+            if t.IsNull() || t.Kind() != montage.TrackKind.Audio || c.Media() == "" continue
+            const m = self.Ctl().Project().FindMedia(c.Media())
+            if m.IsNull() || m.Transcript() == "" continue
+            const inClip = cells.Handles<montage.Word>()
+            for word in montage.TranscriptParse(m.Transcript()).Items() {
+                if word.End() <= c.InPoint() || word.Start() >= c.InPoint() + c.SourceSpan() continue
+                inClip.Add(montage.NewWord(word.Text(), c.Position() + (word.Start() - c.InPoint()), c.Position() + (word.End() - c.InPoint())))
+            }
+            cues.AddAll(montage.ToCues(inClip, 42, 6000000000))
+        }
+        if cues.Size() == 0 {
+            self.W().Say(i18n.TrIn("singularity-montage", "Transcribe the clips with sound first."))
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = montage.AddCues(self.Ctl().Project(), cues, i18n.TrIn("singularity-montage", "Captions from Transcript")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.W().Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Created %d caption.", "Created %d captions.", cues.Size()), format.I32(cues.Size())))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.W().Say(e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoCaptionsPanel() CaptionsPanel { CaptionsPanel { native = .None cell = cells.NullCell<captionsPanelData>() } }
+
+fn captionsPanelFields() captionsPanelData {
+
+    captionsPanelData {
+        w = NoMontageWindow()
+        ctl = NoController()
+        words = .Some(sit.NewFlowBox())
+        transcriptGroup = .None
+        captionGroup = .None
+        removeRow = .None
+        selectionStart = -1
+        selectionEnd = -1
+        currentWords = cells.Handles<montage.Word>()
+        currentClip = montage.NoClip()
+    }
+}
+
+fn freshCaptionsPanel() CaptionsPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    CaptionsPanel { native = .Some(base) cell = cells.NewCell(captionsPanelFields()) }
+}
+
+fn NewCaptionsPanel(w MontageWindow) CaptionsPanel {
+    const made = freshCaptionsPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetW(w.Clone())
+    made.SetCtl(w.Ctl())
+    made.base().SetSpacing(12)
+    const tg = sinty.NewPreferencesGroup("")
+    tg.SetTitle(i18n.TrIn("singularity-montage", "Transcript"))
+    made.SetTranscriptGroup(tg)
+    const transcribe = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Transcribe"))
+    transcribe.SetTooltipText(i18n.TrIn("singularity-montage", "Transcribe the selected clip"))
+    transcribe.SetValign(sit.Align.Center)
+    const w2 = w.Clone()
+    discard transcribe.OnClicked(fn() void capture($w2) {
+        values.Must(w2.base().Window.AsApplicationWindow()).ActivateAction("transcribe", .None)
+    })
+    tg.AddHeaderSuffix(transcribe)
+    made.Words().SetSelectionMode(sit.SelectionMode.None)
+    made.Words().SetMaxChildrenPerLine(40)
+    made.Words().SetColumnSpacing(2)
+    made.Words().SetRowSpacing(2)
+    made.Words().SetMarginBottom(8)
+    made.Words().SetMarginTop(made.Words().GetMarginBottom())
+    made.Words().SetMarginEnd(8)
+    made.Words().SetMarginStart(made.Words().GetMarginEnd())
+    tg.AddRow(made.Words())
+    const owner = made.Clone()
+    made.SetRemoveRow(Remove(i18n.TrIn("singularity-montage", "Remove Selected Words"), NewAction(fn() void capture($owner) { owner.RemoveSelection() })))
+    made.RemoveRow().SetSubtitle(i18n.TrIn("singularity-montage", "Cut the selected phrase out of the timeline"))
+    tg.AddRow(made.RemoveRow().AsWidget())
+    const owner2 = made.Clone()
+    tg.AddRow(Action(i18n.TrIn("singularity-montage", "Create Captions"), .Some(i18n.TrIn("singularity-montage", "Turn the transcripts of the sequence into captions")), NewAction(fn() void capture($owner2) { owner2.MakeCaptions() })).AsWidget())
+    made.base().Append(tg.AsWidget())
+    const cg = sinty.NewPreferencesGroup("")
+    cg.SetTitle(i18n.TrIn("singularity-montage", "Captions"))
+    made.SetCaptionGroup(cg)
+    const add = sit.NewButtonFromIconName("list-add-symbolic")
+    add.SetTooltipText(i18n.TrIn("singularity-montage", "Add a caption at the playhead"))
+    add.SetValign(sit.Align.Center)
+    const owner3 = made.Clone()
+    const w3 = w.Clone()
+    discard add.OnClicked(fn() void capture($owner3, $w3) {
+        const cues = cells.Handles<montage.Cue>()
+        cues.Add(montage.NewCue(owner3.Ctl().Playhead(), owner3.Ctl().Playhead() + i64.From(2) * montage.Second(), i18n.TrIn("singularity-montage", "New caption")))
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = montage.AddCues(owner3.Ctl().Project(), cues, i18n.TrIn("singularity-montage", "Add Caption")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                w3.Say(e.Message)
+            }
+            None: {}
+        }
+    })
+    cg.AddHeaderSuffix(add)
+    made.base().Append(cg.AsWidget())
+    const io = sinty.NewPreferencesGroup("")
+    io.SetTitle(i18n.TrIn("singularity-montage", "Subtitle Files"))
+    const w4 = w.Clone()
+    io.AddRow(Action(i18n.TrIn("singularity-montage", "Import SRT or WebVTT…"), .None, NewAction(fn() void capture($w4) {
+        values.Must(w4.base().Window.AsApplicationWindow()).ActivateAction("import-subtitles", .None)
+    })).AsWidget())
+    const w5 = w.Clone()
+    io.AddRow(Action(i18n.TrIn("singularity-montage", "Export SRT…"), .None, NewAction(fn() void capture($w5) {
+        values.Must(w5.base().Window.AsApplicationWindow()).ActivateAction("export-srt", .None)
+    })).AsWidget())
+    const w6 = w.Clone()
+    io.AddRow(Action(i18n.TrIn("singularity-montage", "Export WebVTT…"), .None, NewAction(fn() void capture($w6) {
+        values.Must(w6.base().Window.AsApplicationWindow()).ActivateAction("export-vtt", .None)
+    })).AsWidget())
+    made.base().Append(io.AsWidget())
+    const owner4 = made.Clone()
+    discard made.Ctl().Project().OnChanged(fn() void capture($owner4) {
+        if owner4.base().GetMapped() {
+            owner4.Rebuild()
+        }
+    })
+    const owner5 = made.Clone()
+    discard made.Ctl().OnSelectionChanged(fn() void capture($owner5) {
+        if owner5.base().GetMapped() {
+            owner5.Rebuild()
+        }
+    })
+    const owner6 = made.Clone()
+    discard made.base().OnMap(fn() void capture($owner6) { discard owner6.Rebuild() })
+    made
+}
+
+fn Transcribe(w MontageWindow) void {
+    const c = w.Ctl().Primary()
+    var m = montage.NoMediaItem()
+    if !c.IsNull() && (c.Kind() == montage.ClipKind.Media || c.Kind() == montage.ClipKind.Multicam) {
+        m = w.Project().FindMedia(c.Media())
+    }
+    if m.IsNull() && !w.Ctl().SourceMedia().IsNull() {
+        m = w.Ctl().SourceMedia()
+    }
+    if m.IsNull() || !m.HasAudio() {
+        w.Say(i18n.TrIn("singularity-montage", "Select a clip with sound to transcribe."))
+        return
+    }
+    const app = unported("ui_captions_panel:15", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+    const backend = montage.SpeechFind(app.GetStr("transcription-command", ""))
+    if backend.IsNull() {
+        w.Say(i18n.TrIn("singularity-montage", "No speech recognition is available. Turn on dictation in Settings, Keyboard, or set a transcription command in Montage settings."))
+        return
+    }
+    const uri = m.Uri()
+    const duration = m.Duration()
+    const lang = values.NewTextVar(app.GetStr("transcription-language", ""))
+    if lang.Get() == "" {
+        lang.Set(cells.Split(values.LanguageNames().At(0), "_", 0).At(0))
+    }
+    const mediaId = m.IdValue()
+    const tmp = values.JoinPath([values.UserCacheDirectory(), "singularity-montage", "speech", montage.NewId()])
+    const words = values.NewVar<cells.List<montage.Word>>(cells.NullList<montage.Word>(), fn(value cells.List<montage.Word>) cells.List<montage.Word> { value.Clone() })
+    const words2 = words.Clone()
+    const uri2 = strings.Copy(uri)
+    const lang2 = lang.Clone()
+    const backend2 = backend.Clone()
+    const tmp2 = strings.Copy(tmp)
+    const tmp3 = strings.Copy(tmp)
+    const w2 = w.Clone()
+    const mediaId2 = strings.Copy(mediaId)
+    const words3 = words.Clone()
+    TasksRun(w, i18n.Fill1(i18n.TrIn("singularity-montage", "Transcribing with %s"), backend.Name()), NewWork(fn(p montage.Progress) void capture($words2, $uri2, duration, $lang2, $backend2, $tmp2) {
+        const got = montage.Transcribe(uri2, 0, duration, lang2.Get(), backend2, tmp2, p) else fault { panic(fault.Message) }
+        words2.Set(got.Clone())
+    }), NewDone(fn(err Option<String>) void capture($tmp3, $w2, $mediaId2, $words3) {
+        discard values.RemoveFile(tmp3)
+        if !err.IsNone() {
+            w2.Say(cells.OrEmpty(err))
+            return
+        }
+        const item = w2.Project().FindMedia(mediaId2)
+        if item.IsNull() return
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "Transcribe"))
+        item.SetTranscript(montage.Serialize(words3.Get()))
+        w2.Project().Commit()
+        w2.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Transcribed %d word. Open the Captions workspace to edit by text.", "Transcribed %d words. Open the Captions workspace to edit by text.", words3.Get().Size()), format.I32(words3.Get().Size())))
+        values.Must(w2.base().Window.AsApplicationWindow()).ActivateAction("workspace", appcore.PlainVariant(appcore.VariantString("captions")))
+    }))
+}

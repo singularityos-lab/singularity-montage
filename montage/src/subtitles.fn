@@ -1,0 +1,236 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.values
+import std.format
+import std.text as strings
+
+struct cueData {
+    start i64
+    end i64
+    text String
+}
+
+struct Cue implements cells.Handle<Cue> {
+    cell cells.Cell<cueData>
+
+    fn Clone(self) Cue { Cue { cell = self.cell.Clone() } }
+
+    fn Same(self, other Cue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Start(self) i64 { cells.Read(self.cell, fn(data cueData) i64 { data.start }) }
+
+    fn SetStart(self, value i64) void { self.cell.Edit(fn(&data cueData) void capture(value) { data.start = value }) }
+
+    fn End(self) i64 { cells.Read(self.cell, fn(data cueData) i64 { data.end }) }
+
+    fn SetEnd(self, value i64) void { self.cell.Edit(fn(&data cueData) void capture(value) { data.end = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data cueData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data cueData) void capture(value) { data.text = strings.Copy(value) }) }
+}
+
+fn NoCue() Cue { Cue { cell = cells.NullCell<cueData>() } }
+
+fn cueFields() cueData {
+
+    cueData {
+        start = 0
+        end = 0
+        text = ""
+    }
+}
+
+fn freshCue() Cue {
+
+    Cue { cell = cells.NewCell(cueFields()) }
+}
+
+fn NewCue(start i64, end i64, text String) Cue {
+    const made = freshCue()
+    made.SetStart(start)
+    made.SetEnd(end)
+    made.SetText(strings.Copy(text))
+    made
+}
+
+fn StyleOf(c Clip) TitleData {
+    const data = NewTitleData()
+    const l = NewTitleLayer()
+    l.SetText(c.Text())
+    l.SetFont(c.Params().Text("font", "Sans Bold"))
+    l.SetSize(values.ParseReal(c.Params().Text("size", "48")))
+    l.SetColor(c.Params().Text("color", "#ffffffff"))
+    l.SetOutline(values.ParseReal(c.Params().Text("outline", "2")))
+    l.SetBox(c.Params().Text("box", "false") == "true")
+    l.SetBoxColor(c.Params().Text("box-color", "#000000b0"))
+    l.SetBoxPadding(10.0)
+    l.SetWidth(86.0)
+    const pos = c.Params().Text("position", "bottom")
+    l.SetY(10.0 if pos == "top" else f64.From(50 if pos == "middle" else 88))
+    data.Layers().Add(l.Clone())
+    return data
+}
+
+fn SubtitlesRender(c Clip, w i32, h i32, scale f64) rasters.FloatImage {
+    return TitlesRender(StyleOf(c), w, h, scale, c.Duration() / 2, c.Duration())
+}
+
+fn ParseTime(text String) Result<i64, values.Fault> {
+    const t = values.Replaced(cells.Strip(text), ",", ".")
+    const parts = cells.Split(t, ":", 0)
+    var seconds = 0.0
+    var hours i64 = 0
+    var minutes i64 = 0
+    if parts.Size() == 3 {
+        hours = numeric.ParseInt64(parts.At(0))
+        minutes = numeric.ParseInt64(parts.At(1))
+        seconds = values.ParseReal(parts.At(2))
+    } else {
+        if parts.Size() == 2 {
+            minutes = numeric.ParseInt64(parts.At(0))
+            seconds = values.ParseReal(parts.At(1))
+        } else {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Fill1(i18n.TrIn("singularity-montage", "Invalid subtitle time: %s"), text)))
+        }
+    }
+    return .Ok((hours * 3600 + minutes * 60) * Second() + values.LongOfF64(numeric.Round(seconds * values.RealOfI64(Second()))))
+}
+
+fn SubtitlesParse(data String) Result<cells.List<Cue>, values.Fault> {
+    const cues = cells.Handles<Cue>()
+    var text = values.Replaced(values.Replaced(data, "\r\n", "\n"), "\r", "\n")
+    if strings.StartsWith(text, "﻿") {
+        text = cells.Substring(text, 3, -1)
+    }
+    for block in cells.Split(text, "\n\n", 0).Items() {
+        const lines = cells.Texts()
+        for l in cells.Split(block, "\n", 0).Items() {
+            if cells.Strip(l) != "" || lines.Size() > 0 {
+                lines.Add(strings.Copy(l))
+            }
+        }
+        var i = 0
+        while i < lines.Size() && !strings.Contains(lines.At(i), "-->") {
+            i += 1
+        }
+        if i >= lines.Size() continue
+        const times = cells.Split(lines.At(i), "-->", 0)
+        if times.Size() != 2 continue
+        const got = ParseTime(times.At(0)) else fault { return .Err(fault) }
+        const start = got
+        const got2 = ParseTime(cells.Split(cells.Strip(times.At(1)), " ", 0).At(0)) else fault { return .Err(fault) }
+        const end = got2
+        const body = cells.NewWriter()
+        for k in range(i + 1, lines.Size(), 1) {
+            if cells.Strip(lines.At(k)) == "" continue
+            if body.Len() > 0 {
+                body.Append("\n")
+            }
+            body.Append(StripTags(lines.At(k)))
+        }
+        if end > start {
+            cues.Add(NewCue(start, end, body.Text()))
+        }
+    }
+    return .Ok(cues)
+}
+
+fn StripTags(s String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("<[^>]*>", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got2 = got.Replace(s, 0, "") else fault {
+            failure = .Some(fault)
+            break
+        }
+        return strings.Copy(got2)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                return strings.Copy(s)
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ToSrt(cues cells.List<Cue>) String {
+    const sb = cells.NewWriter()
+    var n = 1
+    for c in cues.Items() {
+        const before = n
+        n += 1
+        sb.Append(format.I32(before) + "\n" + Srt(c.Start()) + " --> " + Srt(c.End()) + "\n" + c.Text() + "\n\n")
+    }
+    return sb.Text()
+}
+
+fn ToVtt(cues cells.List<Cue>) String {
+    const sb = cells.NewWriterWith("WEBVTT\n\n")
+    for c in cues.Items() {
+        sb.Append(Vtt(c.Start()) + " --> " + Vtt(c.End()) + "\n" + c.Text() + "\n\n")
+    }
+    return sb.Text()
+}
+
+fn FromTrack(seq Sequence, trackId String) cells.List<Cue> {
+    const cues = cells.Handles<Cue>()
+    for c in seq.OnTrack(trackId).Items() {
+        if c.Kind() == ClipKind.Subtitle {
+            cues.Add(NewCue(c.Position(), c.End(), c.Text()))
+        }
+    }
+    return cues
+}
+
+fn SubtitlesAll(seq Sequence) cells.List<Cue> {
+    for t in seq.Tracks().Items() {
+        if t.Kind() == TrackKind.Subtitle && t.Visible() return FromTrack(seq, t.IdValue())
+    }
+    return cells.Handles<Cue>()
+}
+
+fn AddCues(project Project, cues cells.List<Cue>, label String) Result<bool, values.Fault> {
+    const seq = project.Sequence()
+    const edits = NewEdits(project)
+    var track = NoTrack()
+    for t in seq.Tracks().Items() {
+        if t.Kind() == TrackKind.Subtitle {
+            track = t.Clone()
+        }
+    }
+    project.Checkpoint(label)
+    if track.IsNull() {
+        track = NewTrack("S1", TrackKind.Subtitle)
+        seq.Tracks().Add(track.Clone())
+    }
+    for cue in cues.Items() {
+        edits.ClearRange(track.IdValue(), cue.Start(), cue.End(), cells.NullList<Clip>())
+        const c = NewClip()
+        c.SetKind(ClipKind.Subtitle)
+        c.SetTrack(track.IdValue())
+        c.SetPosition(cue.Start())
+        c.SetDuration(cue.End() - cue.Start())
+        c.SetText(cue.Text())
+        seq.Clips().Add(c.Clone())
+    }
+    project.Commit()
+    .Ok(true)
+}

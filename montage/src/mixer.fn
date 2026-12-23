@@ -1,0 +1,1294 @@
+package montage
+
+import sinty.cells
+import sinty.keyframes
+import sinty.numeric
+import sinty.samples
+import sinty.sounds
+import sinty.values
+import std.text as strings
+
+struct audioProcessorData {
+    made bool
+}
+
+enum audioProcessorSort {
+    Plain
+    GainProcessor(cells.Cell<gainProcessorData>)
+    EqProcessor(cells.Cell<eqProcessorData>)
+    CompressorProcessor(cells.Cell<compressorProcessorData>)
+    LimiterProcessor(cells.Cell<limiterProcessorData>)
+    GateProcessor(cells.Cell<gateProcessorData>)
+    DenoiseProcessor(cells.Cell<denoiseProcessorData>)
+}
+
+methods audioProcessorSort {
+    fn Clone(self) audioProcessorSort {
+        match self {
+            Plain: .Plain
+            GainProcessor(held): .GainProcessor(held.Clone())
+            EqProcessor(held): .EqProcessor(held.Clone())
+            CompressorProcessor(held): .CompressorProcessor(held.Clone())
+            LimiterProcessor(held): .LimiterProcessor(held.Clone())
+            GateProcessor(held): .GateProcessor(held.Clone())
+            DenoiseProcessor(held): .DenoiseProcessor(held.Clone())
+        }
+    }
+
+    fn asGainProcessor(self, node AudioProcessor) GainProcessor {
+        match self {
+            GainProcessor(held): GainProcessor { base = node.Clone() cell = held.Clone() }
+            _: NoGainProcessor()
+        }
+    }
+
+    fn isGainProcessor(self) bool {
+        match self {
+            GainProcessor(_held): true
+            _: false
+        }
+    }
+
+    fn asEqProcessor(self, node AudioProcessor) EqProcessor {
+        match self {
+            EqProcessor(held): EqProcessor { base = node.Clone() cell = held.Clone() }
+            _: NoEqProcessor()
+        }
+    }
+
+    fn isEqProcessor(self) bool {
+        match self {
+            EqProcessor(_held): true
+            _: false
+        }
+    }
+
+    fn asCompressorProcessor(self, node AudioProcessor) CompressorProcessor {
+        match self {
+            CompressorProcessor(held): CompressorProcessor { base = node.Clone() cell = held.Clone() }
+            _: NoCompressorProcessor()
+        }
+    }
+
+    fn isCompressorProcessor(self) bool {
+        match self {
+            CompressorProcessor(_held): true
+            _: false
+        }
+    }
+
+    fn asLimiterProcessor(self, node AudioProcessor) LimiterProcessor {
+        match self {
+            LimiterProcessor(held): LimiterProcessor { base = node.Clone() cell = held.Clone() }
+            _: NoLimiterProcessor()
+        }
+    }
+
+    fn isLimiterProcessor(self) bool {
+        match self {
+            LimiterProcessor(_held): true
+            _: false
+        }
+    }
+
+    fn asGateProcessor(self, node AudioProcessor) GateProcessor {
+        match self {
+            GateProcessor(held): GateProcessor { base = node.Clone() cell = held.Clone() }
+            _: NoGateProcessor()
+        }
+    }
+
+    fn isGateProcessor(self) bool {
+        match self {
+            GateProcessor(_held): true
+            _: false
+        }
+    }
+
+    fn asDenoiseProcessor(self, node AudioProcessor) DenoiseProcessor {
+        match self {
+            DenoiseProcessor(held): DenoiseProcessor { base = node.Clone() cell = held.Clone() }
+            _: NoDenoiseProcessor()
+        }
+    }
+
+    fn isDenoiseProcessor(self) bool {
+        match self {
+            DenoiseProcessor(_held): true
+            _: false
+        }
+    }
+}
+
+struct AudioProcessor implements cells.Handle<AudioProcessor> {
+    cell cells.Cell<audioProcessorData>
+    sort audioProcessorSort
+
+    fn Clone(self) AudioProcessor { AudioProcessor { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other AudioProcessor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Latency(self) i32 {
+        if self.IsDenoiseProcessor() return self.AsDenoiseProcessor().Latency()
+        if self.IsLimiterProcessor() return self.AsLimiterProcessor().Latency()
+        self.ownLatency()
+    }
+
+    fn ownLatency(self) i32 {
+        return 0
+    }
+
+    fn Update(self, e Effect, key i64) void {
+        if self.IsDenoiseProcessor() {
+            self.AsDenoiseProcessor().Update(e, key)
+            return
+        }
+        if self.IsGateProcessor() {
+            self.AsGateProcessor().Update(e, key)
+            return
+        }
+        if self.IsLimiterProcessor() {
+            self.AsLimiterProcessor().Update(e, key)
+            return
+        }
+        if self.IsCompressorProcessor() {
+            self.AsCompressorProcessor().Update(e, key)
+            return
+        }
+        if self.IsEqProcessor() {
+            self.AsEqProcessor().Update(e, key)
+            return
+        }
+        if self.IsGainProcessor() {
+            self.AsGainProcessor().Update(e, key)
+            return
+        }
+        panic("abstract")
+    }
+
+    fn Process(self, data samples.Singles, frames i32) void {
+        if self.IsDenoiseProcessor() {
+            self.AsDenoiseProcessor().Process(data, frames)
+            return
+        }
+        if self.IsGateProcessor() {
+            self.AsGateProcessor().Process(data, frames)
+            return
+        }
+        if self.IsLimiterProcessor() {
+            self.AsLimiterProcessor().Process(data, frames)
+            return
+        }
+        if self.IsCompressorProcessor() {
+            self.AsCompressorProcessor().Process(data, frames)
+            return
+        }
+        if self.IsEqProcessor() {
+            self.AsEqProcessor().Process(data, frames)
+            return
+        }
+        if self.IsGainProcessor() {
+            self.AsGainProcessor().Process(data, frames)
+            return
+        }
+        panic("abstract")
+    }
+
+    fn AsGainProcessor(self) GainProcessor { self.sort.asGainProcessor(self) }
+
+    fn IsGainProcessor(self) bool { self.sort.isGainProcessor() }
+
+    fn AsEqProcessor(self) EqProcessor { self.sort.asEqProcessor(self) }
+
+    fn IsEqProcessor(self) bool { self.sort.isEqProcessor() }
+
+    fn AsCompressorProcessor(self) CompressorProcessor { self.sort.asCompressorProcessor(self) }
+
+    fn IsCompressorProcessor(self) bool { self.sort.isCompressorProcessor() }
+
+    fn AsLimiterProcessor(self) LimiterProcessor { self.sort.asLimiterProcessor(self) }
+
+    fn IsLimiterProcessor(self) bool { self.sort.isLimiterProcessor() }
+
+    fn AsGateProcessor(self) GateProcessor { self.sort.asGateProcessor(self) }
+
+    fn IsGateProcessor(self) bool { self.sort.isGateProcessor() }
+
+    fn AsDenoiseProcessor(self) DenoiseProcessor { self.sort.asDenoiseProcessor(self) }
+
+    fn IsDenoiseProcessor(self) bool { self.sort.isDenoiseProcessor() }
+}
+
+fn NoAudioProcessor() AudioProcessor { AudioProcessor { cell = cells.NullCell<audioProcessorData>() sort = .Plain } }
+
+fn audioProcessorFields() audioProcessorData {
+
+    audioProcessorData {
+        made = true
+    }
+}
+
+struct gainProcessorData {
+    gain f64
+}
+
+struct GainProcessor implements cells.Handle<GainProcessor> {
+    base AudioProcessor
+    cell cells.Cell<gainProcessorData>
+
+    fn Clone(self) GainProcessor { GainProcessor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other GainProcessor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Gain(self) f64 { cells.Read(self.cell, fn(data gainProcessorData) f64 { data.gain }) }
+
+    fn SetGain(self, value f64) void { self.cell.Edit(fn(&data gainProcessorData) void capture(value) { data.gain = value }) }
+
+    fn Update(self, e Effect, key i64) void {
+        self.SetGain(sounds.DbToGain(e.Params().GetValue("gain", key, 0.0)))
+    }
+
+    fn Process(self, data samples.Singles, frames i32) void {
+        for i in range(0, frames * 2, 1) {
+            data.Set(i, values.Single(data.At(i) * self.Gain()))
+        }
+    }
+}
+
+fn NoGainProcessor() GainProcessor { GainProcessor { base = NoAudioProcessor() cell = cells.NullCell<gainProcessorData>() } }
+
+fn gainProcessorFields() gainProcessorData {
+
+    gainProcessorData {
+        gain = 1.0
+    }
+}
+
+fn freshGainProcessor() GainProcessor {
+    const cell0 = cells.NewCell(gainProcessorFields())
+    GainProcessor { base = AudioProcessor { cell = cells.NewCell(audioProcessorFields()) sort = .GainProcessor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewGainProcessor() GainProcessor {
+    const made = freshGainProcessor()
+    made
+}
+
+struct eqProcessorData {
+    eq sounds.Equalizer
+    signature String
+}
+
+struct EqProcessor implements cells.Handle<EqProcessor> {
+    base AudioProcessor
+    cell cells.Cell<eqProcessorData>
+
+    fn Clone(self) EqProcessor { EqProcessor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other EqProcessor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Eq(self) sounds.Equalizer { cells.Read(self.cell, fn(data eqProcessorData) sounds.Equalizer { data.eq.Clone() }) }
+
+    fn SetEq(self, value sounds.Equalizer) void { self.cell.Edit(fn(&data eqProcessorData) void capture(value) { data.eq = value.Clone() }) }
+
+    fn Signature(self) String { cells.Read(self.cell, fn(data eqProcessorData) String { strings.Copy(data.signature) }) }
+
+    fn SetSignature(self, value String) void { self.cell.Edit(fn(&data eqProcessorData) void capture(value) { data.signature = strings.Copy(value) }) }
+
+    fn Update(self, e Effect, key i64) void {
+        const p = e.Params()
+        const hp = p.GetValue("highpass", key, 0.0)
+        const lp = p.GetValue("lowpass", key, 0.0)
+        const sig = values.General(hp, 6) + "|" + values.General(p.GetValue("low-gain", key, 0.0), 6) + "|" + values.General(p.GetValue("low-freq", key, 120.0), 6) + "|" + values.General(p.GetValue("mid-gain", key, 0.0), 6) + "|" + values.General(p.GetValue("mid-freq", key, 1000.0), 6) + "|" + values.General(p.GetValue("mid-q", key, 1.0), 6) + "|" + values.General(p.GetValue("high-gain", key, 0.0), 6) + "|" + values.General(p.GetValue("high-freq", key, 8000.0), 6) + "|" + values.General(lp, 6)
+        if sig == self.Signature() return
+        self.SetSignature(strings.Copy(sig))
+        self.Eq().Bands().Clear()
+        if hp > 0.0 {
+            self.Eq().Bands().Add(sounds.NewEqBand(sounds.FilterType.HighPass, hp, 0.0, 0.707))
+        }
+        self.Eq().Bands().Add(sounds.NewEqBand(sounds.FilterType.LowShelf, p.GetValue("low-freq", key, 120.0), p.GetValue("low-gain", key, 0.0), 0.707))
+        self.Eq().Bands().Add(sounds.NewEqBand(sounds.FilterType.Peak, p.GetValue("mid-freq", key, 1000.0), p.GetValue("mid-gain", key, 0.0), p.GetValue("mid-q", key, 1.0)))
+        self.Eq().Bands().Add(sounds.NewEqBand(sounds.FilterType.HighShelf, p.GetValue("high-freq", key, 8000.0), p.GetValue("high-gain", key, 0.0), 0.707))
+        if lp > 0.0 {
+            self.Eq().Bands().Add(sounds.NewEqBand(sounds.FilterType.LowPass, lp, 0.0, 0.707))
+        }
+        self.Eq().Update()
+    }
+
+    fn Process(self, data samples.Singles, frames i32) void {
+        self.Eq().Process(data, frames)
+    }
+}
+
+fn NoEqProcessor() EqProcessor { EqProcessor { base = NoAudioProcessor() cell = cells.NullCell<eqProcessorData>() } }
+
+fn eqProcessorFields() eqProcessorData {
+
+    eqProcessorData {
+        eq = sounds.NoEqualizer()
+        signature = ""
+    }
+}
+
+fn freshEqProcessor() EqProcessor {
+    const cell0 = cells.NewCell(eqProcessorFields())
+    EqProcessor { base = AudioProcessor { cell = cells.NewCell(audioProcessorFields()) sort = .EqProcessor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewEqProcessor(rate i32) EqProcessor {
+    const made = freshEqProcessor()
+    made.SetEq(sounds.NewEqualizer(f64.From(rate), 2))
+    made
+}
+
+struct compressorProcessorData {
+    c sounds.Compressor
+}
+
+struct CompressorProcessor implements cells.Handle<CompressorProcessor> {
+    base AudioProcessor
+    cell cells.Cell<compressorProcessorData>
+
+    fn Clone(self) CompressorProcessor { CompressorProcessor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other CompressorProcessor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn C(self) sounds.Compressor { cells.Read(self.cell, fn(data compressorProcessorData) sounds.Compressor { data.c.Clone() }) }
+
+    fn SetC(self, value sounds.Compressor) void { self.cell.Edit(fn(&data compressorProcessorData) void capture(value) { data.c = value.Clone() }) }
+
+    fn Update(self, e Effect, key i64) void {
+        const p = e.Params()
+        self.C().SetThresholdDb(p.GetValue("threshold", key, -18.0))
+        self.C().SetRatio(p.GetValue("ratio", key, 4.0))
+        self.C().SetAttackMs(p.GetValue("attack", key, 10.0))
+        self.C().SetReleaseMs(p.GetValue("release", key, 120.0))
+        self.C().SetKneeDb(p.GetValue("knee", key, 6.0))
+        self.C().SetMakeupDb(p.GetValue("makeup", key, 0.0))
+    }
+
+    fn Process(self, data samples.Singles, frames i32) void {
+        self.C().Process(data, frames)
+    }
+}
+
+fn NoCompressorProcessor() CompressorProcessor { CompressorProcessor { base = NoAudioProcessor() cell = cells.NullCell<compressorProcessorData>() } }
+
+fn compressorProcessorFields() compressorProcessorData {
+
+    compressorProcessorData {
+        c = sounds.NoCompressor()
+    }
+}
+
+fn freshCompressorProcessor() CompressorProcessor {
+    const cell0 = cells.NewCell(compressorProcessorFields())
+    CompressorProcessor { base = AudioProcessor { cell = cells.NewCell(audioProcessorFields()) sort = .CompressorProcessor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewCompressorProcessor(rate i32) CompressorProcessor {
+    const made = freshCompressorProcessor()
+    made.SetC(sounds.NewCompressor(f64.From(rate), 2))
+    made
+}
+
+struct limiterProcessorData {
+    l sounds.Limiter
+}
+
+struct LimiterProcessor implements cells.Handle<LimiterProcessor> {
+    base AudioProcessor
+    cell cells.Cell<limiterProcessorData>
+
+    fn Clone(self) LimiterProcessor { LimiterProcessor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other LimiterProcessor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn L(self) sounds.Limiter { cells.Read(self.cell, fn(data limiterProcessorData) sounds.Limiter { data.l.Clone() }) }
+
+    fn SetL(self, value sounds.Limiter) void { self.cell.Edit(fn(&data limiterProcessorData) void capture(value) { data.l = value.Clone() }) }
+
+    fn Latency(self) i32 {
+        return self.L().Latency()
+    }
+
+    fn Update(self, e Effect, key i64) void {
+        self.L().SetCeilingDb(e.Params().GetValue("ceiling", key, -1.0))
+        self.L().SetReleaseMs(e.Params().GetValue("release", key, 60.0))
+    }
+
+    fn Process(self, data samples.Singles, frames i32) void {
+        self.L().Process(data, frames)
+    }
+}
+
+fn NoLimiterProcessor() LimiterProcessor { LimiterProcessor { base = NoAudioProcessor() cell = cells.NullCell<limiterProcessorData>() } }
+
+fn limiterProcessorFields() limiterProcessorData {
+
+    limiterProcessorData {
+        l = sounds.NoLimiter()
+    }
+}
+
+fn freshLimiterProcessor() LimiterProcessor {
+    const cell0 = cells.NewCell(limiterProcessorFields())
+    LimiterProcessor { base = AudioProcessor { cell = cells.NewCell(audioProcessorFields()) sort = .LimiterProcessor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewLimiterProcessor(rate i32) LimiterProcessor {
+    const made = freshLimiterProcessor()
+    made.SetL(sounds.NewLimiter(f64.From(rate), 2, 5.0))
+    made
+}
+
+struct gateProcessorData {
+    g sounds.NoiseGate
+}
+
+struct GateProcessor implements cells.Handle<GateProcessor> {
+    base AudioProcessor
+    cell cells.Cell<gateProcessorData>
+
+    fn Clone(self) GateProcessor { GateProcessor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other GateProcessor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn G(self) sounds.NoiseGate { cells.Read(self.cell, fn(data gateProcessorData) sounds.NoiseGate { data.g.Clone() }) }
+
+    fn SetG(self, value sounds.NoiseGate) void { self.cell.Edit(fn(&data gateProcessorData) void capture(value) { data.g = value.Clone() }) }
+
+    fn Update(self, e Effect, key i64) void {
+        const p = e.Params()
+        self.G().SetThresholdDb(p.GetValue("threshold", key, -50.0))
+        self.G().SetRangeDb(p.GetValue("range", key, -40.0))
+        self.G().SetAttackMs(p.GetValue("attack", key, 2.0))
+        self.G().SetReleaseMs(p.GetValue("release", key, 150.0))
+    }
+
+    fn Process(self, data samples.Singles, frames i32) void {
+        self.G().Process(data, frames)
+    }
+}
+
+fn NoGateProcessor() GateProcessor { GateProcessor { base = NoAudioProcessor() cell = cells.NullCell<gateProcessorData>() } }
+
+fn gateProcessorFields() gateProcessorData {
+
+    gateProcessorData {
+        g = sounds.NoNoiseGate()
+    }
+}
+
+fn freshGateProcessor() GateProcessor {
+    const cell0 = cells.NewCell(gateProcessorFields())
+    GateProcessor { base = AudioProcessor { cell = cells.NewCell(audioProcessorFields()) sort = .GateProcessor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewGateProcessor(rate i32) GateProcessor {
+    const made = freshGateProcessor()
+    made.SetG(sounds.NewNoiseGate(f64.From(rate), 2))
+    made
+}
+
+struct denoiseProcessorData {
+    n sounds.NoiseReduction
+    profile String
+}
+
+struct DenoiseProcessor implements cells.Handle<DenoiseProcessor> {
+    base AudioProcessor
+    cell cells.Cell<denoiseProcessorData>
+
+    fn Clone(self) DenoiseProcessor { DenoiseProcessor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DenoiseProcessor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn N(self) sounds.NoiseReduction { cells.Read(self.cell, fn(data denoiseProcessorData) sounds.NoiseReduction { data.n.Clone() }) }
+
+    fn SetN(self, value sounds.NoiseReduction) void { self.cell.Edit(fn(&data denoiseProcessorData) void capture(value) { data.n = value.Clone() }) }
+
+    fn Profile(self) String { cells.Read(self.cell, fn(data denoiseProcessorData) String { strings.Copy(data.profile) }) }
+
+    fn SetProfile(self, value String) void { self.cell.Edit(fn(&data denoiseProcessorData) void capture(value) { data.profile = strings.Copy(value) }) }
+
+    fn Latency(self) i32 {
+        return self.N().Latency()
+    }
+
+    fn Update(self, e Effect, key i64) void {
+        self.N().SetReductionDb(e.Params().GetValue("reduction", key, 18.0))
+        self.N().SetSensitivity(e.Params().GetValue("sensitivity", key, 1.5))
+        const p = e.Params().Text("profile", "")
+        if p != self.Profile() && p != "" {
+            self.SetProfile(strings.Copy(p))
+            const parts = cells.Split(p, ",", 0)
+            const valuesValue = samples.NewDoubles(parts.Size())
+            for i in range(0, parts.Size(), 1) {
+                valuesValue.Set(i, values.ParseReal(parts.At(i)))
+            }
+            self.N().ApplyProfile(valuesValue)
+        }
+    }
+
+    fn Process(self, data samples.Singles, frames i32) void {
+        self.N().Process(data, frames)
+    }
+}
+
+fn NoDenoiseProcessor() DenoiseProcessor { DenoiseProcessor { base = NoAudioProcessor() cell = cells.NullCell<denoiseProcessorData>() } }
+
+fn denoiseProcessorFields() denoiseProcessorData {
+
+    denoiseProcessorData {
+        n = sounds.NewNoiseReduction(2)
+        profile = ""
+    }
+}
+
+fn freshDenoiseProcessor() DenoiseProcessor {
+    const cell0 = cells.NewCell(denoiseProcessorFields())
+    DenoiseProcessor { base = AudioProcessor { cell = cells.NewCell(audioProcessorFields()) sort = .DenoiseProcessor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDenoiseProcessor() DenoiseProcessor {
+    const made = freshDenoiseProcessor()
+    made
+}
+
+struct audioChainData {
+    effects cells.List<Effect>
+    processors cells.List<AudioProcessor>
+    latency i32
+}
+
+struct AudioChain implements cells.Handle<AudioChain> {
+    cell cells.Cell<audioChainData>
+
+    fn Clone(self) AudioChain { AudioChain { cell = self.cell.Clone() } }
+
+    fn Same(self, other AudioChain) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Effects(self) cells.List<Effect> { cells.Read(self.cell, fn(data audioChainData) cells.List<Effect> { data.effects.Clone() }) }
+
+    fn SetEffects(self, value cells.List<Effect>) void { self.cell.Edit(fn(&data audioChainData) void capture(value) { data.effects = value.Clone() }) }
+
+    fn Processors(self) cells.List<AudioProcessor> { cells.Read(self.cell, fn(data audioChainData) cells.List<AudioProcessor> { data.processors.Clone() }) }
+
+    fn SetProcessors(self, value cells.List<AudioProcessor>) void { self.cell.Edit(fn(&data audioChainData) void capture(value) { data.processors = value.Clone() }) }
+
+    fn Latency(self) i32 { cells.Read(self.cell, fn(data audioChainData) i32 { data.latency }) }
+
+    fn SetLatency(self, value i32) void { self.cell.Edit(fn(&data audioChainData) void capture(value) { data.latency = value }) }
+
+    fn Empty(self) bool {
+        return self.Processors().Size() == 0
+    }
+
+    fn Process(self, data samples.Singles, frames i32, key i64) void {
+        var i = 0
+        while i < self.Processors().Size() {
+            self.Processors().At(i).Update(self.Effects().At(i), key)
+            self.Processors().At(i).Process(data, frames)
+            i += 1
+        }
+    }
+}
+
+fn NoAudioChain() AudioChain { AudioChain { cell = cells.NullCell<audioChainData>() } }
+
+fn audioChainFields() audioChainData {
+
+    audioChainData {
+        effects = cells.Handles<Effect>()
+        processors = cells.Handles<AudioProcessor>()
+        latency = 0
+    }
+}
+
+fn freshAudioChain() AudioChain {
+
+    AudioChain { cell = cells.NewCell(audioChainFields()) }
+}
+
+fn NewAudioChain(list cells.List<Effect>, rate i32) AudioChain {
+    const made = freshAudioChain()
+    for e in list.Items() {
+        if !e.Enabled() continue
+        var p = NoAudioProcessor()
+        const subject = e.Type()
+        if subject == "audio.gain" {
+            p = NewGainProcessor().base.Clone()
+        }
+        if subject == "audio.eq" {
+            p = NewEqProcessor(rate).base.Clone()
+        }
+        if subject == "audio.compressor" {
+            p = NewCompressorProcessor(rate).base.Clone()
+        }
+        if subject == "audio.limiter" {
+            p = NewLimiterProcessor(rate).base.Clone()
+        }
+        if subject == "audio.gate" {
+            p = NewGateProcessor(rate).base.Clone()
+        }
+        if subject == "audio.denoise" {
+            p = NewDenoiseProcessor().base.Clone()
+        }
+        if p.IsNull() continue
+        made.Effects().Add(e.Clone())
+        made.Processors().Add(p.Clone())
+        made.SetLatency(made.Latency() + p.Latency())
+    }
+    made
+}
+
+fn AudioChainSignature(list cells.List<Effect>) String {
+    const sb = cells.NewWriter()
+    for e in list.Items() {
+        if e.Enabled() {
+            sb.Append(e.IdValue())
+            sb.Append(e.Type())
+            sb.Append(";")
+        }
+    }
+    return sb.Text()
+}
+
+struct sampleBufferData {
+    data samples.Singles
+}
+
+struct SampleBuffer implements cells.Handle<SampleBuffer> {
+    cell cells.Cell<sampleBufferData>
+
+    fn Clone(self) SampleBuffer { SampleBuffer { cell = self.cell.Clone() } }
+
+    fn Same(self, other SampleBuffer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) samples.Singles { cells.Read(self.cell, fn(data sampleBufferData) samples.Singles { data.data.Clone() }) }
+
+    fn SetData(self, value samples.Singles) void { self.cell.Edit(fn(&data sampleBufferData) void capture(value) { data.data = value.Clone() }) }
+}
+
+fn NoSampleBuffer() SampleBuffer { SampleBuffer { cell = cells.NullCell<sampleBufferData>() } }
+
+fn sampleBufferFields() sampleBufferData {
+
+    sampleBufferData {
+        data = samples.NoSingles()
+    }
+}
+
+fn freshSampleBuffer() SampleBuffer {
+
+    SampleBuffer { cell = cells.NewCell(sampleBufferFields()) }
+}
+
+fn NewSampleBuffer(frames i32) SampleBuffer {
+    const made = freshSampleBuffer()
+    made.SetData(samples.NewSingles(frames * 2))
+    made
+}
+
+struct voiceData {
+    reader AudioReader
+    chain AudioChain
+    chainSig String
+    next i64
+    nested AudioMixer
+}
+
+struct Voice implements cells.Handle<Voice> {
+    cell cells.Cell<voiceData>
+
+    fn Clone(self) Voice { Voice { cell = self.cell.Clone() } }
+
+    fn Same(self, other Voice) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Reader(self) AudioReader { cells.Read(self.cell, fn(data voiceData) AudioReader { data.reader.Clone() }) }
+
+    fn SetReader(self, value AudioReader) void { self.cell.Edit(fn(&data voiceData) void capture(value) { data.reader = value.Clone() }) }
+
+    fn Chain(self) AudioChain { cells.Read(self.cell, fn(data voiceData) AudioChain { data.chain.Clone() }) }
+
+    fn SetChain(self, value AudioChain) void { self.cell.Edit(fn(&data voiceData) void capture(value) { data.chain = value.Clone() }) }
+
+    fn ChainSig(self) String { cells.Read(self.cell, fn(data voiceData) String { strings.Copy(data.chainSig) }) }
+
+    fn SetChainSig(self, value String) void { self.cell.Edit(fn(&data voiceData) void capture(value) { data.chainSig = strings.Copy(value) }) }
+
+    fn Next(self) i64 { cells.Read(self.cell, fn(data voiceData) i64 { data.next }) }
+
+    fn SetNext(self, value i64) void { self.cell.Edit(fn(&data voiceData) void capture(value) { data.next = value }) }
+
+    fn Nested(self) AudioMixer { cells.Read(self.cell, fn(data voiceData) AudioMixer { data.nested.Clone() }) }
+
+    fn SetNested(self, value AudioMixer) void { self.cell.Edit(fn(&data voiceData) void capture(value) { data.nested = value.Clone() }) }
+}
+
+fn NoVoice() Voice { Voice { cell = cells.NullCell<voiceData>() } }
+
+fn voiceFields() voiceData {
+
+    voiceData {
+        reader = NoAudioReader()
+        chain = NoAudioChain()
+        chainSig = ""
+        next = (-9223372036854775807 - 1)
+        nested = NoAudioMixer()
+    }
+}
+
+fn freshVoice() Voice {
+
+    Voice { cell = cells.NewCell(voiceFields()) }
+}
+
+fn NewVoice() Voice {
+    const made = freshVoice()
+    made
+}
+
+struct stageData {
+    chain AudioChain
+    chainSig String
+    next i64
+}
+
+struct Stage implements cells.Handle<Stage> {
+    cell cells.Cell<stageData>
+
+    fn Clone(self) Stage { Stage { cell = self.cell.Clone() } }
+
+    fn Same(self, other Stage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Chain(self) AudioChain { cells.Read(self.cell, fn(data stageData) AudioChain { data.chain.Clone() }) }
+
+    fn SetChain(self, value AudioChain) void { self.cell.Edit(fn(&data stageData) void capture(value) { data.chain = value.Clone() }) }
+
+    fn ChainSig(self) String { cells.Read(self.cell, fn(data stageData) String { strings.Copy(data.chainSig) }) }
+
+    fn SetChainSig(self, value String) void { self.cell.Edit(fn(&data stageData) void capture(value) { data.chainSig = strings.Copy(value) }) }
+
+    fn Next(self) i64 { cells.Read(self.cell, fn(data stageData) i64 { data.next }) }
+
+    fn SetNext(self, value i64) void { self.cell.Edit(fn(&data stageData) void capture(value) { data.next = value }) }
+}
+
+fn NoStage() Stage { Stage { cell = cells.NullCell<stageData>() } }
+
+fn stageFields() stageData {
+
+    stageData {
+        chain = NoAudioChain()
+        chainSig = ""
+        next = (-9223372036854775807 - 1)
+    }
+}
+
+fn freshStage() Stage {
+
+    Stage { cell = cells.NewCell(stageFields()) }
+}
+
+fn NewStage() Stage {
+    const made = freshStage()
+    made
+}
+
+struct audioMixerData {
+    project Project
+    seq Sequence
+    rate i32
+    proxies bool
+    masterGainDb f64
+    applyMaster bool
+    onlyTrack Option<String>
+    voices cells.Map<String, Voice>
+    stages cells.Map<String, Stage>
+    trackPeaks cells.Map<String, f64>
+    peakLeft f64
+    peakRight f64
+    meter sounds.LoudnessMeter
+}
+
+struct AudioMixer implements cells.Handle<AudioMixer> {
+    cell cells.Cell<audioMixerData>
+
+    fn Clone(self) AudioMixer { AudioMixer { cell = self.cell.Clone() } }
+
+    fn Same(self, other AudioMixer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Project(self) Project { cells.Read(self.cell, fn(data audioMixerData) Project { data.project.Clone() }) }
+
+    fn SetProject(self, value Project) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Seq(self) Sequence { cells.Read(self.cell, fn(data audioMixerData) Sequence { data.seq.Clone() }) }
+
+    fn SetSeq(self, value Sequence) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.seq = value.Clone() }) }
+
+    fn Rate(self) i32 { cells.Read(self.cell, fn(data audioMixerData) i32 { data.rate }) }
+
+    fn SetRate(self, value i32) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.rate = value }) }
+
+    fn Proxies(self) bool { cells.Read(self.cell, fn(data audioMixerData) bool { data.proxies }) }
+
+    fn SetProxies(self, value bool) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.proxies = value }) }
+
+    fn MasterGainDb(self) f64 { cells.Read(self.cell, fn(data audioMixerData) f64 { data.masterGainDb }) }
+
+    fn SetMasterGainDb(self, value f64) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.masterGainDb = value }) }
+
+    fn ApplyMaster(self) bool { cells.Read(self.cell, fn(data audioMixerData) bool { data.applyMaster }) }
+
+    fn SetApplyMaster(self, value bool) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.applyMaster = value }) }
+
+    fn OnlyTrack(self) Option<String> { cells.Read(self.cell, fn(data audioMixerData) Option<String> { cells.CopyOption(data.onlyTrack) }) }
+
+    fn SetOnlyTrack(self, value Option<String>) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.onlyTrack = cells.CopyOption(value) }) }
+
+    fn Voices(self) cells.Map<String, Voice> { cells.Read(self.cell, fn(data audioMixerData) cells.Map<String, Voice> { data.voices.Clone() }) }
+
+    fn SetVoices(self, value cells.Map<String, Voice>) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.voices = value.Clone() }) }
+
+    fn Stages(self) cells.Map<String, Stage> { cells.Read(self.cell, fn(data audioMixerData) cells.Map<String, Stage> { data.stages.Clone() }) }
+
+    fn SetStages(self, value cells.Map<String, Stage>) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.stages = value.Clone() }) }
+
+    fn TrackPeaks(self) cells.Map<String, f64> { cells.Read(self.cell, fn(data audioMixerData) cells.Map<String, f64> { data.trackPeaks.Clone() }) }
+
+    fn SetTrackPeaks(self, value cells.Map<String, f64>) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.trackPeaks = value.Clone() }) }
+
+    fn PeakLeft(self) f64 { cells.Read(self.cell, fn(data audioMixerData) f64 { data.peakLeft }) }
+
+    fn SetPeakLeft(self, value f64) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.peakLeft = value }) }
+
+    fn PeakRight(self) f64 { cells.Read(self.cell, fn(data audioMixerData) f64 { data.peakRight }) }
+
+    fn SetPeakRight(self, value f64) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.peakRight = value }) }
+
+    fn Meter(self) sounds.LoudnessMeter { cells.Read(self.cell, fn(data audioMixerData) sounds.LoudnessMeter { data.meter.Clone() }) }
+
+    fn SetMeter(self, value sounds.LoudnessMeter) void { self.cell.Edit(fn(&data audioMixerData) void capture(value) { data.meter = value.Clone() }) }
+
+    fn ToTime(self, sample i64) i64 {
+        return values.LongOfF64(values.RealOfI64(sample) * values.RealOfI64(Second()) / f64.From(self.Rate()))
+    }
+
+    fn ToSample(self, t i64) i64 {
+        return values.LongOfF64(numeric.Round(values.RealOfI64(t) * f64.From(self.Rate()) / values.RealOfI64(Second())))
+    }
+
+    fn Close(self) void {
+        for v in self.Voices().Values().Items() {
+            if !v.Reader().IsNull() {
+                v.Reader().Close()
+            }
+            if !v.Nested().IsNull() {
+                v.Nested().Close()
+            }
+        }
+        self.Voices().Clear()
+    }
+
+    fn Audible(self, t Track) bool {
+        if t.Kind() != TrackKind.Audio return false
+        if !self.OnlyTrack().IsNone() return cells.IsText(self.OnlyTrack(), t.IdValue())
+        if t.Muted() return false
+        var anySolo = false
+        for o in self.Seq().Tracks().Items() {
+            if o.Kind() == TrackKind.Audio && o.Solo() {
+                anySolo = true
+            }
+        }
+        return !anySolo || t.Solo()
+    }
+
+    fn Render(self, start i64, frames i32, output samples.Singles) void {
+        for i in range(0, frames * 2, 1) {
+            output.Set(i, 0.0)
+        }
+        const masterStage = self.Stage("master", self.Seq().MasterEffects())
+        const lat = masterStage.Chain().Latency() if self.ApplyMaster() else 0
+        if masterStage.Next() != start {
+            masterStage.SetChain(NewAudioChain(self.Seq().MasterEffects(), self.Rate()))
+            if lat > 0 && self.ApplyMaster() {
+                const prime = samples.NewSingles(lat * 2)
+                self.MixBuses(start, lat, prime)
+                masterStage.Chain().Process(prime, lat, self.ToTime(start))
+            }
+        }
+        self.MixBuses(start + i64.From(lat), frames, output)
+        if self.ApplyMaster() {
+            masterStage.Chain().Process(output, frames, self.ToTime(start))
+            for i in range(0, frames, 64) {
+                const n = numeric.MinInt(64, frames - i)
+                const g = sounds.DbToGain(self.Seq().MasterVolume().At(self.ToTime(start + i64.From(i))) + self.MasterGainDb())
+                for k in range(i * 2, (i + n) * 2, 1) {
+                    output.Set(k, values.Single(output.At(k) * g))
+                }
+            }
+        }
+        masterStage.SetNext(start + i64.From(frames))
+        var pl = 0.0
+        var pr = 0.0
+        for i in range(0, frames, 1) {
+            pl = values.Single(numeric.Max(pl, numeric.Abs(output.At(i * 2))))
+            pr = values.Single(numeric.Max(pr, numeric.Abs(output.At(i * 2 + 1))))
+        }
+        self.SetPeakLeft(pl)
+        self.SetPeakRight(pr)
+        if !self.Meter().IsNull() {
+            self.Meter().Add(output, frames)
+        }
+    }
+
+    fn Stage(self, id String, effects cells.List<Effect>) Stage {
+        var s = values.ValueOr<Stage>(self.Stages().Get(id), NoStage())
+        const sig = AudioChainSignature(effects)
+        if s.IsNull() || s.ChainSig() != sig {
+            s = NewStage()
+            s.SetChain(NewAudioChain(effects, self.Rate()))
+            s.SetChainSig(strings.Copy(sig))
+            self.Stages().Set(strings.Copy(id), s.Clone())
+        }
+        return s
+    }
+
+    fn MixBuses(self, start i64, frames i32, output samples.Singles) void {
+        const busInputs = cells.TextMap<SampleBuffer>(fn(value SampleBuffer) SampleBuffer { value.Clone() })
+        for t in self.Seq().Tracks().Items() {
+            if !self.Audible(t) continue
+            const buf = samples.NewSingles(frames * 2)
+            self.RenderTrack(t, start, frames, buf)
+            var peak = 0.0
+            for v in buf.Items() {
+                peak = values.Single(numeric.Max(peak, numeric.Abs(v)))
+            }
+            self.TrackPeaks().Set(t.IdValue(), peak)
+            const route = t.Bus() if !self.Seq().Bus(t.Bus()).IsNull() else "master"
+            if route == "master" {
+                for i in range(0, frames * 2, 1) {
+                    output.Set(i, values.Single(output.At(i) + buf.At(i)))
+                }
+            } else {
+                if !busInputs.Has(route) {
+                    busInputs.Set(strings.Copy(route), NewSampleBuffer(frames))
+                }
+                const target = values.ValueOr<SampleBuffer>(busInputs.Get(route), NoSampleBuffer()).Data()
+                for i in range(0, frames * 2, 1) {
+                    target.Set(i, values.Single(target.At(i) + buf.At(i)))
+                }
+            }
+        }
+        for bus in self.Seq().Buses().Items() {
+            if !busInputs.Has(bus.IdValue()) || bus.Muted() continue
+            const buf = values.ValueOr<SampleBuffer>(busInputs.Get(bus.IdValue()), NoSampleBuffer()).Data()
+            const st = self.Stage("bus:" + bus.IdValue(), bus.Effects())
+            if st.Next() != start {
+                st.SetChain(NewAudioChain(bus.Effects(), self.Rate()))
+            }
+            st.Chain().Process(buf, frames, self.ToTime(start))
+            st.SetNext(start + i64.From(frames))
+            self.ApplyGainPan(buf, frames, start, bus.Volume(), bus.Pan())
+            for i in range(0, frames * 2, 1) {
+                output.Set(i, values.Single(output.At(i) + buf.At(i)))
+            }
+        }
+    }
+
+    fn ApplyGainPan(self, buf samples.Singles, frames i32, start i64, volume keyframes.AnimatedValue, pan keyframes.AnimatedValue) void {
+        for i in range(0, frames, 64) {
+            const n = numeric.MinInt(64, frames - i)
+            const t = self.ToTime(start + i64.From(i))
+            const g = sounds.DbToGain(volume.At(t))
+            var l = 0.0
+            var r = 0.0
+            sounds.PanGains(pan.At(t) / 100.0, &l, &r)
+            for k in range(i, i + n, 1) {
+                buf.Set(k * 2, values.Single(buf.At(k * 2) * g * l))
+                buf.Set(k * 2 + 1, values.Single(buf.At(k * 2 + 1) * g * r))
+            }
+        }
+    }
+
+    fn RenderTrack(self, t Track, start i64, frames i32, output samples.Singles) void {
+        const st = self.Stage("track:" + t.IdValue(), t.Effects())
+        const lat = st.Chain().Latency()
+        if st.Next() != start {
+            st.SetChain(NewAudioChain(t.Effects(), self.Rate()))
+            if lat > 0 {
+                const prime = samples.NewSingles(lat * 2)
+                self.TrackInput(t, start, lat, prime)
+                st.Chain().Process(prime, lat, self.ToTime(start))
+            }
+        }
+        self.TrackInput(t, start + i64.From(lat), frames, output)
+        st.Chain().Process(output, frames, self.ToTime(start))
+        st.SetNext(start + i64.From(frames))
+        self.ApplyGainPan(output, frames, start, t.Volume(), t.Pan())
+    }
+
+    fn TrackInput(self, t Track, start i64, frames i32, output samples.Singles) void {
+        for i in range(0, frames * 2, 1) {
+            output.Set(i, 0.0)
+        }
+        const t0 = self.ToTime(start)
+        const t1 = self.ToTime(start + i64.From(frames))
+        const tmp = samples.NewSingles(frames * 2)
+        for c in self.Seq().Clips().Items() {
+            if c.Track() != t.IdValue() || !c.Enabled() continue
+            var c0 = c.Position()
+            var c1 = c.End()
+            for tr in self.Seq().Transitions().Items() {
+                if tr.FromClip() == c.IdValue() && tr.ToClip() != "" {
+                    c1 = values.MaxLong(c1, tr.StartAt(c.End()) + tr.Duration())
+                }
+                if tr.ToClip() == c.IdValue() && tr.FromClip() != "" {
+                    c0 = values.MinLong(c0, tr.StartAt(c.Position()))
+                }
+            }
+            if c1 <= t0 || c0 >= t1 continue
+            self.ClipOutput(c, start, frames, tmp, c0, c1)
+            for i in range(0, frames * 2, 1) {
+                output.Set(i, values.Single(output.At(i) + tmp.At(i)))
+            }
+        }
+    }
+
+    fn FadeGain(self, c Clip, t i64) f64 {
+        var g = 1.0
+        for tr in self.Seq().Transitions().Items() {
+            if tr.FromClip() != c.IdValue() && tr.ToClip() != c.IdValue() continue
+            const outSide = tr.FromClip() == c.IdValue()
+            const cut i64 = c.End() if outSide else c.Position()
+            var s = tr.StartAt(cut)
+            if tr.FromClip() == "" || tr.ToClip() == "" {
+                s = c.End() - tr.Duration() if outSide else c.Position()
+            }
+            const e = s + tr.Duration()
+            if t < s || t >= e continue
+            const p = numeric.Clamp(values.RealOfI64(t - s) / values.RealOfI64(tr.Duration()), 0.0, 1.0)
+            const x = 1.0 - p if outSide else p
+            g *= x if tr.Kind() == "constant-gain" else numeric.Sin(x * numeric.Pi() / 2.0)
+        }
+        return g
+    }
+
+    fn ClipOutput(self, c Clip, start i64, frames i32, output samples.Singles, c0 i64, c1 i64) void {
+        var v = values.ValueOr<Voice>(self.Voices().Get(c.IdValue()), NoVoice())
+        if v.IsNull() {
+            v = NewVoice()
+            self.Voices().Set(c.IdValue(), v.Clone())
+        }
+        const sig = AudioChainSignature(c.Effects())
+        if v.Chain().IsNull() || v.ChainSig() != sig {
+            v.SetChain(NewAudioChain(c.Effects(), self.Rate()))
+            v.SetChainSig(strings.Copy(sig))
+            v.SetNext((-9223372036854775807 - 1))
+        }
+        const lat = v.Chain().Latency()
+        if v.Next() != start {
+            v.SetChain(NewAudioChain(c.Effects(), self.Rate()))
+            if lat > 0 {
+                const prime = samples.NewSingles(lat * 2)
+                self.ClipSource(c, v, start, lat, prime, c0, c1)
+                v.Chain().Process(prime, lat, c.KeyTime(self.ToTime(start)))
+            }
+        }
+        self.ClipSource(c, v, start + i64.From(lat), frames, output, c0, c1)
+        if !v.Chain().Empty() {
+            v.Chain().Process(output, frames, c.KeyTime(self.ToTime(start)))
+        }
+        v.SetNext(start + i64.From(frames))
+        for i in range(0, frames, 32) {
+            const n = numeric.MinInt(32, frames - i)
+            const t = self.ToTime(start + i64.From(i))
+            const g = 0.0 if t < c0 || t >= c1 else sounds.DbToGain(c.Params().GetValue("volume", c.KeyTime(t), 0.0)) * self.FadeGain(c, t)
+            var l = 0.0
+            var r = 0.0
+            sounds.PanGains(c.Params().GetValue("pan", c.KeyTime(t), 0.0) / 100.0, &l, &r)
+            for k in range(i, i + n, 1) {
+                output.Set(k * 2, values.Single(output.At(k * 2) * g * l))
+                output.Set(k * 2 + 1, values.Single(output.At(k * 2 + 1) * g * r))
+            }
+        }
+    }
+
+    fn ClipUri(self, c Clip, &offset i64) Option<String> {
+        offset = 0
+        if c.Kind() == ClipKind.Media {
+            const m = self.Project().FindMedia(c.Media())
+            if m.IsNull() || !m.HasAudio() return .None
+            return .Some(m.PlaybackUri(self.Proxies()))
+        }
+        if c.Kind() == ClipKind.Multicam {
+            const m = self.Project().FindMedia(c.Media())
+            if m.IsNull() || m.Angles().Size() == 0 return .None
+            const a = m.Angles().At(numeric.ClampInt(m.AudioAngle(), 0, m.Angles().Size() - 1))
+            const am = self.Project().FindMedia(a.MediaId())
+            if am.IsNull() || !am.HasAudio() return .None
+            offset = a.Offset()
+            return .Some(am.PlaybackUri(self.Proxies()))
+        }
+        return .None
+    }
+
+    fn ClipSource(self, c Clip, v Voice, start i64, frames i32, output samples.Singles, c0 i64, c1 i64) void {
+        for i in range(0, frames * 2, 1) {
+            output.Set(i, 0.0)
+        }
+        const t0 = self.ToTime(start)
+        const t1 = self.ToTime(start + i64.From(frames))
+        if t1 <= c0 || t0 >= c1 return
+        if c.Kind() == ClipKind.Sequence {
+            const n = self.Project().FindSequence(c.Sequence())
+            if n.IsNull() || n.Same(self.Seq()) return
+            if v.Nested().IsNull() {
+                v.SetNested(NewAudioMixer(self.Project(), n, self.Rate(), self.Proxies()))
+            }
+            const src = self.ToSample(c.SourceTime(values.MaxLong(t0, c.Position())))
+            const lead = self.ToSample(values.MaxLong(t0, c.Position())) - start
+            const tmp = samples.NewSingles(frames * 2)
+            v.Nested().Render(src - lead, frames, tmp)
+            unported("engine_mixer:438", "function GLib.Memory.copy")
+            return
+        }
+        var offset i64 = 0
+        const uri = self.ClipUri(c, &offset)
+        if uri.IsNone() return
+        if v.Reader().IsNull() || !cells.IsText(uri, v.Reader().Uri()) {
+            v.SetReader(NewAudioReader(cells.OrEmpty(uri), self.Rate()))
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const plain = !c.SpeedChanged()
+            if plain {
+                const srcStart = self.ToSample(c.InPoint() + (t0 - c.Position()) - offset)
+                const done = v.Reader().Read(srcStart, frames, output) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                var first i64 = 9223372036854775807
+                var last = (-9223372036854775807 - 1)
+                const positions = samples.NewDoubles(frames)
+                for i in range(0, frames, 1) {
+                    const t = self.ToTime(start + i64.From(i))
+                    const st i64 = c.SourceTime(values.ClampI64(t, c.Position(), c.End() - 1)) if t < c.Position() || t >= c.End() else c.SourceTime(t)
+                    const sp = values.RealOfI64(st - offset) * f64.From(self.Rate()) / values.RealOfI64(Second())
+                    positions.Set(i, sp)
+                    first = values.MinLong(first, values.LongOfF64(numeric.Floor(sp)))
+                    last = values.MaxLong(last, values.LongOfF64(numeric.Floor(sp)) + 1)
+                }
+                const span = values.IntOfI64(values.MinLong(last - first + 1, i64.From(self.Rate() * 60)))
+                const src = samples.NewSingles(span * 2)
+                const done = v.Reader().Read(first, span, src) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                for i in range(0, frames, 1) {
+                    const p = positions.At(i) - values.RealOfI64(first)
+                    const k = values.IntOfF64(numeric.Floor(p))
+                    if k < 0 || k >= span - 1 continue
+                    const f = values.Single(p - f64.From(k))
+                    output.Set(i * 2, values.Single(values.Single(src.At(k * 2) * values.Single(1.0 - f)) + values.Single(src.At((k + 1) * 2) * f)))
+                    output.Set(i * 2 + 1, values.Single(values.Single(src.At(k * 2 + 1) * values.Single(1.0 - f)) + values.Single(src.At((k + 1) * 2 + 1) * f)))
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("audio " + cells.OrEmpty(uri) + ": " + e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoAudioMixer() AudioMixer { AudioMixer { cell = cells.NullCell<audioMixerData>() } }
+
+fn audioMixerFields() audioMixerData {
+
+    audioMixerData {
+        project = NoProject()
+        seq = NoSequence()
+        rate = 0
+        proxies = false
+        masterGainDb = 0.0
+        applyMaster = true
+        onlyTrack = .None
+        voices = cells.TextMap<Voice>(fn(value Voice) Voice { value.Clone() })
+        stages = cells.TextMap<Stage>(fn(value Stage) Stage { value.Clone() })
+        trackPeaks = cells.TextMap<f64>(fn(value f64) f64 { value })
+        peakLeft = 0.0
+        peakRight = 0.0
+        meter = sounds.NoLoudnessMeter()
+    }
+}
+
+fn freshAudioMixer() AudioMixer {
+
+    AudioMixer { cell = cells.NewCell(audioMixerFields()) }
+}
+
+fn NewAudioMixer(project Project, seq Sequence, rate i32, proxies bool) AudioMixer {
+    const made = freshAudioMixer()
+    made.SetProject(project.Clone())
+    made.SetSeq(seq.Clone())
+    made.SetRate(rate)
+    made.SetProxies(proxies)
+    made
+}

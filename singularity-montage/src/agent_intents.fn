@@ -1,0 +1,549 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import montage
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+struct montageIntentsData {
+    made bool
+}
+
+struct MontageIntents implements cells.Handle<MontageIntents> {
+    cell cells.Cell<montageIntentsData>
+
+    fn Clone(self) MontageIntents { MontageIntents { cell = self.cell.Clone() } }
+
+    fn Same(self, other MontageIntents) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMontageIntents() MontageIntents { MontageIntents { cell = cells.NullCell<montageIntentsData>() } }
+
+fn montageIntentsFields() montageIntentsData {
+
+    montageIntentsData {
+        made = true
+    }
+}
+
+fn freshMontageIntents() MontageIntents {
+
+    MontageIntents { cell = cells.NewCell(montageIntentsFields()) }
+}
+
+fn NewMontageIntents() MontageIntents {
+    const made = freshMontageIntents()
+    made
+}
+
+@threadlocal
+var montageIntentsEditsKept cells.List<String> = cells.TextsOf(["split", "delete", "ripple-delete", "move", "speed", "transition", "close-gaps"])
+
+fn MontageIntentsEdits() cells.List<String> { montageIntentsEditsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var montageIntentsKindsKept cells.List<String> = cells.TextsOf(["video", "audio", "subtitle"])
+
+fn MontageIntentsKinds() cells.List<String> { montageIntentsKindsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn MontageIntentsText(args jsondoc.Object, key String) String {
+    return args.GetStringMember(key) if args.HasMember(key) else ""
+}
+
+fn MontageIntentsNum(args jsondoc.Object, key String, fallback f64) f64 {
+    return args.GetDoubleMember(key) if args.HasMember(key) else fallback
+}
+
+fn MontageIntentsObj(o jsondoc.Object) jsondoc.Node {
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(o)
+    return node
+}
+
+fn MontageIntentsList(valuesValue cells.List<String>) String {
+    const b = cells.NewWriterWith("[")
+    for i in range(0, valuesValue.Size(), 1) {
+        if i > 0 {
+            b.Append(",")
+        }
+        b.Append("\"")
+        b.Append(valuesValue.At(i))
+        b.Append("\"")
+    }
+    return unported("ui_agent_intents:27", "member GLib.StringBuilder.str of void")
+}
+
+fn MontageIntentsSecs(t i64) f64 {
+    return numeric.Round(values.RealOfI64(t) / 1000000.0) / 1000.0
+}
+
+fn MontageIntentsTicks(s f64) i64 {
+    return values.LongOfF64(numeric.Round(s * values.RealOfI64(montage.Second())))
+}
+
+fn MontageIntentsWindow(app MontageApp) MontageWindow {
+    var w = MontageWindowOf(app.base().Native.GetActiveWindow())
+    if w.IsNull() {
+        const found = app.base().Native.GetWindows()
+        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
+        for at in range(0, found.Len()) {
+            const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
+            each.Add(taken)
+        }
+        for win in each.Items() {
+            w = MontageWindowOf(.Some(win))
+            if !w.IsNull() break
+        }
+    }
+    if w.IsNull() {
+        w = NewMontageWindow(app)
+    }
+    if w.Pages().GetVisibleChildName() != "workspace" {
+        w.NewProject()
+    }
+    w.base().Present()
+    return w
+}
+
+fn MontageIntentsOutline(w MontageWindow) jsondoc.Node {
+    const ctl = w.Ctl()
+    const p = ctl.Project()
+    const seq = ctl.Seq()
+    const o = jsondoc.NewObject()
+    o.SetStringMember("project", p.Name())
+    o.SetStringMember("path", cells.Or(w.Session().Origin().GetPath(), "") if !w.Session().Origin().IsNull() else "")
+    o.SetBooleanMember("modified", w.Session().Modified())
+    o.SetBooleanMember("can_undo", p.CanUndo())
+    o.SetBooleanMember("can_redo", p.CanRedo())
+    const so = jsondoc.NewObject()
+    so.SetStringMember("name", seq.Name())
+    so.SetIntMember("width", i64.From(seq.Width()))
+    so.SetIntMember("height", i64.From(seq.Height()))
+    so.SetDoubleMember("fps", numeric.Round(f64.From(seq.FpsN()) * 1000.0 / f64.From(seq.FpsD())) / 1000.0 if seq.FpsD() > 0 else 0.0)
+    so.SetDoubleMember("duration", MontageIntentsSecs(seq.Duration()))
+    so.SetDoubleMember("playhead", MontageIntentsSecs(ctl.Playhead()))
+    o.SetObjectMember("sequence", so)
+    const tracks = jsondoc.NewArray()
+    for t in seq.Tracks().Items() {
+        const to = jsondoc.NewObject()
+        to.SetStringMember("id", t.IdValue())
+        to.SetStringMember("name", t.Name())
+        to.SetStringMember("kind", t.Kind().Key())
+        to.SetBooleanMember("muted", t.Muted())
+        to.SetBooleanMember("locked", t.Locked())
+        tracks.AddObjectElement(to)
+    }
+    o.SetArrayMember("tracks", tracks)
+    const clips = jsondoc.NewArray()
+    for c in seq.Clips().Items() {
+        const co = jsondoc.NewObject()
+        co.SetStringMember("id", c.IdValue())
+        co.SetStringMember("name", p.ClipLabel(c))
+        co.SetStringMember("track", c.Track())
+        co.SetDoubleMember("start", MontageIntentsSecs(c.Position()))
+        co.SetDoubleMember("end", MontageIntentsSecs(c.End()))
+        if c.Media() != "" {
+            co.SetStringMember("media", c.Media())
+        }
+        if c.Link() != "" {
+            co.SetStringMember("link", c.Link())
+        }
+        clips.AddObjectElement(co)
+    }
+    o.SetArrayMember("clips", clips)
+    const media = jsondoc.NewArray()
+    for m in p.Media().Items() {
+        const mo = jsondoc.NewObject()
+        mo.SetStringMember("id", m.IdValue())
+        mo.SetStringMember("name", m.Name())
+        mo.SetDoubleMember("duration", MontageIntentsSecs(m.Duration()))
+        mo.SetBooleanMember("video", m.HasVideo())
+        mo.SetBooleanMember("audio", m.HasAudio())
+        if m.HasVideo() {
+            mo.SetIntMember("width", i64.From(m.Width()))
+            mo.SetIntMember("height", i64.From(m.Height()))
+        }
+        media.AddObjectElement(mo)
+    }
+    o.SetArrayMember("media", media)
+    const marks = jsondoc.NewArray()
+    for m2 in seq.Markers().Items() {
+        const mo = jsondoc.NewObject()
+        mo.SetStringMember("name", m2.Name())
+        mo.SetDoubleMember("at", MontageIntentsSecs(m2.Time()))
+        marks.AddObjectElement(mo)
+    }
+    o.SetArrayMember("markers", marks)
+    return MontageIntentsObj(o)
+}
+
+fn MontageIntentsFindMedia(p montage.Project, key String) Result<montage.MediaItem, values.Fault> {
+    for m in p.Media().Items() {
+        if m.IdValue() == key return .Ok(m.Clone())
+    }
+    for m2 in p.Media().Items() {
+        if m2.Name() == key return .Ok(m2.Clone())
+    }
+    for m3 in p.Media().Items() {
+        if strings.StartsWith(platform.CaseFold(m3.Name()), platform.CaseFold(key)) return .Ok(m3.Clone())
+    }
+    return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "there is no media named " + key))
+}
+
+fn MontageIntentsClipIds(ctl Controller, args jsondoc.Object) Result<cells.List<String>, values.Fault> {
+    const ids = cells.Texts()
+    if args.HasMember("clips") {
+        for n in args.GetArrayMember("clips").GetElements().Items() {
+            const id = n.GetString()
+            if ctl.Seq().Clip(cells.OrEmpty(id)).IsNull() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "there is no clip " + cells.OrEmpty(id)))
+            }
+            ids.Add(cells.OrEmpty(id))
+        }
+    }
+    return .Ok(ids)
+}
+
+fn MontageIntentsEdit(ctl Controller, args jsondoc.Object) Result<bool, values.Fault> {
+    const op = MontageIntentsText(args, "operation")
+    if !MontageIntentsEdits().Contains(op) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "unknown operation " + op))
+    }
+    const got = MontageIntentsClipIds(ctl, args) else fault { return .Err(fault) }
+    const ids = got.Clone()
+    const needClips = op != "split" && op != "close-gaps"
+    if needClips && ids.Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", op + " needs clips"))
+    }
+    if op == "split" {
+        const done = ctl.Edits().Split(MontageIntentsTicks(MontageIntentsNum(args, "at", 0.0)) if args.HasMember("at") else ctl.Playhead(), ids) else fault { return .Err(fault) }
+        discard done
+    }
+    if op == "delete" {
+        const done = ctl.Edits().Lift(ids) else fault { return .Err(fault) }
+        discard done
+    }
+    if op == "ripple-delete" {
+        const done = ctl.Edits().RippleDelete(ids) else fault { return .Err(fault) }
+        discard done
+    }
+    if op == "move" {
+        if !args.HasMember("seconds") {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "move needs seconds"))
+        }
+        const done = ctl.Edits().Move(ids, MontageIntentsTicks(MontageIntentsNum(args, "seconds", 0.0)), 0, false) else fault { return .Err(fault) }
+        discard done
+    }
+    if op == "speed" {
+        const pct = MontageIntentsNum(args, "percent", 100.0)
+        if pct < 1.0 || pct > 10000.0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "percent must be between 1 and 10000"))
+        }
+        for id in ids.Items() {
+            const done = ctl.Edits().SetSpeed(id, pct, args.HasMember("reverse") && args.GetBooleanMember("reverse"), true, true) else fault { return .Err(fault) }
+            discard done
+        }
+    }
+    if op == "transition" {
+        const atEnd = !(args.HasMember("at_start") && args.GetBooleanMember("at_start"))
+        const dur = MontageIntentsNum(args, "seconds", 1.0)
+        if dur <= 0.0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "seconds must be positive"))
+        }
+        const kind = MontageIntentsText(args, "kind")
+        const got2 = ctl.Edits().AddTransition(ids.At(0), atEnd, strings.Copy(kind) if kind != "" else "dissolve", MontageIntentsTicks(dur), 0) else fault { return .Err(fault) }
+    }
+    if op != "split" && op != "delete" && op != "ripple-delete" && op != "move" && op != "speed" && op != "transition" {
+        const track = MontageIntentsText(args, "track")
+        if track == "" {
+            for t in ctl.Seq().Tracks().Items() {
+                const done = ctl.Edits().CloseGaps(t.IdValue()) else fault { return .Err(fault) }
+                discard done
+            }
+        } else {
+            if ctl.Seq().Track(track).IsNull() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "there is no track " + track))
+            }
+            const done = ctl.Edits().CloseGaps(track) else fault { return .Err(fault) }
+            discard done
+        }
+    }
+    .Ok(true)
+}
+
+fn MontageIntentsWaitJob(queue montage.ExportQueue, job montage.ExportJob) Result<bool, values.Fault> {
+    const done = values.NewFlagVar(false)
+    const ok = values.NewFlagVar(false)
+    const error = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+    const waiting = fibers.Current()
+    const resume = NewSourceFunc(fn() bool capture($waiting) {
+        waiting.Resume()
+        false
+    })
+    const done2 = done.Clone()
+    const ok2 = ok.Clone()
+    const error2 = error.Clone()
+    const resume2 = resume.Clone()
+    const id = job.OnFinished(fn(good bool, err Option<String>) void capture($done2, $ok2, $error2, $resume2) {
+        done2.Set(true)
+        ok2.Set(good)
+        error2.Set(cells.CopyOption(err))
+        const resume2 = resume2.Clone()
+        discard sit.AddIdle(200, fn() bool capture($resume2) { resume2.Call() })
+    })
+    queue.Add(job)
+    if !done.Get() {
+        fibers.Pause()
+    }
+    job.DisconnectHandler(id)
+    if !ok.Get() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", "export failed: " + cells.Or(error.Get(), job.Message())))
+    }
+    .Ok(true)
+}
+
+fn MontageIntentsHandle(app MontageApp, name String, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const w = MontageIntentsWindow(app)
+    const ctl = w.Ctl()
+    if name == "montage_outline" return .Ok(MontageIntentsOutline(w))
+    if name == "montage_import" {
+        const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+        if args.HasMember("paths") {
+            for n in args.GetArrayMember("paths").GetElements().Items() {
+                const path = n.GetString()
+                if !values.IsRegularFile(cells.OrEmpty(path)) {
+                    return .Err(values.NewFault("GLib.IOError.NOT_FOUND", cells.OrEmpty(path) + " does not exist"))
+                }
+                files.Add(platform.FileForPath(cells.OrEmpty(path)))
+            }
+        }
+        if files.Size() == 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give the paths to import"))
+        }
+        const errors = ImportFiles(w, files, .None)
+        if errors.Size() > 0 {
+            const o = MontageIntentsOutline(w).GetObject()
+            const a = jsondoc.NewArray()
+            for e in errors.Items() {
+                a.AddStringElement(e)
+            }
+            o.SetArrayMember("errors", a)
+            var any = false
+            for f in files.Items() {
+                if !ctl.Project().MediaByUri(f.GetUri()).IsNull() {
+                    any = true
+                }
+            }
+            if !any {
+                return .Err(values.NewFault("GLib.IOError.FAILED", "the files could not be imported: " + cells.Join("; ", errors.Copy())))
+            }
+            return .Ok(MontageIntentsObj(o))
+        }
+        return .Ok(MontageIntentsOutline(w))
+    }
+    if name == "montage_place" {
+        const got = MontageIntentsFindMedia(ctl.Project(), MontageIntentsText(args, "media")) else fault { return .Err(fault) }
+        const m = got.Clone()
+        const inP = values.ClampI64(MontageIntentsTicks(MontageIntentsNum(args, "in", 0.0)), 0, m.Duration())
+        var outP i64 = MontageIntentsTicks(MontageIntentsNum(args, "out", 0.0)) if args.HasMember("out") else (inP + i64.From(5) * montage.Second() if m.Still() else m.Duration())
+        if !m.Still() {
+            outP = values.ClampI64(outP, 0, m.Duration())
+        }
+        if outP <= inP {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "out must come after in"))
+        }
+        const v = ctl.TargetTrack(montage.TrackKind.Video) if m.HasVideo() else .None
+        const a = ctl.TargetTrack(montage.TrackKind.Audio) if m.HasAudio() else .None
+        var at i64 = 0
+        if args.HasMember("at") {
+            at = MontageIntentsTicks(MontageIntentsNum(args, "at", 0.0))
+            if at < 0 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "at cannot be negative"))
+            }
+        } else {
+            at = 0
+            for c in ctl.Seq().Clips().Items() {
+                if cells.IsText(v, c.Track()) || cells.IsText(a, c.Track()) {
+                    at = values.MaxLong(at, c.End())
+                }
+            }
+        }
+        const clips = ctl.Edits().MakeMediaClips(m, inP, outP, v, a)
+        const done = ctl.Edits().Place(clips, at, args.HasMember("insert") && args.GetBooleanMember("insert")) else fault { return .Err(fault) }
+        discard done
+        if clips.Size() > 0 {
+            ctl.Select(clips.At(0), false)
+        }
+        return .Ok(MontageIntentsOutline(w))
+    }
+    if name == "montage_edit" {
+        const done = MontageIntentsEdit(ctl, args) else fault { return .Err(fault) }
+        discard done
+        return .Ok(MontageIntentsOutline(w))
+    }
+    if name == "montage_track" {
+        const kind = MontageIntentsText(args, "kind")
+        if !MontageIntentsKinds().Contains(kind) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "kind must be video, audio or subtitle"))
+        }
+        discard ctl.Edits().AddTrack(montage.TrackKind.Video if kind == "video" else (montage.TrackKind.Audio if kind == "audio" else montage.TrackKind.Subtitle))
+        return .Ok(MontageIntentsOutline(w))
+    }
+    if name == "montage_marker" {
+        if !args.HasMember("at") {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "a marker needs at, in seconds"))
+        }
+        const at = MontageIntentsTicks(MontageIntentsNum(args, "at", 0.0))
+        if at < 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "at cannot be negative"))
+        }
+        const label = MontageIntentsText(args, "name")
+        discard ctl.Edits().AddMarker(at, strings.Copy(label) if label != "" else i18n.TrIn("singularity-montage", "Marker"), "comment")
+        return .Ok(MontageIntentsOutline(w))
+    }
+    if name == "montage_history" {
+        const step = MontageIntentsText(args, "step")
+        if step == "undo" {
+            if !ctl.Project().CanUndo() {
+                return .Err(values.NewFault("GLib.IOError.FAILED", "there is nothing to undo"))
+            }
+            ctl.Project().Undo()
+        } else {
+            if step == "redo" {
+                if !ctl.Project().CanRedo() {
+                    return .Err(values.NewFault("GLib.IOError.FAILED", "there is nothing to redo"))
+                }
+                ctl.Project().Redo()
+            } else {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "step must be undo or redo"))
+            }
+        }
+        return .Ok(MontageIntentsOutline(w))
+    }
+    if name == "montage_seek" {
+        if !args.HasMember("at") {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "at is required"))
+        }
+        ctl.Seek(values.ClampI64(MontageIntentsTicks(MontageIntentsNum(args, "at", 0.0)), 0, values.MaxLong(0, ctl.Seq().Duration())))
+        return .Ok(MontageIntentsOutline(w))
+    }
+    if name == "montage_presets" {
+        const a = jsondoc.NewArray()
+        for pr in montage.PresetsAll().Items() {
+            const po = jsondoc.NewObject()
+            po.SetStringMember("id", pr.IdValue())
+            po.SetStringMember("name", pr.Name())
+            po.SetStringMember("category", pr.Category())
+            po.SetStringMember("container", pr.Container())
+            a.AddObjectElement(po)
+        }
+        const o = jsondoc.NewObject()
+        o.SetArrayMember("presets", a)
+        return .Ok(MontageIntentsObj(o))
+    }
+    if name == "montage_save" {
+        var path = MontageIntentsText(args, "path")
+        if path == "" && !w.Session().Origin().IsNull() {
+            path = cells.Or(w.Session().Origin().GetPath(), "")
+        }
+        if path == "" {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "the project has no file yet; give a path"))
+        }
+        if !strings.EndsWith(path, montage.Extension()) {
+            path += montage.Extension()
+        }
+        const done = w.Session().Save(platform.FileForPath(path)) else fault { return .Err(fault) }
+        discard done
+        w.UpdateTitle()
+        return .Ok(MontageIntentsOutline(w))
+    }
+    if ctl.Seq().Clips().Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.FAILED", "the timeline is empty"))
+    }
+    const path = MontageIntentsText(args, "path")
+    if path == "" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "a path is required"))
+    }
+    const preset = MontageIntentsText(args, "preset")
+    var found = montage.NoExportPreset()
+    for pr in montage.PresetsAll().Items() {
+        if pr.IdValue() == (strings.Copy(preset) if preset != "" else "web-1080") {
+            found = pr.Clone()
+        }
+    }
+    if found.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "unknown preset " + preset))
+    }
+    const settings = montage.NewExportSettings()
+    settings.SetPreset(found.Copy())
+    settings.SetOutput(platform.FileForPath(path))
+    settings.SetHardware(false)
+    if args.HasMember("start") {
+        settings.SetStart(MontageIntentsTicks(MontageIntentsNum(args, "start", 0.0)))
+    }
+    if args.HasMember("end") {
+        settings.SetEnd(MontageIntentsTicks(MontageIntentsNum(args, "end", 0.0)))
+    }
+    settings.SetSequenceId(.Some(ctl.Seq().IdValue()))
+    const job = montage.NewExportJob(ctl.Project().Duplicate(), settings)
+    const done = MontageIntentsWaitJob(ctl.Queue(), job) else fault { return .Err(fault) }
+    discard done
+    const o = jsondoc.NewObject()
+    o.SetStringMember("path", path)
+    o.SetStringMember("preset", found.IdValue())
+    o.SetStringMember("encoder", job.EncoderUsed())
+    return .Ok(MontageIntentsObj(o))
+}
+
+fn MontageIntentsAdd(app MontageApp, name String, description String, schema String, risk Unported_Singularity_AppIntentRisk) void {
+    unported("ui_agent_intents:336", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+}
+
+fn MontageIntentsInstall(app MontageApp) void {
+    MontageIntentsAdd(app, "montage_outline", "Read the open project: the sequence (size, frame rate, duration, playhead), its tracks, clips with ids and times in seconds, the imported media and the markers.", "{\"type\":\"object\",\"properties\":{}}", sinty.IntentRisk.Read)
+    MontageIntentsAdd(app, "montage_import", "Import video, audio or image files into the project. Into an empty timeline they are also placed one after another.", "{\"type\":\"object\",\"properties\":{\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"paths\"]}", sinty.IntentRisk.Undoable)
+    MontageIntentsAdd(app, "montage_place", "Put imported media on the timeline, from in to out seconds of the source, at a time in seconds (default: after the last clip); insert pushes later clips.", "{\"type\":\"object\",\"properties\":{\"media\":{\"type\":\"string\",\"description\":\"Media id or name\"},\"in\":{\"type\":\"number\"},\"out\":{\"type\":\"number\"},\"at\":{\"type\":\"number\"},\"insert\":{\"type\":\"boolean\"}},\"required\":[\"media\"]}", sinty.IntentRisk.Undoable)
+    MontageIntentsAdd(app, "montage_edit", "Edit clips by id: split at seconds (or the playhead), delete leaving a gap, ripple delete, move by seconds, change speed in percent, add a transition of seconds at a clip end, or close the gaps of a track.", "{\"type\":\"object\",\"properties\":{\"operation\":{\"type\":\"string\",\"enum\":" + MontageIntentsList(MontageIntentsEdits()) + "},\"clips\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"at\":{\"type\":\"number\"},\"seconds\":{\"type\":\"number\"},\"percent\":{\"type\":\"number\"},\"reverse\":{\"type\":\"boolean\"},\"kind\":{\"type\":\"string\"},\"at_start\":{\"type\":\"boolean\"},\"track\":{\"type\":\"string\"}},\"required\":[\"operation\"]}", sinty.IntentRisk.Undoable)
+    MontageIntentsAdd(app, "montage_track", "Add a video, audio or subtitle track.", "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":" + MontageIntentsList(MontageIntentsKinds()) + "}},\"required\":[\"kind\"]}", sinty.IntentRisk.Undoable)
+    MontageIntentsAdd(app, "montage_marker", "Add a marker to the sequence at a time in seconds.", "{\"type\":\"object\",\"properties\":{\"at\":{\"type\":\"number\"},\"name\":{\"type\":\"string\"}},\"required\":[\"at\"]}", sinty.IntentRisk.Undoable)
+    MontageIntentsAdd(app, "montage_history", "Undo or redo the last edit.", "{\"type\":\"object\",\"properties\":{\"step\":{\"type\":\"string\",\"enum\":[\"undo\",\"redo\"]}},\"required\":[\"step\"]}", sinty.IntentRisk.Undoable)
+    MontageIntentsAdd(app, "montage_seek", "Move the playhead to a time in seconds.", "{\"type\":\"object\",\"properties\":{\"at\":{\"type\":\"number\"}},\"required\":[\"at\"]}", sinty.IntentRisk.Read)
+    MontageIntentsAdd(app, "montage_presets", "List the export presets.", "{\"type\":\"object\",\"properties\":{}}", sinty.IntentRisk.Read)
+    MontageIntentsAdd(app, "montage_save", "Save the project as a Montage file, to its file or a new path.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}", sinty.IntentRisk.Irreversible)
+    MontageIntentsAdd(app, "montage_export", "Render the sequence to a file with an export preset (default web-1080), optionally only from start to end seconds, and wait until it is written.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"preset\":{\"type\":\"string\"},\"start\":{\"type\":\"number\"},\"end\":{\"type\":\"number\"}},\"required\":[\"path\"]}", sinty.IntentRisk.Irreversible)
+}

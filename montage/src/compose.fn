@@ -1,0 +1,154 @@
+package montage
+
+import sinty.drawing
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.values
+import std.text as strings
+
+struct Placement {
+    X f64
+    Y f64
+    ScaleX f64
+    ScaleY f64
+    Rotation f64
+    AnchorX f64
+    AnchorY f64
+    Opacity f64
+    CropL f64
+    CropR f64
+    CropT f64
+    CropB f64
+
+    fn Identity(self) bool {
+        return self.X == 0.0 && self.Y == 0.0 && self.ScaleX == 1.0 && self.ScaleY == 1.0 && self.Rotation == 0.0 && self.AnchorX == 0.0 && self.AnchorY == 0.0 && self.CropL == 0.0 && self.CropR == 0.0 && self.CropT == 0.0 && self.CropB == 0.0
+    }
+}
+
+fn ZeroPlacement() Placement {
+    Placement { X = 0.0 Y = 0.0 ScaleX = 0.0 ScaleY = 0.0 Rotation = 0.0 AnchorX = 0.0 AnchorY = 0.0 Opacity = 0.0 CropL = 0.0 CropR = 0.0 CropT = 0.0 CropB = 0.0 }
+}
+
+fn valuePlacement(from Option<Placement>) Placement {
+    match from {
+        Some(held): held
+        None: panic("no value")
+    }
+}
+
+fn PlacementOf(c Clip, key i64, scale f64) Placement {
+    var p = ZeroPlacement()
+    const ps = c.Params()
+    const s = ps.GetValue("scale", key, 100.0) / 100.0
+    p.X = ps.GetValue("x", key, 0.0) * scale
+    p.Y = ps.GetValue("y", key, 0.0) * scale
+    p.ScaleX = s * ps.GetValue("scale-x", key, 100.0) / 100.0
+    p.ScaleY = s * ps.GetValue("scale-y", key, 100.0) / 100.0
+    p.Rotation = ps.GetValue("rotation", key, 0.0) * numeric.Pi() / 180.0
+    p.AnchorX = ps.GetValue("anchor-x", key, 0.0) * scale
+    p.AnchorY = ps.GetValue("anchor-y", key, 0.0) * scale
+    p.Opacity = numeric.Clamp(ps.GetValue("opacity", key, 100.0) / 100.0, 0.0, 1.0)
+    p.CropL = ps.GetValue("crop-left", key, 0.0) / 100.0
+    p.CropR = ps.GetValue("crop-right", key, 0.0) / 100.0
+    p.CropT = ps.GetValue("crop-top", key, 0.0) / 100.0
+    p.CropB = ps.GetValue("crop-bottom", key, 0.0) / 100.0
+    return p
+}
+
+/// Draws a layer into a canvas: moved, scaled, turned, cropped and blended.
+fn Place(canvas rasters.FloatImage, layer rasters.FloatImage, p Placement, mode rasters.BlendMode) void {
+    const settings = samples.DoublesOf([p.X, p.Y, p.ScaleX, p.ScaleY, p.Rotation, p.AnchorX, p.AnchorY, p.Opacity, p.CropL, p.CropR, p.CropT, p.CropB])
+    const under = canvas.Data()
+    const over = layer.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativePlace(under.Data(0), canvas.Width(), canvas.Height(), floatsOf(over), layer.Width(), layer.Height(), pointerCast<*const f64>(settings.Data(0)), mode.Value()) }
+}
+
+fn Over(canvas rasters.FloatImage, layer rasters.FloatImage, opacity f64) void {
+    var p = ZeroPlacement()
+    p.ScaleY = 1.0
+    p.ScaleX = p.ScaleY
+    p.Opacity = opacity
+    Place(canvas, layer, p, rasters.BlendMode.Normal)
+}
+
+fn MixWith(target rasters.FloatImage, other rasters.FloatImage, amount f64) void {
+    const pixels = target.Data()
+    const added = other.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeMix(pixels.Data(0), floatsOf(added), pixelsOf(target), amount, 1) }
+}
+
+/// Mixes the colors of another picture in and leaves the alpha alone.
+fn mixColors(target rasters.FloatImage, other rasters.FloatImage, amount f64) void {
+    const pixels = target.Data()
+    const added = other.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeMix(pixels.Data(0), floatsOf(added), pixelsOf(target), amount, 0) }
+}
+
+fn transitionCode(kind String) i32 {
+    match kind {
+        "wipe": 1
+        "push": 2
+        "slide": 3
+        "iris": 4
+        "clock": 5
+        "barn": 6
+        "zoom": 7
+        "dip": 8
+        "additive": 9
+        _: 0
+    }
+}
+
+fn directionCode(kind String, direction String) i32 {
+    match direction {
+        "right": 1
+        "up": 2
+        "down": 3
+        "left": 0
+        _: 0 if kind == "wipe" else 3
+    }
+}
+
+/// The picture of a transition between two others at some progress; a missing one is empty.
+fn TransitionPicture(from rasters.FloatImage, to rasters.FloatImage, t Transition, progress f64) rasters.FloatImage {
+    const w = to.Width() if from.IsNull() else from.Width()
+    const h = to.Height() if from.IsNull() else from.Height()
+    const before = (rasters.NewFloatImage(w, h) if from.IsNull() else from.Clone()).Data()
+    const after = (rasters.NewFloatImage(w, h) if to.IsNull() else to.Clone()).Data()
+    const result = rasters.NewFloatImage(w, h)
+    var red = 0.0
+    var green = 0.0
+    var blue = 0.0
+    var alpha = 0.0
+    ParseColor(t.Color(), &red, &green, &blue, &alpha)
+    const pixels = result.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeTransition(pixels.Data(0), floatsOf(before), floatsOf(after), w, h, transitionCode(t.Kind()), directionCode(t.Kind(), t.Direction()), numeric.Clamp(progress, 0.0, 1.0), numeric.Clamp(t.Softness(), 0.0, 0.5), Decode(red), Decode(green), Decode(blue)) }
+    result
+}
+
+fn FromSurface(surface drawing.Picture) rasters.FloatImage {
+    const w = surface.Width()
+    const h = surface.Height()
+    const img = rasters.NewFloatImage(w, h)
+    const drawn = surface.Load().Octets()
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeFromArgb(pixels.Data(0), pointerCast<*const u8>(drawn.Data()), w * 4, w, h) }
+    img
+}
+
+fn ToSurface(img rasters.FloatImage) drawing.Picture {
+    const surface = drawing.NewPicture(img.Width(), img.Height())
+    const shown = surface.Load()
+    const pixels = img.Data()
+    const bytes = shown.Octets()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeToArgb(pointerCast<*u8>(bytes.Data()), img.Width() * 4, floatsOf(pixels), img.Width(), img.Height()) }
+    surface.Store(shown)
+    surface
+}

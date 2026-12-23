@@ -1,0 +1,409 @@
+package montage
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.values
+import sit
+import std.text as strings
+
+struct templateData {
+    id String
+    name String
+    category String
+    data TitleData
+}
+
+struct Template implements cells.Handle<Template> {
+    cell cells.Cell<templateData>
+
+    fn Clone(self) Template { Template { cell = self.cell.Clone() } }
+
+    fn Same(self, other Template) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data templateData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data templateData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data templateData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data templateData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Category(self) String { cells.Read(self.cell, fn(data templateData) String { strings.Copy(data.category) }) }
+
+    fn SetCategory(self, value String) void { self.cell.Edit(fn(&data templateData) void capture(value) { data.category = strings.Copy(value) }) }
+
+    fn Data(self) TitleData { cells.Read(self.cell, fn(data templateData) TitleData { data.data.Clone() }) }
+
+    fn SetData(self, value TitleData) void { self.cell.Edit(fn(&data templateData) void capture(value) { data.data = value.Clone() }) }
+}
+
+fn NoTemplate() Template { Template { cell = cells.NullCell<templateData>() } }
+
+fn templateFields() templateData {
+
+    templateData {
+        id = ""
+        name = ""
+        category = ""
+        data = NoTitleData()
+    }
+}
+
+fn freshTemplate() Template {
+
+    Template { cell = cells.NewCell(templateFields()) }
+}
+
+fn NewTemplate(id String, name String, category String, data TitleData) Template {
+    const made = freshTemplate()
+    made.SetIdValue(strings.Copy(id))
+    made.SetName(strings.Copy(name))
+    made.SetCategory(strings.Copy(category))
+    made.SetData(data.Clone())
+    made
+}
+
+fn Expand(text String, data TitleData) String {
+    var result = strings.Copy(text)
+    const table = data.Fields()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        result = values.Replaced(result, "{" + key + "}", entry)
+    }
+    return result
+}
+
+fn SetRgba(cr sit.Canvas, color String, alphaScale f64) void {
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 0.0
+    ParseColor(color, &r, &g, &b, &a)
+    cr.SetSourceRgba(r, g, b, a * alphaScale)
+}
+
+fn TitlesLayoutFor(cr sit.Canvas, l TitleLayer, text String, scale f64, w i32) drawing.TextLayout {
+    const layout = drawing.NewTextLayout(cr)
+    const desc = drawing.ParseFontSpec(l.Font())
+    desc.SetAbsoluteSize(l.Size() * scale * f64.From(1024))
+    layout.SetFont(desc)
+    layout.SetWidth(values.IntOfF64(f64.From(w) * l.Width() / 100.0 * f64.From(1024)))
+    layout.SetWrap(sit.WrapMode.WordChar)
+    layout.SetAlignment(sit.LayoutAlignment.Left if l.Align() == "left" else (sit.LayoutAlignment.Right if l.Align() == "right" else sit.LayoutAlignment.Center))
+    if l.Spacing() != 0.0 {
+        unported("engine_titles:25", "call Pango.Layout.set_spacing on Pango.Layout")
+    }
+    const attrs = drawing.NewTextAttributes()
+    if l.Tracking() != 0.0 {
+        attrs.Insert(drawing.LetterSpacingAttribute(values.IntOfF64(l.Tracking() * scale * f64.From(1024))))
+    }
+    layout.SetAttributes(attrs)
+    layout.SetText(text)
+    return layout
+}
+
+fn TitlesRender(data TitleData, w i32, h i32, scale f64, local i64, duration i64) rasters.FloatImage {
+    const surface = drawing.NewPicture(w, h)
+    const cr = surface.Canvas()
+    const progress = numeric.Clamp(values.RealOfI64(local) / values.RealOfI64(duration), 0.0, 1.0) if duration > 0 else 0.0
+    var alpha = 1.0
+    var slideX = 0.0
+    var slideY = 0.0
+    var typed = 1.0
+    const anim = values.MaxLong(1, data.AnimDuration())
+    if local < anim && data.AnimIn() != "none" {
+        var k = values.RealOfI64(local) / values.RealOfI64(anim)
+        k = 1.0 - numeric.Pow(1.0 - k, 3.0)
+        const subject = data.AnimIn()
+        if subject == "fade" {
+            alpha *= k
+        }
+        if subject == "slide-up" {
+            slideY += (1.0 - k) * f64.From(h) * 0.15
+            alpha *= k
+        }
+        if subject == "slide-left" {
+            slideX += (1.0 - k) * f64.From(w) * 0.2
+            alpha *= k
+        }
+        if subject == "type" {
+            typed = k
+        }
+    }
+    if duration - local < anim && data.AnimOut() != "none" {
+        const k = numeric.Clamp(values.RealOfI64(duration - local) / values.RealOfI64(anim), 0.0, 1.0)
+        const subject = data.AnimOut()
+        if subject == "fade" {
+            alpha *= k
+        }
+        if subject == "slide-up" {
+            slideY -= (1.0 - k) * f64.From(h) * 0.15
+            alpha *= k
+        }
+        if subject == "slide-left" {
+            slideX -= (1.0 - k) * f64.From(w) * 0.2
+            alpha *= k
+        }
+        if subject == "type" {
+            typed = numeric.Min(typed, k)
+        }
+    }
+    var blockTop = numeric.MaxReal()
+    var blockBottom = -numeric.MaxReal()
+    var blockLeft = numeric.MaxReal()
+    var blockRight = -numeric.MaxReal()
+    const layouts = cells.NewList<drawing.TextLayout>(fn(value drawing.TextLayout) drawing.TextLayout { value.Clone() }, fn(left drawing.TextLayout, right drawing.TextLayout) bool { false })
+    for l in data.Layers().Items() {
+        var text = Expand(l.Text(), data)
+        if typed < 1.0 {
+            const chars = values.IntOfF64(numeric.Round(f64.From(cells.CharCount(text)) * typed))
+            text = cells.Substring(text, 0, cells.CharOffset(text, chars))
+        }
+        const layout = TitlesLayoutFor(cr, l, text, scale, w)
+        layouts.Add(layout.Clone())
+        var lw = 0
+        var lh = 0
+        const size = layout.PixelSize()
+        lw = size.Width
+        lh = size.Height
+        const cx = f64.From(w) * l.X() / 100.0
+        const cy = f64.From(h) * l.Y() / 100.0
+        blockTop = numeric.Min(blockTop, cy - f64.From(lh) / 2.0)
+        blockBottom = numeric.Max(blockBottom, cy + f64.From(lh) / 2.0)
+        blockLeft = numeric.Min(blockLeft, cx - f64.From(lw) / 2.0)
+        blockRight = numeric.Max(blockRight, cx + f64.From(lw) / 2.0)
+    }
+    if data.Mode() == "roll" && layouts.Size() > 0 {
+        const travel = f64.From(h) + (blockBottom - blockTop)
+        slideY += f64.From(h) - blockTop - progress * travel
+    } else {
+        if data.Mode() == "crawl" && layouts.Size() > 0 {
+            const travel = f64.From(w) + (blockRight - blockLeft)
+            slideX += f64.From(w) - blockLeft - progress * travel
+        }
+    }
+    for i in range(0, data.Layers().Size(), 1) {
+        const l2 = data.Layers().At(i)
+        const layout = layouts.At(i)
+        var lw = 0
+        var lh = 0
+        const size = layout.PixelSize()
+        lw = size.Width
+        lh = size.Height
+        const boxW = f64.From(w) * l2.Width() / 100.0
+        const cx = f64.From(w) * l2.X() / 100.0 + slideX
+        const cy = f64.From(h) * l2.Y() / 100.0 + slideY
+        const ox = cx - boxW / 2.0
+        const oy = cy - f64.From(lh) / 2.0
+        var ink = sit.RectangleInt { X = 0 Y = 0 Width = 0 Height = 0 }
+        var logical = sit.RectangleInt { X = 0 Y = 0 Width = 0 Height = 0 }
+        const extents = layout.PixelExtents()
+        ink = extents.Ink
+        logical = extents.Logical
+        if l2.Box() {
+            const pad = l2.BoxPadding() * scale
+            const bx = ox + f64.From(logical.X) - pad
+            const by = oy + f64.From(logical.Y) - pad
+            const bw = f64.From(logical.Width) + pad * 2.0
+            const bh = f64.From(logical.Height) + pad * 2.0
+            const r = numeric.Min(pad, bh / 2.0)
+            cr.NewPath()
+            cr.Arc(bx + bw - r, by + r, r, -numeric.Pi() / 2.0, 0.0)
+            cr.Arc(bx + bw - r, by + bh - r, r, 0.0, numeric.Pi() / 2.0)
+            cr.Arc(bx + r, by + bh - r, r, numeric.Pi() / 2.0, numeric.Pi())
+            cr.Arc(bx + r, by + r, r, numeric.Pi(), 3.0 * numeric.Pi() / 2.0)
+            cr.ClosePath()
+            SetRgba(cr, l2.BoxColor(), alpha)
+            cr.Fill()
+        }
+        if l2.Shadow() > 0.0 {
+            const shadow = drawing.NewPicture(w, h)
+            const sc = shadow.Canvas()
+            sc.MoveTo(ox + l2.ShadowX() * scale, oy + l2.ShadowY() * scale)
+            SetRgba(sc, l2.ShadowColor(), alpha)
+            layout.Show(sc)
+            if l2.Outline() > 0.0 {
+                sc.MoveTo(ox + l2.ShadowX() * scale, oy + l2.ShadowY() * scale)
+                layout.Path(sc)
+                sc.SetLineWidth(l2.Outline() * scale * 2.0)
+                sc.Stroke()
+            }
+            var blurred = FromSurface(shadow)
+            if l2.Shadow() * scale >= 0.3 {
+                blurred = rasters.Gaussian(blurred, l2.Shadow() * scale / 2.0, true)
+            }
+            const back = ToSurface(blurred)
+            cr.SetSourceSurface(back.Surface(), 0.0, 0.0)
+            cr.Paint()
+        }
+        if l2.Outline() > 0.0 {
+            cr.MoveTo(ox, oy)
+            layout.Path(cr)
+            SetRgba(cr, l2.OutlineColor(), alpha)
+            cr.SetLineWidth(l2.Outline() * scale * 2.0)
+            cr.SetLineJoin(sit.LineJoin.Round)
+            cr.Stroke()
+        }
+        cr.MoveTo(ox, oy)
+        SetRgba(cr, l2.Color(), alpha)
+        layout.Show(cr)
+    }
+    return FromSurface(surface)
+}
+
+fn Layer(text String, font String, size f64, x f64, y f64, align String) TitleLayer {
+    const l = NewTitleLayer()
+    l.SetText(strings.Copy(text))
+    l.SetFont(strings.Copy(font))
+    l.SetSize(size)
+    l.SetX(x)
+    l.SetY(y)
+    l.SetAlign(strings.Copy(align))
+    return l
+}
+
+fn Builtin() cells.List<Template> {
+    const r = cells.Handles<Template>()
+    const plain = NewTitleData()
+    plain.Layers().Add(Layer("{title}", "Sans Bold", 96.0, 50.0, 50.0, "center"))
+    plain.Fields().Set("title", i18n.TrIn("singularity-montage", "Title"))
+    plain.SetAnimOut("fade")
+    plain.SetAnimIn(plain.AnimOut())
+    r.Add(NewTemplate("title", i18n.TrIn("singularity-montage", "Centred Title"), i18n.TrIn("singularity-montage", "Titles"), plain))
+    const lower = NewTitleData()
+    const name = Layer("{name}", "Sans Bold", 54.0, 30.0, 78.0, "left")
+    name.SetWidth(50.0)
+    name.SetBox(true)
+    name.SetBoxColor("#101820d0")
+    const role = Layer("{role}", "Sans", 34.0, 30.0, 86.0, "left")
+    role.SetWidth(50.0)
+    role.SetColor("#f0c040ff")
+    lower.Layers().Add(name.Clone())
+    lower.Layers().Add(role.Clone())
+    lower.Fields().Set("name", i18n.TrIn("singularity-montage", "Name Surname"))
+    lower.Fields().Set("role", i18n.TrIn("singularity-montage", "Role"))
+    lower.SetAnimOut("slide-left")
+    lower.SetAnimIn(lower.AnimOut())
+    r.Add(NewTemplate("lower-third", i18n.TrIn("singularity-montage", "Lower Third"), i18n.TrIn("singularity-montage", "Lower Thirds"), lower))
+    const outline = NewTitleData()
+    const big = Layer("{title}", "Sans Heavy", 120.0, 50.0, 45.0, "center")
+    big.SetOutline(4.0)
+    big.SetShadow(12.0)
+    outline.Layers().Add(big.Clone())
+    const sub = Layer("{subtitle}", "Sans Italic", 48.0, 50.0, 60.0, "center")
+    sub.SetShadow(8.0)
+    outline.Layers().Add(sub.Clone())
+    outline.Fields().Set("title", i18n.TrIn("singularity-montage", "Big Title"))
+    outline.Fields().Set("subtitle", i18n.TrIn("singularity-montage", "Subtitle"))
+    outline.SetAnimIn("slide-up")
+    outline.SetAnimOut("fade")
+    r.Add(NewTemplate("outline", i18n.TrIn("singularity-montage", "Outlined Title with Subtitle"), i18n.TrIn("singularity-montage", "Titles"), outline))
+    const credits = NewTitleData()
+    credits.SetMode("roll")
+    const c = Layer("{credits}", "Sans", 44.0, 50.0, 50.0, "center")
+    c.SetSpacing(18.0)
+    credits.Layers().Add(c.Clone())
+    credits.Fields().Set("credits", i18n.TrIn("singularity-montage", "Directed by\nName\n\nEdited by\nName\n\nMusic by\nName"))
+    r.Add(NewTemplate("credits", i18n.TrIn("singularity-montage", "Rolling Credits"), i18n.TrIn("singularity-montage", "Credits"), credits))
+    const crawl = NewTitleData()
+    crawl.SetMode("crawl")
+    const news = Layer("{text}", "Sans Bold", 40.0, 50.0, 92.0, "center")
+    news.SetWidth(400.0)
+    news.SetBox(true)
+    crawl.Layers().Add(news.Clone())
+    crawl.Fields().Set("text", i18n.TrIn("singularity-montage", "Breaking news crawl text"))
+    r.Add(NewTemplate("crawl", i18n.TrIn("singularity-montage", "News Crawl"), i18n.TrIn("singularity-montage", "Credits"), crawl))
+    const typer = NewTitleData()
+    typer.Layers().Add(Layer("{text}", "Monospace Bold", 64.0, 50.0, 50.0, "center"))
+    typer.Fields().Set("text", i18n.TrIn("singularity-montage", "Typed text"))
+    typer.SetAnimIn("type")
+    typer.SetAnimDuration(1500000000)
+    r.Add(NewTemplate("typewriter", i18n.TrIn("singularity-montage", "Typewriter"), i18n.TrIn("singularity-montage", "Titles"), typer))
+    r.AddAll(UserTemplates())
+    return r
+}
+
+fn TemplatesDir() String {
+    return values.JoinPath([values.UserDataDirectory(), "singularity-montage", "templates"])
+}
+
+fn UserTemplates() cells.List<Template> {
+    const r = cells.Handles<Template>()
+    const dirs = cells.Texts()
+    dirs.Add(TemplatesDir())
+    for d in values.SystemDataDirectories().Items() {
+        dirs.Add(values.JoinPath([strings.Copy(d), "singularity-montage", "templates"]))
+    }
+    for dir in dirs.Items() {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.EnumerateChildren(platform.FileForPath(dir), true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got.Clone()
+            var info = platform.NoFileInfo()
+            while true {
+                info = e.NextFile()
+                if !(!info.IsNull()) break
+                if !strings.EndsWith(info.GetName(), ".json") continue
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    var text Option<String> = .None
+                    const got2 = values.ReadFile(values.JoinPath([strings.Copy(dir), info.GetName()])) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    text = .Some(got2.Text())
+                    const got3 = JsParse(cells.OrEmpty(text)) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const o = got3.Clone()
+                    const found = Obj(o, "title")
+                    const td = TitleDataRead(found.Clone() if !found.IsNull() else o.Clone())
+                    const id = Str(o, "id", info.GetName())
+                    td.SetTemplateId(strings.Copy(id))
+                    r.Add(NewTemplate(id, Str(o, "name", info.GetName()), Str(o, "category", i18n.TrIn("singularity-montage", "My Templates")), td))
+                    break
+                }
+                match failure2 {
+                    Some(err): {
+                        values.Warn("template " + info.GetName() + ": " + err.Message)
+                    }
+                    None: {}
+                }
+            }
+            break
+        }
+    }
+    return r
+}
+
+fn SaveTemplate(name String, data TitleData) Result<bool, values.Fault> {
+    const dir = platform.FileForPath(TemplatesDir())
+    if !dir.QueryExists() {
+        const got = platform.MakeDirectoryWithParents(dir) else fault { return .Err(fault) }
+    }
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    const id = "user-" + NewId()
+    S(b, "id", id)
+    S(b, "name", name)
+    S(b, "category", i18n.TrIn("singularity-montage", "My Templates"))
+    b.SetMemberName("title")
+    data.Write(b)
+    b.EndObject()
+    const done = values.WriteFile(cells.OrEmpty(dir.GetChild(id + ".json").GetPath()), values.OctetsOfText(JsWrite(b.GetRoot(), true))) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}

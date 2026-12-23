@@ -1,0 +1,386 @@
+package montage
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.keyframes
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.values
+import sit
+import std.text as strings
+
+struct compositionLayerData {
+    typeValue String
+    name String
+    start i64
+    end i64
+    props cells.Map<String, keyframes.AnimatedValue>
+    fill String
+    stroke String
+    strokeWidth f64
+    text String
+    font String
+    src String
+    path String
+}
+
+struct CompositionLayer implements cells.Handle<CompositionLayer> {
+    cell cells.Cell<compositionLayerData>
+
+    fn Clone(self) CompositionLayer { CompositionLayer { cell = self.cell.Clone() } }
+
+    fn Same(self, other CompositionLayer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Type(self) String { cells.Read(self.cell, fn(data compositionLayerData) String { strings.Copy(data.typeValue) }) }
+
+    fn SetType(self, value String) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.typeValue = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data compositionLayerData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Start(self) i64 { cells.Read(self.cell, fn(data compositionLayerData) i64 { data.start }) }
+
+    fn SetStart(self, value i64) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.start = value }) }
+
+    fn End(self) i64 { cells.Read(self.cell, fn(data compositionLayerData) i64 { data.end }) }
+
+    fn SetEnd(self, value i64) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.end = value }) }
+
+    fn Props(self) cells.Map<String, keyframes.AnimatedValue> { cells.Read(self.cell, fn(data compositionLayerData) cells.Map<String, keyframes.AnimatedValue> { data.props.Clone() }) }
+
+    fn SetProps(self, value cells.Map<String, keyframes.AnimatedValue>) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.props = value.Clone() }) }
+
+    fn Fill(self) String { cells.Read(self.cell, fn(data compositionLayerData) String { strings.Copy(data.fill) }) }
+
+    fn SetFill(self, value String) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.fill = strings.Copy(value) }) }
+
+    fn Stroke(self) String { cells.Read(self.cell, fn(data compositionLayerData) String { strings.Copy(data.stroke) }) }
+
+    fn SetStroke(self, value String) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.stroke = strings.Copy(value) }) }
+
+    fn StrokeWidth(self) f64 { cells.Read(self.cell, fn(data compositionLayerData) f64 { data.strokeWidth }) }
+
+    fn SetStrokeWidth(self, value f64) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.strokeWidth = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data compositionLayerData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Font(self) String { cells.Read(self.cell, fn(data compositionLayerData) String { strings.Copy(data.font) }) }
+
+    fn SetFont(self, value String) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.font = strings.Copy(value) }) }
+
+    fn Src(self) String { cells.Read(self.cell, fn(data compositionLayerData) String { strings.Copy(data.src) }) }
+
+    fn SetSrc(self, value String) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.src = strings.Copy(value) }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data compositionLayerData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data compositionLayerData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn GetProp(self, name String, t i64, fallback f64) f64 {
+        const v = values.ValueOr<keyframes.AnimatedValue>(self.Props().Get(name), keyframes.NoAnimatedValue())
+        return v.At(t) if !v.IsNull() else fallback
+    }
+}
+
+fn NoCompositionLayer() CompositionLayer { CompositionLayer { cell = cells.NullCell<compositionLayerData>() } }
+
+fn compositionLayerFields() compositionLayerData {
+
+    compositionLayerData {
+        typeValue = "rect"
+        name = ""
+        start = 0
+        end = 9223372036854775807
+        props = cells.TextMap<keyframes.AnimatedValue>(fn(value keyframes.AnimatedValue) keyframes.AnimatedValue { value.Clone() })
+        fill = "#ffffffff"
+        stroke = ""
+        strokeWidth = 0.0
+        text = ""
+        font = "Sans 48"
+        src = ""
+        path = ""
+    }
+}
+
+fn freshCompositionLayer() CompositionLayer {
+
+    CompositionLayer { cell = cells.NewCell(compositionLayerFields()) }
+}
+
+fn NewCompositionLayer() CompositionLayer {
+    const made = freshCompositionLayer()
+    made
+}
+
+struct compositionData {
+    width i32
+    height i32
+    duration i64
+    baseDir String
+    layers cells.List<CompositionLayer>
+    images cells.Map<String, drawing.Picture>
+}
+
+struct Composition implements cells.Handle<Composition> {
+    cell cells.Cell<compositionData>
+
+    fn Clone(self) Composition { Composition { cell = self.cell.Clone() } }
+
+    fn Same(self, other Composition) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data compositionData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data compositionData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.height = value }) }
+
+    fn Duration(self) i64 { cells.Read(self.cell, fn(data compositionData) i64 { data.duration }) }
+
+    fn SetDuration(self, value i64) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.duration = value }) }
+
+    fn BaseDir(self) String { cells.Read(self.cell, fn(data compositionData) String { strings.Copy(data.baseDir) }) }
+
+    fn SetBaseDir(self, value String) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.baseDir = strings.Copy(value) }) }
+
+    fn Layers(self) cells.List<CompositionLayer> { cells.Read(self.cell, fn(data compositionData) cells.List<CompositionLayer> { data.layers.Clone() }) }
+
+    fn SetLayers(self, value cells.List<CompositionLayer>) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.layers = value.Clone() }) }
+
+    fn Images(self) cells.Map<String, drawing.Picture> { cells.Read(self.cell, fn(data compositionData) cells.Map<String, drawing.Picture> { data.images.Clone() }) }
+
+    fn SetImages(self, value cells.Map<String, drawing.Picture>) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.images = value.Clone() }) }
+
+    fn Render(self, t i64, w i32, h i32) rasters.FloatImage {
+        const surface = drawing.NewPicture(w, h)
+        const cr = surface.Canvas()
+        cr.Scale(f64.From(w) / f64.From(self.Width()), f64.From(h) / f64.From(self.Height()))
+        for l in self.Layers().Items() {
+            if t < l.Start() || t >= l.End() continue
+            const lt = t - l.Start()
+            const opacity = l.GetProp("opacity", lt, 100.0) / 100.0
+            if opacity <= 0.0 continue
+            cr.Save()
+            const x = l.GetProp("x", lt, f64.From(self.Width()) / 2.0)
+            const y = l.GetProp("y", lt, f64.From(self.Height()) / 2.0)
+            const lw = l.GetProp("width", lt, 200.0)
+            const lh = l.GetProp("height", lt, 200.0)
+            const scale = l.GetProp("scale", lt, 100.0) / 100.0
+            cr.Translate(x, y)
+            cr.Rotate(l.GetProp("rotation", lt, 0.0) * numeric.Pi() / 180.0)
+            cr.Scale(scale, scale)
+            cr.PushGroup()
+            const subject = l.Type()
+            if subject == "ellipse" {
+                cr.Save()
+                cr.Scale(lw / 2.0, lh / 2.0)
+                cr.Arc(0.0, 0.0, 1.0, 0.0, 2.0 * numeric.Pi())
+                cr.Restore()
+                self.PaintShape(cr, l)
+            }
+            if subject == "text" {
+                const layout = drawing.NewTextLayout(cr)
+                layout.SetFont(drawing.ParseFontSpec(l.Font()))
+                layout.SetText(l.Text())
+                var tw = 0
+                var th = 0
+                const size = layout.PixelSize()
+                tw = size.Width
+                th = size.Height
+                cr.MoveTo(f64.From(-tw) / 2.0, f64.From(-th) / 2.0)
+                layout.Path(cr)
+                self.PaintShape(cr, l)
+            }
+            if subject == "image" {
+                const img = self.Image(l.Src())
+                if !img.IsNull() {
+                    cr.Scale(lw / f64.From(img.Width()), lh / f64.From(img.Height()))
+                    cr.SetSourceSurface(img.Surface(), f64.From(-img.Width()) / 2.0, f64.From(-img.Height()) / 2.0)
+                    cr.Paint()
+                }
+            }
+            if subject == "path" {
+                var first = true
+                for pair in cells.Split(l.Path(), ";", 0).Items() {
+                    const p = cells.Split(pair, ",", 0)
+                    if p.Size() < 2 continue
+                    if first {
+                        cr.MoveTo(values.ParseReal(p.At(0)), values.ParseReal(p.At(1)))
+                    } else {
+                        cr.LineTo(values.ParseReal(p.At(0)), values.ParseReal(p.At(1)))
+                    }
+                    first = false
+                }
+                if l.Fill() != "" {
+                    cr.ClosePath()
+                }
+                self.PaintShape(cr, l)
+            }
+            if subject != "ellipse" && subject != "text" && subject != "image" && subject != "path" {
+                const radius = l.GetProp("radius", lt, 0.0)
+                if radius > 0.0 {
+                    const r = numeric.Min(radius, numeric.Min(lw, lh) / 2.0)
+                    cr.NewPath()
+                    cr.Arc(lw / 2.0 - r, -lh / 2.0 + r, r, -numeric.Pi() / 2.0, 0.0)
+                    cr.Arc(lw / 2.0 - r, lh / 2.0 - r, r, 0.0, numeric.Pi() / 2.0)
+                    cr.Arc(-lw / 2.0 + r, lh / 2.0 - r, r, numeric.Pi() / 2.0, numeric.Pi())
+                    cr.Arc(-lw / 2.0 + r, -lh / 2.0 + r, r, numeric.Pi(), 3.0 * numeric.Pi() / 2.0)
+                    cr.ClosePath()
+                } else {
+                    cr.Rectangle(-lw / 2.0, -lh / 2.0, lw, lh)
+                }
+                self.PaintShape(cr, l)
+            }
+            cr.PopGroupToSource()
+            cr.PaintWithAlpha(opacity)
+            cr.Restore()
+        }
+        return FromSurface(surface)
+    }
+
+    fn PaintShape(self, cr sit.Canvas, l CompositionLayer) void {
+        var r = 0.0
+        var g = 0.0
+        var b = 0.0
+        var a = 0.0
+        if l.Fill() != "" {
+            ParseColor(l.Fill(), &r, &g, &b, &a)
+            cr.SetSourceRgba(r, g, b, a)
+            if l.Stroke() != "" && l.StrokeWidth() > 0.0 {
+                cr.FillPreserve()
+            } else {
+                cr.Fill()
+            }
+        }
+        if l.Stroke() != "" && l.StrokeWidth() > 0.0 {
+            ParseColor(l.Stroke(), &r, &g, &b, &a)
+            cr.SetSourceRgba(r, g, b, a)
+            cr.SetLineWidth(l.StrokeWidth())
+            cr.Stroke()
+        }
+        cr.NewPath()
+    }
+
+    fn Image(self, src String) drawing.Picture {
+        if src == "" return drawing.NoPicture()
+        if self.Images().Has(src) return values.ValueOr<drawing.Picture>(self.Images().Get(src), drawing.NoPicture())
+        const path = strings.Copy(src) if strings.StartsWith(src, "/") else values.JoinPath([self.BaseDir(), strings.Copy(src)])
+        var surface = drawing.NoPicture()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = drawing.OpenPicture(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const pixbuf = got.Clone()
+            surface = drawing.NewPicture(pixbuf.Width(), pixbuf.Height())
+            const cr = surface.Canvas()
+            rasters.CairoSetSourcePixbuf(cr, pixbuf, 0.0, 0.0)
+            cr.Paint()
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("composition image " + src + ": " + e.Message)
+            }
+            None: {}
+        }
+        self.Images().Set(strings.Copy(src), surface.Clone())
+        return surface
+    }
+}
+
+fn NoComposition() Composition { Composition { cell = cells.NullCell<compositionData>() } }
+
+fn compositionFields() compositionData {
+
+    compositionData {
+        width = 1920
+        height = 1080
+        duration = 5000000000
+        baseDir = ""
+        layers = cells.Handles<CompositionLayer>()
+        images = cells.TextMap<drawing.Picture>(fn(value drawing.Picture) drawing.Picture { value.Clone() })
+    }
+}
+
+fn freshComposition() Composition {
+
+    Composition { cell = cells.NewCell(compositionFields()) }
+}
+
+fn NewComposition() Composition {
+    const made = freshComposition()
+    made
+}
+
+fn CompositionLoad(file platform.File) Result<Composition, values.Fault> {
+    var data = values.NoOctets()
+    const name = cells.Or(file.GetBasename(), "")
+    if strings.EndsWith(name, ".keyframe") {
+        const got = ZipArchiveRead(file) else fault { return .Err(fault) }
+        const archive = got.Clone()
+        const got2 = archive.Get("composition.json") else fault { return .Err(fault) }
+        data = got2.Clone()
+        if data.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The Keyframe file has no composition.")))
+        }
+    } else {
+        const got = file.LoadContents() else fault { return .Err(fault) }
+        data = got
+    }
+    const got = CompositionParse(data.Text()) else fault { return .Err(fault) }
+    const c = got.Clone()
+    const parent = file.GetParent()
+    c.SetBaseDir(cells.Or(parent.GetPath(), "") if !parent.IsNull() else "")
+    return .Ok(c)
+}
+
+fn CompositionParse(text String) Result<Composition, values.Fault> {
+    const got = JsParse(text) else fault { return .Err(fault) }
+    const o = got.Clone()
+    const formatValue = Str(o, "format", "")
+    if formatValue != "keyframe-composition" && formatValue != "montage-composition" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This is not a composition.")))
+    }
+    const c = NewComposition()
+    c.SetWidth(values.IntOfI64(values.ClampI64(Integer(o, "width", 1920), 16, 16384)))
+    c.SetHeight(values.IntOfI64(values.ClampI64(Integer(o, "height", 1080), 16, 16384)))
+    c.SetDuration(Integer(o, "duration", 5000000000))
+    for lo in Objects(o, "layers").Items() {
+        const l = NewCompositionLayer()
+        l.SetType(Str(lo, "type", "rect"))
+        l.SetName(Str(lo, "name", ""))
+        l.SetStart(Integer(lo, "start", 0))
+        l.SetEnd(Integer(lo, "end", 9223372036854775807))
+        l.SetFill(Str(lo, "fill", "#ffffffff"))
+        l.SetStroke(Str(lo, "stroke", ""))
+        l.SetStrokeWidth(Num(lo, "stroke-width", 0.0))
+        l.SetText(Str(lo, "text", ""))
+        l.SetFont(Str(lo, "font", "Sans 48"))
+        l.SetSrc(Str(lo, "src", ""))
+        l.SetPath(Str(lo, "path", ""))
+        const props = Obj(lo, "props")
+        if !props.IsNull() {
+            for k in props.GetMembers().Items() {
+                l.Props().Set(strings.Copy(k), keyframes.AnimatedValueFromJson(props.GetMember(k), 0.0))
+            }
+        }
+        c.Layers().Add(l.Clone())
+    }
+    return .Ok(c)
+}

@@ -1,0 +1,643 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.keyframes
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.sounds
+import sinty.values
+import std.format
+import std.text as strings
+
+struct progressData {
+    run fn(f64) bool
+}
+
+struct Progress implements cells.Handle<Progress> {
+    cell cells.Cell<progressData>
+
+    fn Clone(self) Progress { Progress { cell = self.cell.Clone() } }
+
+    fn Same(self, other Progress) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, fraction f64) bool { cells.Read(self.cell, fn(data progressData) bool capture(fraction) { runProgress(data.run, fraction) }) }
+}
+
+fn NoProgress() Progress { Progress { cell = cells.NullCell<progressData>() } }
+
+fn NewProgress($run fn(f64) bool) Progress { Progress { cell = cells.NewCell<progressData>(progressData { run = run }) } }
+
+fn runProgress(call fn(f64) bool, fraction f64) bool { call(fraction) }
+
+struct duckPlanData {
+    times cells.List<i64>
+    gains cells.List<f64>
+    music cells.List<String>
+}
+
+struct DuckPlan implements cells.Handle<DuckPlan> {
+    cell cells.Cell<duckPlanData>
+
+    fn Clone(self) DuckPlan { DuckPlan { cell = self.cell.Clone() } }
+
+    fn Same(self, other DuckPlan) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Times(self) cells.List<i64> { cells.Read(self.cell, fn(data duckPlanData) cells.List<i64> { data.times.Clone() }) }
+
+    fn SetTimes(self, value cells.List<i64>) void { self.cell.Edit(fn(&data duckPlanData) void capture(value) { data.times = value.Clone() }) }
+
+    fn Gains(self) cells.List<f64> { cells.Read(self.cell, fn(data duckPlanData) cells.List<f64> { data.gains.Clone() }) }
+
+    fn SetGains(self, value cells.List<f64>) void { self.cell.Edit(fn(&data duckPlanData) void capture(value) { data.gains = value.Clone() }) }
+
+    fn Music(self) cells.List<String> { cells.Read(self.cell, fn(data duckPlanData) cells.List<String> { data.music.Clone() }) }
+
+    fn SetMusic(self, value cells.List<String>) void { self.cell.Edit(fn(&data duckPlanData) void capture(value) { data.music = value.Clone() }) }
+}
+
+fn NoDuckPlan() DuckPlan { DuckPlan { cell = cells.NullCell<duckPlanData>() } }
+
+fn duckPlanFields() duckPlanData {
+
+    duckPlanData {
+        times = cells.NullList<i64>()
+        gains = cells.NullList<f64>()
+        music = cells.Texts()
+    }
+}
+
+fn freshDuckPlan() DuckPlan {
+
+    DuckPlan { cell = cells.NewCell(duckPlanFields()) }
+}
+
+fn NewDuckPlan() DuckPlan {
+    const made = freshDuckPlan()
+    made
+}
+
+fn Gray(f Frame) samples.Singles {
+    const g = samples.NewSingles(f.Width() * f.Height())
+    var i = 0
+    while i < f.Width() * f.Height() {
+        g.Set(i, values.Single(values.Single(values.Single(values.Single(0.29899999499320984 * f64.From(f.Bytes().At(i * 4))) + values.Single(0.5870000123977661 * f64.From(f.Bytes().At(i * 4 + 1)))) + values.Single(0.11400000005960464 * f64.From(f.Bytes().At(i * 4 + 2)))) / 255.0))
+        i += 1
+    }
+    return g.Copy()
+}
+
+fn DetectScenes(uri String, start i64, end i64, sensitivity f64, progress Progress) Result<cells.List<i64>, values.Fault> {
+    const cuts = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    const got = Probe(uri) else fault { return .Err(fault) }
+    const m = got.Clone()
+    if !m.HasVideo() return .Ok(cuts)
+    const w = 64
+    const h = numeric.MaxInt(2, values.IntOfF64(64.0 * f64.From(m.Height()) / f64.From(numeric.MaxInt(1, m.Width())))) & (~1)
+    const reader = NewVideoReader(uri, w, h, false)
+    const frame = FrameDuration(m.FpsN(), m.FpsD())
+    const stop i64 = values.MinLong(end, m.Duration()) if end > 0 else m.Duration()
+    var prevHist = samples.NoSingles()
+    var prevGray = samples.NoSingles()
+    const scores = cells.Reals()
+    const times = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    var t = start
+    while t < stop {
+        const got2 = reader.FrameAt(t) else fault { return .Err(fault) }
+        const f = got2.Clone()
+        if f.IsNull() break
+        const hist = samples.NewSingles(48)
+        for i in range(0, w * h, 1) {
+            const held = i32.From(f.Bytes().At(i * 4)) >> 4
+            hist.Set(held, values.Single(hist.At(held) + 1.0))
+            const held2 = 16 + (i32.From(f.Bytes().At(i * 4 + 1)) >> 4)
+            hist.Set(held2, values.Single(hist.At(held2) + 1.0))
+            const held3 = 32 + (i32.From(f.Bytes().At(i * 4 + 2)) >> 4)
+            hist.Set(held3, values.Single(hist.At(held3) + 1.0))
+        }
+        for i in range(0, 48, 1) {
+            hist.Set(i, values.Single(hist.At(i) / f64.From(w * h)))
+        }
+        const g = Gray(f)
+        if !prevHist.IsNull() {
+            var hd = 0.0
+            var pd = 0.0
+            for i in range(0, 48, 1) {
+                hd += numeric.Abs(values.Single(hist.At(i) - prevHist.At(i)))
+            }
+            for i in range(0, g.Size(), 1) {
+                pd += numeric.Abs(values.Single(g.At(i) - prevGray.At(i)))
+            }
+            pd = pd / f64.From(g.Size())
+            scores.Add(hd / 6.0 + pd)
+            times.Add(f.Pts())
+        }
+        prevHist = hist.Copy()
+        prevGray = g.Copy()
+        if !progress.IsNull() && !progress.Call(values.RealOfI64(t - start) / numeric.Max(1.0, values.RealOfI64(stop - start))) break
+        t += frame
+    }
+    reader.Close()
+    const thresholdBase = 0.12 + (1.0 - numeric.Clamp(sensitivity, 0.0, 1.0)) * 0.35
+    const minGap = values.LongOfF64(0.5 * values.RealOfI64(Second()))
+    var last = start
+    for i in range(0, scores.Size(), 1) {
+        var local = 0.0
+        var n = 0
+        var k = numeric.MaxInt(0, i - 12)
+        while k < numeric.MinInt(scores.Size(), i + 12) {
+            if k == i {
+                k += 1
+                continue
+            }
+            local = local + scores.At(k)
+            n += 1
+            k += 1
+        }
+        local = local / f64.From(n) if n > 0 else 0.0
+        if scores.At(i) > thresholdBase && scores.At(i) > local * 3.0 && times.At(i) - last >= minGap {
+            cuts.Add(times.At(i))
+            last = times.At(i)
+        }
+    }
+    return .Ok(cuts)
+}
+
+fn Envelope(uri String, from i64, length i64, rateHz i32) Result<samples.Singles, values.Fault> {
+    const reader = NewAudioReader(uri, 48000)
+    const step = 48000 / rateHz
+    const count = values.IntOfI64(length * i64.From(rateHz) / Second())
+    const env = samples.NewSingles(count)
+    const buf = samples.NewSingles(step * 2 * 100)
+    const start = from * 48000 / Second()
+    for i in range(0, count, 100) {
+        const n = numeric.MinInt(100, count - i)
+        const done = reader.Read(start + i64.From(i) * i64.From(step), n * step, buf) else fault { return .Err(fault) }
+        discard done
+        for k in range(0, n, 1) {
+            var sum = 0.0
+            for s in range(0, step, 1) {
+                const v = values.Single(values.Single(buf.At((k * step + s) * 2) + buf.At((k * step + s) * 2 + 1)) / 2.0)
+                sum += values.Single(v * v)
+            }
+            env.Set(i + k, values.Single(numeric.Sqrt(sum / f64.From(step))))
+        }
+    }
+    reader.Close()
+    var mean = 0.0
+    for v in env.Items() {
+        mean += v
+    }
+    mean = mean / f64.From(numeric.MaxInt(1, env.Size()))
+    for i in range(0, env.Size(), 1) {
+        const d = values.Single(env.At(i) - values.Single(mean))
+        env.Set(i, d)
+    }
+    return .Ok(env.Copy())
+}
+
+fn AudioOffset(reference String, other String, maxOffset i64, &confidence f64) Result<i64, values.Fault> {
+    const rate = 200
+    const length = i64.From(60) * Second()
+    const got = Envelope(reference, 0, length, rate) else fault { return .Err(fault) }
+    const a = got.Clone()
+    const got2 = Envelope(other, 0, length, rate) else fault { return .Err(fault) }
+    const b = got2.Clone()
+    const maxLag = values.IntOfI64(maxOffset * i64.From(rate) / Second())
+    var n = 1
+    while n < a.Size() + b.Size() {
+        n = values.ShlI32(n, 1)
+    }
+    const ar = samples.NewDoubles(n)
+    const ai = samples.NewDoubles(n)
+    const br = samples.NewDoubles(n)
+    const bi = samples.NewDoubles(n)
+    for i in range(0, a.Size(), 1) {
+        ar.Set(i, a.At(i))
+    }
+    for i in range(0, b.Size(), 1) {
+        br.Set(i, b.At(i))
+    }
+    sounds.Transform(ar, ai, false)
+    sounds.Transform(br, bi, false)
+    const cr = samples.NewDoubles(n)
+    const ci = samples.NewDoubles(n)
+    for i in range(0, n, 1) {
+        cr.Set(i, ar.At(i) * br.At(i) + ai.At(i) * bi.At(i))
+        ci.Set(i, ai.At(i) * br.At(i) - ar.At(i) * bi.At(i))
+    }
+    sounds.Transform(cr, ci, true)
+    var best = -numeric.MaxReal()
+    var second = -numeric.MaxReal()
+    var energy = 0.0
+    var bestLag = 0
+    for lag in range(-maxLag, maxLag + 1, 1) {
+        const v = cr.At((lag + n) % n)
+        energy += numeric.Abs(v)
+        if v > best {
+            second = best
+            best = v
+            bestLag = lag
+        } else {
+            if v > second && values.AbsI32(lag - bestLag) > 10 {
+                second = v
+            }
+        }
+    }
+    var normA = 0.0
+    var normB = 0.0
+    for v in a.Items() {
+        normA += values.Single(v * v)
+    }
+    for v2 in b.Items() {
+        normB += values.Single(v2 * v2)
+    }
+    confidence = best / numeric.Max(1e-9, numeric.Sqrt(normA * normB))
+    return .Ok(i64.From(bestLag) * Second() / i64.From(rate))
+}
+
+fn AnalysisStabilize(uri String, start i64, end i64, smoothness f64, progress Progress) Result<String, values.Fault> {
+    const got = Probe(uri) else fault { return .Err(fault) }
+    const m = got.Clone()
+    const w = 320
+    const h = numeric.MaxInt(2, values.IntOfF64(320.0 * f64.From(m.Height()) / f64.From(numeric.MaxInt(1, m.Width())))) & (~1)
+    const reader = NewVideoReader(uri, w, h, false)
+    const frame = FrameDuration(m.FpsN(), m.FpsD())
+    const stop i64 = values.MinLong(end, m.Duration()) if end > 0 else m.Duration()
+    const xs = cells.Reals()
+    const ys = cells.Reals()
+    const asValue = cells.Reals()
+    const ts = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    var prev = samples.NoSingles()
+    var cx = 0.0
+    var cy = 0.0
+    var ca = 0.0
+    var t = start
+    while t < stop {
+        const got2 = reader.FrameAt(t) else fault { return .Err(fault) }
+        const f = got2.Clone()
+        if f.IsNull() break
+        const g = Gray(f)
+        if !prev.IsNull() {
+            var dx = 0.0
+            var dy = 0.0
+            var da = 0.0
+            Motion(prev, g, w, h, &dx, &dy, &da)
+            cx += dx
+            cy += dy
+            ca += da
+        }
+        xs.Add(cx)
+        ys.Add(cy)
+        asValue.Add(ca)
+        ts.Add(f.Pts())
+        prev = g.Copy()
+        if !progress.IsNull() && !progress.Call(values.RealOfI64(t - start) / numeric.Max(1.0, values.RealOfI64(stop - start))) break
+        t += frame
+    }
+    reader.Close()
+    const radius = numeric.MaxInt(1, values.IntOfF64(numeric.Clamp(smoothness, 0.05, 1.0) * 30.0))
+    const sb = cells.NewWriter()
+    sb.Append("w=" + format.I32(w))
+    var maxShift = 0.0
+    for i in range(0, xs.Size(), 1) {
+        var sx = 0.0
+        var sy = 0.0
+        var sa = 0.0
+        var wsum = 0.0
+        var k = numeric.MaxInt(0, i - radius)
+        while k <= numeric.MinInt(xs.Size() - 1, i + radius) {
+            const wk = numeric.Exp(-(f64.From(k - i) * f64.From(k - i)) / (2.0 * f64.From(radius) * f64.From(radius) / 4.0))
+            sx += xs.At(k) * wk
+            sy += ys.At(k) * wk
+            sa += asValue.At(k) * wk
+            wsum += wk
+            k += 1
+        }
+        const fx = sx / wsum - xs.At(i)
+        const fy = sy / wsum - ys.At(i)
+        const fa = sa / wsum - asValue.At(i)
+        maxShift = numeric.Max(maxShift, numeric.Max(numeric.Abs(fx * 2.0 / f64.From(w)), numeric.Abs(fy * 2.0 / f64.From(h))) + numeric.Abs(fa) * 0.5)
+        const stamp = ts.At(i)
+        sb.Append(";" + format.I64(stamp) + ":" + values.Fixed(fx, 3) + "," + values.Fixed(fy, 3) + "," + values.Fixed(fa, 5))
+    }
+    const zoom = 1.0 + numeric.Min(0.3, maxShift * 1.05)
+    return .Ok(sb.Text() + (";z=" + values.Fixed(zoom, 4)))
+}
+
+fn Motion(a samples.Singles, b samples.Singles, w i32, h i32, &dx f64, &dy f64, &da f64) void {
+    const block = 16
+    const search = 16
+    const px = cells.Reals()
+    const py = cells.Reals()
+    const vx = cells.Reals()
+    const vy = cells.Reals()
+    var by = search + block
+    while by < h - search - block * 2 {
+        var bx = search + block
+        while bx < w - search - block * 2 {
+            var varSum = 0.0
+            var mean = 0.0
+            for y in range(0, block, 1) {
+                for x in range(0, block, 1) {
+                    mean += a.At((by + y) * w + bx + x)
+                }
+            }
+            mean = mean / f64.From(block * block)
+            for y in range(0, block, 1) {
+                for x in range(0, block, 1) {
+                    const d = a.At((by + y) * w + bx + x) - mean
+                    varSum += d * d
+                }
+            }
+            if varSum / f64.From(block * block) < 0.0008 {
+                bx += block * 2
+                continue
+            }
+            var best = numeric.MaxReal()
+            var bdx = 0
+            var bdy = 0
+            for sy in range(-search, search + 1, 1) {
+                for sx in range(-search, search + 1, 1) {
+                    var sad = 0.0
+                    for y in range(0, block, 2) {
+                        for x in range(0, block, 2) {
+                            sad += numeric.Abs(values.Single(a.At((by + y) * w + bx + x) - b.At((by + y + sy) * w + bx + x + sx)))
+                        }
+                        if sad >= best break
+                    }
+                    if sad < best {
+                        best = sad
+                        bdx = sx
+                        bdy = sy
+                    }
+                }
+            }
+            px.Add(f64.From(bx) + f64.From(block) / 2.0 - f64.From(w) / 2.0)
+            py.Add(f64.From(by) + f64.From(block) / 2.0 - f64.From(h) / 2.0)
+            vx.Add(f64.From(bdx))
+            vy.Add(f64.From(bdy))
+            bx += block * 2
+        }
+        by += block * 2
+    }
+    da = 0.0
+    dy = (da * 1.0)
+    dx = (dy * 1.0)
+    if vx.Size() == 0 return
+    const sxSorted = cells.Reals()
+    const sySorted = cells.Reals()
+    sxSorted.AddAll(vx)
+    sySorted.AddAll(vy)
+    sxSorted.Sort(fn(p f64, q f64) i32 {
+        -1 if p < q else (1 if p > q else 0)
+    })
+    sySorted.Sort(fn(p f64, q f64) i32 {
+        -1 if p < q else (1 if p > q else 0)
+    })
+    dx = sxSorted.At(sxSorted.Size() / 2)
+    dy = sySorted.At(sySorted.Size() / 2)
+    var num = 0.0
+    var den = 0.0
+    for i in range(0, vx.Size(), 1) {
+        if numeric.Abs(vx.At(i) - dx) > 3.0 || numeric.Abs(vy.At(i) - dy) > 3.0 continue
+        const rx = vx.At(i) - dx
+        const ry = vy.At(i) - dy
+        num += px.At(i) * ry - py.At(i) * rx
+        den += px.At(i) * px.At(i) + py.At(i) * py.At(i)
+    }
+    da = num / den if den > 0.0 else 0.0
+}
+
+fn TrackPoint(uri String, start i64, end i64, x f64, y f64, size i32, width i32, height i32, times cells.List<i64>, xs cells.List<f64>, ys cells.List<f64>, progress Progress) Result<bool, values.Fault> {
+    const got = Probe(uri) else fault { return .Err(fault) }
+    const m = got.Clone()
+    const w = numeric.MinInt(640, m.Width()) & (~1)
+    const h = numeric.MaxInt(2, values.IntOfF64(f64.From(w) * f64.From(m.Height()) / f64.From(numeric.MaxInt(1, m.Width())))) & (~1)
+    const scale = f64.From(w) / f64.From(width)
+    const reader = NewVideoReader(uri, w, h, false)
+    const frame = FrameDuration(m.FpsN(), m.FpsD())
+    const half = numeric.MaxInt(4, values.IntOfF64(f64.From(size) * scale / 2.0))
+    const search = half
+    var cx = x * scale
+    var cy = y * scale
+    var template = samples.NoSingles()
+    const stop i64 = values.MinLong(end, m.Duration()) if end > 0 else m.Duration()
+    var t = start
+    while t < stop {
+        const got2 = reader.FrameAt(t) else fault { return .Err(fault) }
+        const f = got2.Clone()
+        if f.IsNull() break
+        const g = Gray(f)
+        if template.IsNull() {
+            template = samples.NewSingles(half * 2 * (half * 2))
+            for yy in range(0, half * 2, 1) {
+                for xx in range(0, half * 2, 1) {
+                    const sx = numeric.ClampInt(values.IntOfF64(cx) - half + xx, 0, w - 1)
+                    const sy = numeric.ClampInt(values.IntOfF64(cy) - half + yy, 0, h - 1)
+                    template.Set(yy * half * 2 + xx, g.At(sy * w + sx))
+                }
+            }
+        } else {
+            var best = numeric.MaxReal()
+            var bx = 0
+            var by = 0
+            for dy in range(-search, search + 1, 1) {
+                for dx in range(-search, search + 1, 1) {
+                    var sad = 0.0
+                    for yy in range(0, half * 2, 2) {
+                        for xx in range(0, half * 2, 2) {
+                            const sx = numeric.ClampInt(values.IntOfF64(cx) + dx - half + xx, 0, w - 1)
+                            const sy = numeric.ClampInt(values.IntOfF64(cy) + dy - half + yy, 0, h - 1)
+                            sad += numeric.Abs(values.Single(g.At(sy * w + sx) - template.At(yy * half * 2 + xx)))
+                        }
+                        if sad >= best break
+                    }
+                    if sad < best {
+                        best = sad
+                        bx = dx
+                        by = dy
+                    }
+                }
+            }
+            cx = cx + f64.From(bx)
+            cy = cy + f64.From(by)
+            for yy in range(0, half * 2, 1) {
+                for xx in range(0, half * 2, 1) {
+                    const sx = numeric.ClampInt(values.IntOfF64(cx) - half + xx, 0, w - 1)
+                    const sy = numeric.ClampInt(values.IntOfF64(cy) - half + yy, 0, h - 1)
+                    template.Set(yy * half * 2 + xx, values.Single(values.Single(template.At(yy * half * 2 + xx) * 0.699999988079071) + values.Single(g.At(sy * w + sx) * 0.30000001192092896)))
+                }
+            }
+        }
+        times.Add(f.Pts())
+        xs.Add(cx / scale)
+        ys.Add(cy / scale)
+        if !progress.IsNull() && !progress.Call(values.RealOfI64(t - start) / numeric.Max(1.0, values.RealOfI64(stop - start))) break
+        t += frame
+    }
+    reader.Close()
+    .Ok(true)
+}
+
+fn ColorStats(img rasters.FloatImage, mean samples.Doubles, std samples.Doubles) void {
+    const n = values.IntOfU64(img.PixelCount())
+    for c in range(0, 3, 1) {
+        var sum = 0.0
+        var sq = 0.0
+        var count = 0
+        for p in range(0, n, 3) {
+            const v = Encode(numeric.Clamp(img.Data().At(p * 4 + c), 0.0, 1.0))
+            sum += v
+            sq += v * v
+            count += 1
+        }
+        mean.Set(c, sum / f64.From(count))
+        std.Set(c, numeric.Sqrt(numeric.Max(1e-8, sq / f64.From(count) - mean.At(c) * mean.At(c))))
+    }
+}
+
+fn MatchColor(source rasters.FloatImage, reference rasters.FloatImage, label String) Effect {
+    const ms = samples.NewDoubles(3)
+    const ss = samples.NewDoubles(3)
+    const mr = samples.NewDoubles(3)
+    const sr = samples.NewDoubles(3)
+    ColorStats(source, ms, ss)
+    ColorStats(reference, mr, sr)
+    const e = CatalogFind("color.match").Create()
+    const ch = cells.TextsOf(["r", "g", "b"])
+    for c in range(0, 3, 1) {
+        const gain = numeric.Clamp(sr.At(c) / ss.At(c), 0.25, 4.0)
+        const offset = mr.At(c) - gain * ms.At(c)
+        values.ValueOr<keyframes.AnimatedValue>(e.Params().Values().Get("gain-" + ch.At(c)), keyframes.NoAnimatedValue()).SetValue(gain)
+        values.ValueOr<keyframes.AnimatedValue>(e.Params().Values().Get("offset-" + ch.At(c)), keyframes.NoAnimatedValue()).SetValue(numeric.Clamp(offset, -1.0, 1.0))
+    }
+    e.Params().Texts().Set("reference", strings.Copy(label))
+    return e
+}
+
+fn PlanDuck(snapshot Project, sequenceId String, amountDb f64, progress Progress) Result<DuckPlan, values.Fault> {
+    const seq = snapshot.FindSequence(sequenceId)
+    const plan = NewDuckPlan()
+    var voices = 0
+    for c in seq.Clips().Items() {
+        const t = seq.Track(c.Track())
+        if t.IsNull() || t.Kind() != TrackKind.Audio continue
+        const role = c.Role() if c.Role() != "" else t.Role()
+        if role == "dialogue" {
+            voices += 1
+        } else {
+            if role == "music" {
+                plan.Music().Add(c.IdValue())
+            }
+            c.SetEnabled(false)
+        }
+    }
+    if voices == 0 || plan.Music().Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "Set the role of clips or tracks to Dialogue and Music first.")))
+    }
+    const mixer = NewAudioMixer(snapshot, seq, 48000, false)
+    const total = mixer.ToSample(seq.Duration())
+    const all = samples.NewSingles(values.IntOfI64(total * 2))
+    const block = 4800
+    const buf = samples.NewSingles(block * 2)
+    var i i64 = 0
+    while i < total {
+        const n = values.IntOfI64(values.MinLong(i64.From(block), total - i))
+        mixer.Render(i, n, buf)
+        unported("engine_analysis:376", "function GLib.Memory.copy")
+        if !progress.IsNull() {
+            discard progress.Call(values.RealOfI64(i) / values.RealOfI64(total))
+        }
+        i = i + i64.From(block)
+    }
+    mixer.Close()
+    const ducker = sounds.NewDucker()
+    ducker.SetAmountDb(amountDb)
+    var result cells.List<i64> = cells.NullList<i64>()
+    const outcome = ducker.Envelope(all, values.IntOfI64(total), 2, 48000.0, 100000000, &result)
+    plan.SetTimes(result.Clone())
+    plan.SetGains(outcome.Clone())
+    return .Ok(plan)
+}
+
+fn ApplyDuck(p Project, s Sequence, plan DuckPlan) i32 {
+    p.Checkpoint(i18n.TrIn("singularity-montage", "Automatic Ducking"))
+    var keys = 0
+    for id in plan.Music().Items() {
+        const c = s.Clip(id)
+        if c.IsNull() continue
+        const vol = c.Params().Ensure("volume", 0.0)
+        const baseDb = 0.0 if vol.Animated() else vol.Value()
+        vol.Keys().Clear()
+        var last = numeric.MaxReal()
+        var skipped i64 = -1
+        var i = 0
+        while i < plan.Times().Size() {
+            const t = plan.Times().At(i)
+            if t < c.Position() || t >= c.End() {
+                i += 1
+                continue
+            }
+            const g = plan.Gains().At(i) + baseDb
+            const finalKey = i + 1 >= plan.Times().Size() || plan.Times().At(i + 1) >= c.End()
+            if numeric.Abs(g - last) < 0.75 && !finalKey {
+                skipped = t
+                i += 1
+                continue
+            }
+            if skipped >= 0 && last != numeric.MaxReal() {
+                vol.SetKey(c.KeyTime(skipped), last, keyframes.Interpolation.Linear)
+                keys += 1
+            }
+            skipped = -1
+            vol.SetKey(c.KeyTime(t), g, keyframes.Interpolation.Linear)
+            last = g
+            keys += 1
+            i += 1
+        }
+        vol.SetValue(baseDb)
+    }
+    p.Commit()
+    return keys
+}
+
+fn ClipLoudness(p Project, s Sequence, c Clip) Result<f64, values.Fault> {
+    const snapshot = p.Duplicate()
+    const seq = snapshot.FindSequence(s.IdValue())
+    for o in seq.Clips().Items() {
+        if o.IdValue() != c.IdValue() {
+            o.SetEnabled(false)
+        }
+    }
+    for t in seq.Tracks().Items() {
+        t.Volume().Keys().Clear()
+        t.Volume().SetValue(0.0)
+        t.SetMuted(false)
+        t.SetSolo(false)
+    }
+    const clip = seq.Clip(c.IdValue())
+    clip.Params().Ensure("volume", 0.0).Keys().Clear()
+    values.ValueOr<keyframes.AnimatedValue>(clip.Params().Values().Get("volume"), keyframes.NoAnimatedValue()).SetValue(0.0)
+    const mixer = NewAudioMixer(snapshot, seq, 48000, false)
+    mixer.SetMeter(sounds.NewLoudnessMeter(48000.0, 2))
+    const s0 = mixer.ToSample(c.Position())
+    const s1 = mixer.ToSample(c.End())
+    const buf = samples.NewSingles(4096 * 2)
+    var i = s0
+    while i < s1 {
+        mixer.Render(i, values.IntOfI64(values.MinLong(4096, s1 - i)), buf)
+        i = i + 4096
+    }
+    mixer.Close()
+    return .Ok(mixer.Meter().Integrated())
+}

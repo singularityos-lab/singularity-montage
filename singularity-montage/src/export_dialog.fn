@@ -1,0 +1,439 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import montage
+import sinty.platform
+import sinty.samples
+import sinty.values
+import sit
+import sit.gio
+import std.text as strings
+
+struct exportDialogData {
+    w MontageWindow
+    presets cells.List<montage.ExportPreset>
+    presetDrop ChoiceRow
+    fileRow Option<sinty.EntryRow>
+    rangeDrop ChoiceRow
+    widthRow Option<sinty.SpinRow>
+    heightRow Option<sinty.SpinRow>
+    bitrateRow Option<sinty.SpinRow>
+    qualityRow Option<sinty.SpinRow>
+    maxSizeRow Option<sinty.SpinRow>
+    hardwareRow Option<sinty.SwitchRow>
+    subtitlesDrop ChoiceRow
+    chaptersRow Option<sinty.SwitchRow>
+    normalizeRow Option<sinty.SwitchRow>
+    loudnessDrop ChoiceRow
+    reframeDrop ChoiceRow
+    fmt Option<sinty.PreferencesGroup>
+    folder platform.File
+    targets samples.Doubles
+}
+
+struct ExportDialog implements cells.Handle<ExportDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<exportDialogData>
+
+    fn Clone(self) ExportDialog { ExportDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ExportDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn W(self) MontageWindow { cells.Read(self.cell, fn(data exportDialogData) MontageWindow { data.w.Clone() }) }
+
+    fn SetW(self, value MontageWindow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.w = value.Clone() }) }
+
+    fn Presets(self) cells.List<montage.ExportPreset> { cells.Read(self.cell, fn(data exportDialogData) cells.List<montage.ExportPreset> { data.presets.Clone() }) }
+
+    fn SetPresets(self, value cells.List<montage.ExportPreset>) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.presets = value.Clone() }) }
+
+    fn PresetDrop(self) ChoiceRow { cells.Read(self.cell, fn(data exportDialogData) ChoiceRow { data.presetDrop.Clone() }) }
+
+    fn SetPresetDrop(self, value ChoiceRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.presetDrop = value.Clone() }) }
+
+    fn FileRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data exportDialogData) sinty.EntryRow { values.Must(data.fileRow) }) }
+
+    fn SetFileRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.fileRow = .Some(value) }) }
+
+    fn RangeDrop(self) ChoiceRow { cells.Read(self.cell, fn(data exportDialogData) ChoiceRow { data.rangeDrop.Clone() }) }
+
+    fn SetRangeDrop(self, value ChoiceRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.rangeDrop = value.Clone() }) }
+
+    fn WidthRow(self) sinty.SpinRow { cells.Read(self.cell, fn(data exportDialogData) sinty.SpinRow { values.Must(data.widthRow) }) }
+
+    fn SetWidthRow(self, value sinty.SpinRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.widthRow = .Some(value) }) }
+
+    fn HeightRow(self) sinty.SpinRow { cells.Read(self.cell, fn(data exportDialogData) sinty.SpinRow { values.Must(data.heightRow) }) }
+
+    fn SetHeightRow(self, value sinty.SpinRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.heightRow = .Some(value) }) }
+
+    fn BitrateRow(self) sinty.SpinRow { cells.Read(self.cell, fn(data exportDialogData) sinty.SpinRow { values.Must(data.bitrateRow) }) }
+
+    fn SetBitrateRow(self, value sinty.SpinRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.bitrateRow = .Some(value) }) }
+
+    fn QualityRow(self) sinty.SpinRow { cells.Read(self.cell, fn(data exportDialogData) sinty.SpinRow { values.Must(data.qualityRow) }) }
+
+    fn SetQualityRow(self, value sinty.SpinRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.qualityRow = .Some(value) }) }
+
+    fn MaxSizeRow(self) sinty.SpinRow { cells.Read(self.cell, fn(data exportDialogData) sinty.SpinRow { values.Must(data.maxSizeRow) }) }
+
+    fn SetMaxSizeRow(self, value sinty.SpinRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.maxSizeRow = .Some(value) }) }
+
+    fn HardwareRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data exportDialogData) sinty.SwitchRow { values.Must(data.hardwareRow) }) }
+
+    fn SetHardwareRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.hardwareRow = .Some(value) }) }
+
+    fn SubtitlesDrop(self) ChoiceRow { cells.Read(self.cell, fn(data exportDialogData) ChoiceRow { data.subtitlesDrop.Clone() }) }
+
+    fn SetSubtitlesDrop(self, value ChoiceRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.subtitlesDrop = value.Clone() }) }
+
+    fn ChaptersRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data exportDialogData) sinty.SwitchRow { values.Must(data.chaptersRow) }) }
+
+    fn SetChaptersRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.chaptersRow = .Some(value) }) }
+
+    fn NormalizeRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data exportDialogData) sinty.SwitchRow { values.Must(data.normalizeRow) }) }
+
+    fn SetNormalizeRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.normalizeRow = .Some(value) }) }
+
+    fn LoudnessDrop(self) ChoiceRow { cells.Read(self.cell, fn(data exportDialogData) ChoiceRow { data.loudnessDrop.Clone() }) }
+
+    fn SetLoudnessDrop(self, value ChoiceRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.loudnessDrop = value.Clone() }) }
+
+    fn ReframeDrop(self) ChoiceRow { cells.Read(self.cell, fn(data exportDialogData) ChoiceRow { data.reframeDrop.Clone() }) }
+
+    fn SetReframeDrop(self, value ChoiceRow) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.reframeDrop = value.Clone() }) }
+
+    fn Fmt(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data exportDialogData) sinty.PreferencesGroup { values.Must(data.fmt) }) }
+
+    fn SetFmt(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.fmt = .Some(value) }) }
+
+    fn Folder(self) platform.File { cells.Read(self.cell, fn(data exportDialogData) platform.File { data.folder.Clone() }) }
+
+    fn SetFolder(self, value platform.File) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.folder = value.Clone() }) }
+
+    fn Targets(self) samples.Doubles { cells.Read(self.cell, fn(data exportDialogData) samples.Doubles { data.targets.Clone() }) }
+
+    fn SetTargets(self, value samples.Doubles) void { self.cell.Edit(fn(&data exportDialogData) void capture(value) { data.targets = value.Clone() }) }
+
+    fn Selected(self) montage.ExportPreset {
+        return self.Presets().At(values.IntOfU32(self.PresetDrop().Index()))
+    }
+
+    fn LoadPreset(self) void {
+        const p = self.Selected()
+        self.WidthRow().Spin.SetValue(f64.From(p.Width()))
+        self.HeightRow().Spin.SetValue(f64.From(p.Height()))
+        self.BitrateRow().Spin.SetValue(f64.From(p.Vbitrate()))
+        self.QualityRow().Spin.SetValue(f64.From(p.Quality()))
+        self.MaxSizeRow().Spin.SetValue(f64.From(p.MaxSizeMb()))
+        self.ReframeDrop().SetIndex(1 if p.Reframe() == "fill" else 0)
+        const baseName = values.Replaced(cells.Or(self.W().Session().Origin().GetBasename(), ""), ".montage", "") if !self.W().Session().Origin().IsNull() else self.W().Ctl().Seq().Name()
+        self.FileRow().Entry.SetText(baseName + "." + p.Extension())
+        const video = !p.AudioOnly()
+        self.QualityRow().Row.SetSensitive(video && !p.Master())
+        self.BitrateRow().Row.SetSensitive(self.QualityRow().Row.GetSensitive())
+        self.HeightRow().Row.SetSensitive(self.BitrateRow().Row.GetSensitive())
+        self.WidthRow().Row.SetSensitive(self.HeightRow().Row.GetSensitive())
+        self.SubtitlesDrop().base().AsWidget().SetSensitive(video)
+        var info Option<String> = .None
+        if p.ImageSequence() {
+            info = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Writes one numbered %s file per frame with Montage's own writer."), values.Up(p.Extension())))
+        } else {
+            if p.AudioOnly() {
+                const enc Option<String> = .Some("wavenc") if p.Acodec() == "pcm" else montage.Audio(p.Acodec())
+                info = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Audio encoder: %s"), cells.OrEmpty(enc))) if !enc.IsNone() else .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "No %s encoder is installed."), values.Up(p.Acodec())))
+            } else {
+                const hw = montage.Pick(p.Vcodec(), true)
+                const sw = montage.Pick(p.Vcodec(), false)
+                if p.Master() {
+                    info = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Encoder: %s, 10 bit, PCM audio."), montage.Describe(p.Vcodec()))) if montage.Available(p.Vcodec()) else .Some(montage.InstallHint())
+                } else {
+                    if hw.IsNone() {
+                        info = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "No %s encoder is installed. Install the GStreamer plugins for it or choose WebM or AV1."), values.Up(p.Vcodec())))
+                    } else {
+                        if montage.IsHardware(cells.OrEmpty(hw)) {
+                            info = .Some(i18n.Fill2(i18n.TrIn("singularity-montage", "Encoder: %s on the graphics card, with %s as the software fallback."), cells.OrEmpty(hw), cells.Or(sw, i18n.TrIn("singularity-montage", "none"))))
+                        } else {
+                            info = .Some(i18n.Fill1(i18n.TrIn("singularity-montage", "Encoder: %s (software)."), cells.OrEmpty(hw)))
+                        }
+                    }
+                }
+            }
+        }
+        self.Fmt().SetDescription(cells.OrEmpty(info))
+    }
+
+    fn CurrentPreset(self) montage.ExportPreset {
+        const p = self.Selected().Copy()
+        p.SetWidth(values.IntOfF64(self.WidthRow().Spin.GetValue()))
+        p.SetHeight(values.IntOfF64(self.HeightRow().Spin.GetValue()))
+        p.SetVbitrate(values.IntOfF64(self.BitrateRow().Spin.GetValue()))
+        p.SetQuality(values.IntOfF64(self.QualityRow().Spin.GetValue()))
+        p.SetMaxSizeMb(values.IntOfF64(self.MaxSizeRow().Spin.GetValue()))
+        p.SetReframe("fill" if self.ReframeDrop().Index() == 1 else "fit")
+        return p
+    }
+
+    fn Submit(self) bool {
+        const p = self.CurrentPreset()
+        var name = cells.Strip(self.FileRow().Entry.GetText())
+        if name == "" {
+            self.Fmt().SetDescription(i18n.TrIn("singularity-montage", "Enter a file name."))
+            return false
+        }
+        if !strings.EndsWith(name, "." + p.Extension()) {
+            name += "." + p.Extension()
+        }
+        const settings = montage.NewExportSettings()
+        settings.SetPreset(p.Clone())
+        settings.SetOutput(self.Folder().GetChild(name))
+        settings.SetHardware(self.HardwareRow().GetActive())
+        const subs = cells.TextsOf(["none", "burn", "embed", "srt", "vtt"])
+        settings.SetSubtitles(subs.At(values.IntOfU32(self.SubtitlesDrop().Index())))
+        settings.SetChapters(self.ChaptersRow().GetActive())
+        settings.SetNormalize(self.NormalizeRow().GetActive())
+        settings.SetLoudnessTarget(self.Targets().At(values.IntOfU32(self.LoudnessDrop().Index())))
+        settings.SetSequenceId(.Some(self.W().Ctl().Seq().IdValue()))
+        const seq = self.W().Ctl().Seq()
+        if self.RangeDrop().Index() == 1 {
+            settings.SetStart(seq.InPoint() if seq.InPoint() >= 0 else 0)
+            settings.SetEnd(seq.OutPoint() if seq.OutPoint() >= 0 else seq.Duration())
+        } else {
+            if self.RangeDrop().Index() == 2 {
+                settings.SetStart(values.MaxLong(0, self.W().Ctl().Playhead() - i64.From(5) * montage.Second()))
+                settings.SetEnd(values.MinLong(seq.Duration(), self.W().Ctl().Playhead() + i64.From(5) * montage.Second()))
+            }
+        }
+        if seq.Duration() <= 0 {
+            self.Fmt().SetDescription(i18n.TrIn("singularity-montage", "The sequence is empty."))
+            return false
+        }
+        const app = unported("ui_export_dialog:237", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+        if !app.Settings().IsNull() {
+            discard app.Settings().SetString("last-preset", self.Selected().IdValue())
+        }
+        const job = montage.NewExportJob(self.W().Project().Duplicate(), settings)
+        self.W().Ctl().Queue().Add(job)
+        self.W().Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Added %s to the export queue."), name))
+        return true
+    }
+}
+
+fn NoExportDialog() ExportDialog { ExportDialog { native = .None cell = cells.NullCell<exportDialogData>() } }
+
+fn exportDialogFields() exportDialogData {
+
+    exportDialogData {
+        w = NoMontageWindow()
+        presets = cells.NullList<montage.ExportPreset>()
+        presetDrop = NoChoiceRow()
+        fileRow = .None
+        rangeDrop = NoChoiceRow()
+        widthRow = .None
+        heightRow = .None
+        bitrateRow = .None
+        qualityRow = .None
+        maxSizeRow = .None
+        hardwareRow = .None
+        subtitlesDrop = NoChoiceRow()
+        chaptersRow = .None
+        normalizeRow = .None
+        loudnessDrop = NoChoiceRow()
+        reframeDrop = NoChoiceRow()
+        fmt = .None
+        folder = platform.NoFile()
+        targets = samples.DoublesOf([-14.0, -16.0, -23.0, -24.0])
+    }
+}
+
+fn freshExportDialog() ExportDialog {
+    const base = unported("src_ui_export_dialog.vala", "base widget Singularity.Widgets.AppDialog")
+    ExportDialog { native = .Some(base) cell = cells.NewCell(exportDialogFields()) }
+}
+
+fn NewExportDialog(w MontageWindow) ExportDialog {
+    const made = freshExportDialog()
+    unported("ui_export_dialog:27", "base constructor")
+    made.SetW(w.Clone())
+    made.base().Window.SetTitle(i18n.TrIn("singularity-montage", "Export"))
+    made.base().Window.SetTransientFor(w.Clone())
+    made.base().Window.SetDefaultSize(560, 760)
+    made.SetPresets(montage.Usable())
+    const app = unported("ui_export_dialog:33", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    const box = sit.NewBox(sit.Orientation.Vertical, 14)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.SetMarginBottom(12)
+    scroll.SetChild(box)
+    made.base().Content.Append(scroll)
+    made.SetFmt(sinty.NewPreferencesGroup(""))
+    made.Fmt().SetTitle(i18n.TrIn("singularity-montage", "Format"))
+    const names = cells.Texts()
+    var initial = 0
+    const last = app.GetStr("last-preset", "web-1080")
+    for i in range(0, made.Presets().Size(), 1) {
+        names.Add(made.Presets().At(i).Category() + ": " + made.Presets().At(i).Name())
+        if made.Presets().At(i).IdValue() == last {
+            initial = i
+        }
+    }
+    if !ExportDialogEncodable(made.Presets().At(initial)) {
+        const wanted = made.Presets().At(initial)
+        var fallback = -1
+        var i = 0
+        while i < made.Presets().Size() {
+            const p = made.Presets().At(i)
+            if p.AudioOnly() || p.ImageSequence() || p.Master() || !ExportDialogEncodable(p) {
+                i += 1
+                continue
+            }
+            if p.Width() == wanted.Width() && p.Height() == wanted.Height() {
+                fallback = i
+                break
+            }
+            if fallback < 0 {
+                fallback = i
+            }
+            i += 1
+        }
+        if fallback >= 0 {
+            initial = fallback
+        }
+    }
+    made.SetPresetDrop(NewChoiceRow(i18n.TrIn("singularity-montage", "Preset"), .None, names.Copy(), values.UintOfI32(initial)))
+    made.Fmt().AddRow(made.PresetDrop().base().AsWidget())
+    if made.Presets().Size() < montage.PresetsAll().Size() {
+        made.Fmt().AddRow(sinty.NewActionRow(i18n.TrIn("singularity-montage", "More Formats"), montage.InstallHint()).AsWidget())
+    }
+    const owner = made.Clone()
+    made.Fmt().AddRow(Action(i18n.TrIn("singularity-montage", "Save as Preset"), .Some(i18n.TrIn("singularity-montage", "Keep these settings in the preset list")), NewAction(fn() void capture($owner) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const p = owner.CurrentPreset()
+            p.SetName(i18n.Fill1(i18n.TrIn("singularity-montage", "%s (custom)"), p.Name()))
+            const done = montage.SaveUser(p) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            owner.Fmt().SetDescription(i18n.TrIn("singularity-montage", "Preset saved."))
+            break
+        }
+        match failure {
+            Some(e): {
+                owner.Fmt().SetDescription(e.Message)
+            }
+            None: {}
+        }
+    })).AsWidget())
+    box.Append(made.Fmt().AsWidget())
+    const dest = sinty.NewPreferencesGroup("")
+    dest.SetTitle(i18n.TrIn("singularity-montage", "Destination"))
+    made.SetFileRow(sinty.NewEntryRow(i18n.TrIn("singularity-montage", "File Name"), ""))
+    dest.AddRow(made.FileRow().AsWidget())
+    const folderRow = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Folder"), "")
+    const choose = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Choose…"))
+    choose.SetValign(sit.Align.Center)
+    const owner3 = made.Clone()
+    discard choose.OnClicked(fn() void capture(folderRow, $owner3) {
+        const dialog = sit.NewFileDialog()
+        const owner2 = owner3.Clone()
+        fibers.Start(fn() void capture(dialog, $owner2, folderRow) {
+            const outcome = dialog.SelectFolder(.Some(owner2.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                owner2.SetFolder(outcome)
+                folderRow.SetSubtitle(cells.Or(owner2.Folder().GetPath(), owner2.Folder().GetUri()))
+                break
+            }
+        })
+    })
+    folderRow.AddSuffix(choose)
+    dest.AddRow(folderRow.AsWidget())
+    made.SetFolder(w.Session().Origin().GetParent() if !w.Session().Origin().IsNull() else platform.FileForPath(cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Videos), values.HomeDirectory())))
+    folderRow.SetSubtitle(cells.Or(made.Folder().GetPath(), ""))
+    box.Append(dest.AsWidget())
+    const range = sinty.NewPreferencesGroup("")
+    range.SetTitle(i18n.TrIn("singularity-montage", "Range and Size"))
+    const hasMarks = w.Ctl().Seq().InPoint() >= 0 || w.Ctl().Seq().OutPoint() >= 0
+    made.SetRangeDrop(NewChoiceRow(i18n.TrIn("singularity-montage", "Range"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Whole Sequence"), i18n.TrIn("singularity-montage", "In to Out"), i18n.TrIn("singularity-montage", "Work Area Around Playhead (10 s)")]), 1 if hasMarks else 0))
+    range.AddRow(made.RangeDrop().base().AsWidget())
+    made.SetWidthRow(sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Width"), i18n.TrIn("singularity-montage", "Pixels, 0 keeps the sequence size"), 0.0, 16384.0, 2.0, 0.0))
+    made.SetHeightRow(sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Height"), i18n.TrIn("singularity-montage", "Pixels"), 0.0, 16384.0, 2.0, 0.0))
+    range.AddRow(made.WidthRow().AsWidget())
+    range.AddRow(made.HeightRow().AsWidget())
+    made.SetReframeDrop(NewChoiceRow(i18n.TrIn("singularity-montage", "Different Shape"), .Some(i18n.TrIn("singularity-montage", "When the output is not the shape of the sequence")), cells.TextsOf([i18n.TrIn("singularity-montage", "Fit with Borders"), i18n.TrIn("singularity-montage", "Fill and Crop")]), 0))
+    range.AddRow(made.ReframeDrop().base().AsWidget())
+    box.Append(range.AsWidget())
+    const quality = sinty.NewPreferencesGroup("")
+    quality.SetTitle(i18n.TrIn("singularity-montage", "Quality"))
+    made.SetBitrateRow(sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Video Bitrate"), i18n.TrIn("singularity-montage", "Kilobits per second, 0 uses the quality setting"), 0.0, 400000.0, 500.0, 0.0))
+    made.SetQualityRow(sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Quality"), i18n.TrIn("singularity-montage", "Higher is better and larger"), 1.0, 100.0, 1.0, 70.0))
+    made.SetMaxSizeRow(sinty.NewSpinRow(i18n.TrIn("singularity-montage", "Maximum File Size"), i18n.TrIn("singularity-montage", "Megabytes, 0 for no limit"), 0.0, 100000.0, 10.0, 0.0))
+    made.SetHardwareRow(sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Hardware Encoding"), i18n.TrIn("singularity-montage", "Use the graphics card encoder when available, otherwise the software encoder"), app.GetBool("hardware-encoding", true)))
+    quality.AddRow(made.BitrateRow().AsWidget())
+    quality.AddRow(made.QualityRow().AsWidget())
+    quality.AddRow(made.MaxSizeRow().AsWidget())
+    quality.AddRow(made.HardwareRow().AsWidget())
+    box.Append(quality.AsWidget())
+    const extras = sinty.NewPreferencesGroup("")
+    extras.SetTitle(i18n.TrIn("singularity-montage", "Captions, Chapters and Loudness"))
+    made.SetSubtitlesDrop(NewChoiceRow(i18n.TrIn("singularity-montage", "Captions"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "None"), i18n.TrIn("singularity-montage", "Burn into Picture"), i18n.TrIn("singularity-montage", "Embed as Track"), i18n.TrIn("singularity-montage", "SRT File Next to Video"), i18n.TrIn("singularity-montage", "WebVTT File Next to Video")]), 0))
+    extras.AddRow(made.SubtitlesDrop().base().AsWidget())
+    made.SetChaptersRow(sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Chapters"), i18n.TrIn("singularity-montage", "Write chapter markers into the file"), true))
+    extras.AddRow(made.ChaptersRow().AsWidget())
+    made.SetNormalizeRow(sinty.NewSwitchRow(i18n.TrIn("singularity-montage", "Normalize Loudness"), i18n.TrIn("singularity-montage", "Measure the mix and match a loudness target"), w.Ctl().Seq().Normalize()))
+    extras.AddRow(made.NormalizeRow().AsWidget())
+    var targetIndex = 0
+    for i in range(0, made.Targets().Size(), 1) {
+        if made.Targets().At(i) == w.Ctl().Seq().LoudnessTarget() {
+            targetIndex = i
+        }
+    }
+    made.SetLoudnessDrop(NewChoiceRow(i18n.TrIn("singularity-montage", "Target"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Web and Social, -14 LUFS"), i18n.TrIn("singularity-montage", "Podcast, -16 LUFS"), i18n.TrIn("singularity-montage", "Broadcast EBU R128, -23 LUFS"), i18n.TrIn("singularity-montage", "Broadcast ATSC A/85, -24 LUFS")]), values.UintOfI32(targetIndex)))
+    extras.AddRow(made.LoudnessDrop().base().AsWidget())
+    box.Append(extras.AsWidget())
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+    buttons.SetHalign(sit.Align.End)
+    buttons.SetMarginEnd(18)
+    buttons.SetMarginStart(buttons.GetMarginEnd())
+    buttons.SetMarginBottom(16)
+    buttons.SetMarginTop(8)
+    const cancel = made.base().AddCancelButton(i18n.TrIn("singularity-montage", "Cancel"))
+    buttons.Append(cancel)
+    const queue = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Add to Queue"))
+    queue.AddCssClass("suggested-action")
+    const owner4 = made.Clone()
+    discard queue.OnClicked(fn() void capture($owner4) {
+        if owner4.Submit() {
+            owner4.base().CloseDialog()
+        }
+    })
+    buttons.Append(queue)
+    made.base().Content.Append(buttons)
+    const owner5 = made.Clone()
+    discard made.PresetDrop().OnNotify("index", fn() void capture($owner5) { discard owner5.LoadPreset() })
+    made.LoadPreset()
+    made
+}
+
+fn ExportDialogEncodable(p montage.ExportPreset) bool {
+    if p.ImageSequence() return true
+    if p.AudioOnly() return p.Acodec() == "pcm" || !montage.Audio(p.Acodec()).IsNone()
+    if p.Master() return montage.Available(p.Vcodec())
+    return !montage.Pick(p.Vcodec(), true).IsNone()
+}

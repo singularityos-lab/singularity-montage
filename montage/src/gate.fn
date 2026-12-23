@@ -1,0 +1,38 @@
+package montage
+
+
+extern c fn gateNew() u64 as montage_gate_new
+extern c fn gateRetain(gate u64) u64 as montage_gate_retain
+extern c fn gateRelease(gate u64) void as montage_gate_release
+extern c fn gateEnter(gate u64) void as montage_gate_enter
+extern c fn gateLeave(gate u64) void as montage_gate_leave
+extern c fn gateWait(gate u64, microseconds i64) void as montage_gate_wait
+extern c fn gateWake(gate u64) void as montage_gate_wake
+extern c fn openReaders(change i32) i32 as montage_open_readers
+extern c fn lowerPriority(nice i32) void as montage_lower_priority
+
+/// Lets one thread at a time through, for work on several shared records at once. Clones are the same gate.
+struct Gate {
+    handle u64
+
+    fn Clone(self) Gate { Gate { handle = gateRetain(self.handle) } }
+
+    fn Enter(self) void { gateEnter(self.handle) }
+
+    fn Leave(self) void { gateLeave(self.handle) }
+
+    /// Steps out until another thread calls Wake, and in again. A limit that is not negative ends the wait too.
+    fn Wait(self, microseconds i64) void { gateWait(self.handle, microseconds) }
+
+    fn Wake(self) void { gateWake(self.handle) }
+
+    fn drop(&self) void {
+        gateRelease(self.handle)
+        self.handle = 0
+    }
+}
+
+fn NewGate() Gate { Gate { handle = gateNew() } }
+
+/// Lets the running thread give way to the others.
+fn GiveWay(nice i32) void { lowerPriority(nice) }

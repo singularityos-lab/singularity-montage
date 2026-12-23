@@ -1,0 +1,328 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.streams
+import sinty.values
+
+struct zipEntryData {
+    method u16
+    compressed u32
+    size u32
+    offset u32
+}
+
+struct ZipEntry implements cells.Handle<ZipEntry> {
+    cell cells.Cell<zipEntryData>
+
+    fn Clone(self) ZipEntry { ZipEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other ZipEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Method(self) u16 { cells.Read(self.cell, fn(data zipEntryData) u16 { data.method }) }
+
+    fn SetMethod(self, value u16) void { self.cell.Edit(fn(&data zipEntryData) void capture(value) { data.method = value }) }
+
+    fn Compressed(self) u32 { cells.Read(self.cell, fn(data zipEntryData) u32 { data.compressed }) }
+
+    fn SetCompressed(self, value u32) void { self.cell.Edit(fn(&data zipEntryData) void capture(value) { data.compressed = value }) }
+
+    fn Size(self) u32 { cells.Read(self.cell, fn(data zipEntryData) u32 { data.size }) }
+
+    fn SetSize(self, value u32) void { self.cell.Edit(fn(&data zipEntryData) void capture(value) { data.size = value }) }
+
+    fn Offset(self) u32 { cells.Read(self.cell, fn(data zipEntryData) u32 { data.offset }) }
+
+    fn SetOffset(self, value u32) void { self.cell.Edit(fn(&data zipEntryData) void capture(value) { data.offset = value }) }
+}
+
+fn NoZipEntry() ZipEntry { ZipEntry { cell = cells.NullCell<zipEntryData>() } }
+
+fn zipEntryFields() zipEntryData {
+
+    zipEntryData {
+        method = 0
+        compressed = 0
+        size = 0
+        offset = 0
+    }
+}
+
+fn freshZipEntry() ZipEntry {
+
+    ZipEntry { cell = cells.NewCell(zipEntryFields()) }
+}
+
+fn NewZipEntry() ZipEntry {
+    const made = freshZipEntry()
+    made
+}
+
+struct zipArchiveData {
+    data values.Octets
+    entries cells.Map<String, ZipEntry>
+    output values.Octets
+    central values.Octets
+    written i32
+}
+
+struct ZipArchive implements cells.Handle<ZipArchive> {
+    cell cells.Cell<zipArchiveData>
+
+    fn Clone(self) ZipArchive { ZipArchive { cell = self.cell.Clone() } }
+
+    fn Same(self, other ZipArchive) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data zipArchiveData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data zipArchiveData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Entries(self) cells.Map<String, ZipEntry> { cells.Read(self.cell, fn(data zipArchiveData) cells.Map<String, ZipEntry> { data.entries.Clone() }) }
+
+    fn SetEntries(self, value cells.Map<String, ZipEntry>) void { self.cell.Edit(fn(&data zipArchiveData) void capture(value) { data.entries = value.Clone() }) }
+
+    fn Output(self) values.Octets { cells.Read(self.cell, fn(data zipArchiveData) values.Octets { data.output.Clone() }) }
+
+    fn SetOutput(self, value values.Octets) void { self.cell.Edit(fn(&data zipArchiveData) void capture(value) { data.output = value.Clone() }) }
+
+    fn Central(self) values.Octets { cells.Read(self.cell, fn(data zipArchiveData) values.Octets { data.central.Clone() }) }
+
+    fn SetCentral(self, value values.Octets) void { self.cell.Edit(fn(&data zipArchiveData) void capture(value) { data.central = value.Clone() }) }
+
+    fn Written(self) i32 { cells.Read(self.cell, fn(data zipArchiveData) i32 { data.written }) }
+
+    fn SetWritten(self, value i32) void { self.cell.Edit(fn(&data zipArchiveData) void capture(value) { data.written = value }) }
+
+    fn U16(self, i i32) u16 {
+        return values.UshortOfI32(i32.From(self.Data().At(i)) | (i32.From(self.Data().At(i + 1)) << 8))
+    }
+
+    fn U32(self, i i32) u32 {
+        return ((u32.From(self.Data().At(i)) | (u32.From(self.Data().At(i + 1)) << 8)) | (u32.From(self.Data().At(i + 2)) << 16)) | (u32.From(self.Data().At(i + 3)) << 24)
+    }
+
+    fn Index(self) Result<bool, values.Fault> {
+        var eocd = -1
+        var i = self.Data().Size() - 22
+        while i >= 0 && i >= self.Data().Size() - 65557 {
+            if self.U32(i) == 0x06054b50 {
+                eocd = i
+                break
+            }
+            i -= 1
+        }
+        if eocd < 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The file is not a valid archive.")))
+        }
+        const count = i32.From(self.U16(eocd + 10))
+        var pos = values.IntOfU32(self.U32(eocd + 16))
+        for n in range(0, count, 1) {
+            if pos < 0 || i64.From(pos) + 46 > i64.From(self.Data().Size()) || self.U32(pos) != 0x02014b50 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The archive directory is damaged.")))
+            }
+            const e = NewZipEntry()
+            e.SetMethod(self.U16(pos + 10))
+            e.SetCompressed(self.U32(pos + 20))
+            e.SetSize(self.U32(pos + 24))
+            const nameLen = i32.From(self.U16(pos + 28))
+            const extraLen = i32.From(self.U16(pos + 30))
+            const commentLen = i32.From(self.U16(pos + 32))
+            e.SetOffset(self.U32(pos + 42))
+            if i64.From(pos) + 46 + i64.From(nameLen) > i64.From(self.Data().Size()) {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The archive directory is damaged.")))
+            }
+            const nb = cells.NewWriter()
+            nb.Append(cells.Substring(values.TextFrom(self.Data(), pos + 46), 0, nameLen))
+            self.Entries().Set(nb.Text(), e.Clone())
+            pos += 46 + nameLen + extraLen + commentLen
+        }
+        .Ok(true)
+    }
+
+    fn Names(self) cells.Set<String> {
+        return self.Entries().Keys()
+    }
+
+    fn Get(self, name String) Result<values.Octets, values.Fault> {
+        const e = values.ValueOr<ZipEntry>(self.Entries().Get(name), NoZipEntry())
+        if e.IsNull() return .Ok(values.NoOctets())
+        const p = values.IntOfU32(e.Offset())
+        if p < 0 || i64.From(p) + 30 > i64.From(self.Data().Size()) || self.U32(p) != 0x04034b50 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The archive entry is damaged.")))
+        }
+        const first = i64.From(p) + 30 + i64.From(self.U16(p + 26)) + i64.From(self.U16(p + 28))
+        const last = first + i64.From(e.Compressed())
+        if last > i64.From(self.Data().Size()) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The archive entry is truncated.")))
+        }
+        const start = values.IntOfI64(first)
+        const end = values.IntOfI64(last)
+        if end > self.Data().Size() || e.Size() > values.UintOfI32(1024 * 1024 * 1024) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The archive entry is truncated.")))
+        }
+        const raw = self.Data().Slice(start, end)
+        if i32.From(e.Method()) == 0 return .Ok(raw.Copy())
+        if i32.From(e.Method()) != 8 {
+            return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-montage", "The archive uses an unsupported compression.")))
+        }
+        const conv = streams.ZipSettings { Format = streams.ZipFormat.Raw Level = -1 }
+        const stream = streams.InflateInput(streams.InputFromOctets(raw.Copy()), conv.Format)
+        const outBuf = values.NewOctets(0)
+        const chunk = values.NewOctets(65536)
+        var n i64 = 0
+        while true {
+            const got = stream.Read(chunk, streams.NoCancellable()) else fault { return .Err(fault) }
+            n = got
+            if !(n > 0) break
+            outBuf.AddAll(chunk.Slice(0, values.IntOfI64(n)))
+        }
+        return .Ok(outBuf.Clone())
+    }
+
+    fn Text(self, name String) Result<Option<String>, values.Fault> {
+        const got = self.Get(name) else fault { return .Err(fault) }
+        const b = got.Clone()
+        if b.IsNull() return .Ok(.None)
+        const sb = cells.NewWriter()
+        sb.Append(cells.Substring(b.Text(), 0, b.Size()))
+        return .Ok(.Some(sb.Text()))
+    }
+
+    fn Add(self, name String, content values.Octets, compress bool) Result<bool, values.Fault> {
+        const crc = streams.Crc32(0, content)
+        var payload = content.Copy()
+        var method u16 = 0
+        if compress && content.Size() > 0 {
+            const conv = streams.ZipSettings { Format = streams.ZipFormat.Raw Level = 6 }
+            const mem = streams.NewMemoryOutput()
+            const stream = streams.DeflateOutput(mem, conv.Format, conv.Level)
+            var done u64 = 0
+            var count i64 = 0
+            const got = stream.WriteAll(content, &count, streams.NoCancellable()) else fault { return .Err(fault) }
+            done = values.UlongOfI64(count)
+            const got2 = stream.Close(streams.NoCancellable()) else fault { return .Err(fault) }
+            payload = mem.StealData()
+            payload.Resize(mem.DataSize())
+            method = 8
+        }
+        const offset = values.UintOfI32(self.Output().Size())
+        ZipArchivePut32(self.Output(), 0x04034b50)
+        ZipArchivePut16(self.Output(), 20)
+        ZipArchivePut16(self.Output(), 0x0800)
+        ZipArchivePut16(self.Output(), u32.From(method))
+        ZipArchivePut16(self.Output(), 0)
+        ZipArchivePut16(self.Output(), 0x21)
+        ZipArchivePut32(self.Output(), crc)
+        ZipArchivePut32(self.Output(), values.UintOfI32(payload.Size()))
+        ZipArchivePut32(self.Output(), values.UintOfI32(content.Size()))
+        ZipArchivePut16(self.Output(), values.UintOfI32(cells.Length(name)))
+        ZipArchivePut16(self.Output(), 0)
+        self.Output().AddAll(values.OctetsOfText(name))
+        self.Output().AddAll(payload)
+        ZipArchivePut32(self.Central(), 0x02014b50)
+        ZipArchivePut16(self.Central(), 20)
+        ZipArchivePut16(self.Central(), 20)
+        ZipArchivePut16(self.Central(), 0x0800)
+        ZipArchivePut16(self.Central(), u32.From(method))
+        ZipArchivePut16(self.Central(), 0)
+        ZipArchivePut16(self.Central(), 0x21)
+        ZipArchivePut32(self.Central(), crc)
+        ZipArchivePut32(self.Central(), values.UintOfI32(payload.Size()))
+        ZipArchivePut32(self.Central(), values.UintOfI32(content.Size()))
+        ZipArchivePut16(self.Central(), values.UintOfI32(cells.Length(name)))
+        ZipArchivePut16(self.Central(), 0)
+        ZipArchivePut16(self.Central(), 0)
+        ZipArchivePut16(self.Central(), 0)
+        ZipArchivePut16(self.Central(), 0)
+        ZipArchivePut32(self.Central(), 0)
+        ZipArchivePut32(self.Central(), offset)
+        self.Central().AddAll(values.OctetsOfText(name))
+        self.SetWritten(self.Written() + 1)
+        .Ok(true)
+    }
+
+    fn AddText(self, name String, content String, compress bool) Result<bool, values.Fault> {
+        const done = self.Add(name, values.OctetsOfText(content), compress) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Finish(self) values.Octets {
+        const cdOffset = values.UintOfI32(self.Output().Size())
+        const cdSize = values.UintOfI32(self.Central().Size())
+        self.Output().AddAll(self.Central())
+        ZipArchivePut32(self.Output(), 0x06054b50)
+        ZipArchivePut16(self.Output(), 0)
+        ZipArchivePut16(self.Output(), 0)
+        ZipArchivePut16(self.Output(), values.UintOfI32(self.Written()))
+        ZipArchivePut16(self.Output(), values.UintOfI32(self.Written()))
+        ZipArchivePut32(self.Output(), cdSize)
+        ZipArchivePut32(self.Output(), cdOffset)
+        ZipArchivePut16(self.Output(), 0)
+        return self.Output().Clone()
+    }
+
+    fn Save(self, file platform.File) Result<bool, values.Fault> {
+        const bytes = self.Finish()
+        const got = file.ReplaceContents(bytes) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+}
+
+fn NoZipArchive() ZipArchive { ZipArchive { cell = cells.NullCell<zipArchiveData>() } }
+
+fn zipArchiveFields() zipArchiveData {
+
+    zipArchiveData {
+        data = values.NoOctets()
+        entries = cells.TextMap<ZipEntry>(fn(value ZipEntry) ZipEntry { value.Clone() })
+        output = values.NewOctets(0)
+        central = values.NewOctets(0)
+        written = 0
+    }
+}
+
+fn freshZipArchive() ZipArchive {
+
+    ZipArchive { cell = cells.NewCell(zipArchiveFields()) }
+}
+
+fn NewZipArchive() ZipArchive {
+    const made = freshZipArchive()
+    made
+}
+
+fn ZipArchiveRead(file platform.File) Result<ZipArchive, values.Fault> {
+    var contents = values.NoOctets()
+    const got = file.LoadContents() else fault { return .Err(fault) }
+    contents = got
+    const got2 = ZipArchiveFromData(contents.Copy()) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}
+
+fn ZipArchiveFromData(bytes values.Octets) Result<ZipArchive, values.Fault> {
+    const z = NewZipArchive()
+    z.SetData(bytes.Clone())
+    const done = z.Index() else fault { return .Err(fault) }
+    discard done
+    return .Ok(z)
+}
+
+fn ZipArchivePut16(b values.Octets, v u32) void {
+    const x = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff))])
+    b.AddAll(x)
+}
+
+fn ZipArchivePut32(b values.Octets, v u32) void {
+    const x = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff)), i32.From(values.ByteOfU32((v >> 16) & 0xff)), i32.From(values.ByteOfU32((v >> 24) & 0xff))])
+    b.AddAll(x)
+}

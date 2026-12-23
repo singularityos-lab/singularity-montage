@@ -1,0 +1,539 @@
+package main
+
+import gvariant
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.keyframes
+import montage
+import sinty.numeric
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct workData {
+    run fn(montage.Progress) void
+}
+
+struct Work implements cells.Handle<Work> {
+    cell cells.Cell<workData>
+
+    fn Clone(self) Work { Work { cell = self.cell.Clone() } }
+
+    fn Same(self, other Work) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, progress montage.Progress) void { self.cell.With(fn(data workData) void capture(progress) { runWork(data.run, progress) }) }
+}
+
+fn NoWork() Work { Work { cell = cells.NullCell<workData>() } }
+
+fn NewWork($run fn(montage.Progress) void) Work { Work { cell = cells.NewCell<workData>(workData { run = run }) } }
+
+fn runWork(call fn(montage.Progress) void, progress montage.Progress) void { call(progress) }
+
+struct doneData {
+    run fn(Option<String>) void
+}
+
+struct Done implements cells.Handle<Done> {
+    cell cells.Cell<doneData>
+
+    fn Clone(self) Done { Done { cell = self.cell.Clone() } }
+
+    fn Same(self, other Done) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, error Option<String>) void { self.cell.With(fn(data doneData) void capture(error) { runDone(data.run, error) }) }
+}
+
+fn NoDone() Done { Done { cell = cells.NullCell<doneData>() } }
+
+fn NewDone($run fn(Option<String>) void) Done { Done { cell = cells.NewCell<doneData>(doneData { run = run }) } }
+
+fn runDone(call fn(Option<String>) void, error Option<String>) void { call(error) }
+
+fn TasksRun(w MontageWindow, label String, work Work, done Done) void {
+    w.Say(label)
+    const shown = values.NewRealVar(-1.0)
+    const failure = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+    const shown3 = shown.Clone()
+    const work2 = work.Clone()
+    const failure3 = failure.Clone()
+    const done2 = done.Clone()
+    fibers.Start(fn() void capture($shown3, $work2, $failure3, $done2) {
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const shown2 = shown3.Clone()
+            work2.Call(montage.NewProgress(fn(f f64) bool capture($shown2) {
+                if f - shown2.Get() >= 0.05 {
+                    shown2.Set(f)
+                    const valueValue = f
+                    unported("ui_features:19", "function Singularity.Async.post")
+                }
+                return true
+            }))
+            break
+        }
+        match failure2 {
+            Some(e): {
+                failure3.Set(.Some(strings.Copy(e.Message)))
+            }
+            None: {}
+        }
+        if true {
+            done2.Call(failure3.Get())
+        }
+        return
+    })
+}
+
+fn FeaturesAdd(w MontageWindow, name String, handler Handler) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const w2 = w.Clone()
+    const handler2 = handler.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($w2, $handler2) {
+        handler2.Call(w2)
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(w.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn NeedMediaClip(w MontageWindow) montage.Clip {
+    const c = w.Ctl().Primary()
+    if c.IsNull() || c.Kind() != montage.ClipKind.Media && c.Kind() != montage.ClipKind.Multicam {
+        w.Say(i18n.TrIn("singularity-montage", "Select a video or audio clip first."))
+        return montage.NoClip()
+    }
+    return c
+}
+
+fn FeaturesInstall(w MontageWindow) void {
+    FeaturesAdd(w, "export", NewHandler(fn(w2 MontageWindow) void {
+        if w2.Ctl().Seq().Clips().Size() == 0 {
+            w2.Say(i18n.TrIn("singularity-montage", "Add clips to the timeline before exporting."))
+            return
+        }
+        NewExportDialog(w2).base().OpenDialog()
+    }))
+    FeaturesAdd(w, "export-frame", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        fibers.Start(fn() void capture($w22) {
+            const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+            items.Add(Filter(i18n.TrIn("singularity-montage", "PNG Image"), cells.TextsOf(["png"])))
+            const outcome = SaveDialog(w22, w22.Ctl().Seq().Name() + "-" + values.Replaced(montage.Format(w22.Ctl().Playhead(), w22.Ctl().Seq().FpsN(), w22.Ctl().Seq().FpsD()), ":", "-") + ".png", items)
+            const f = outcome.Clone()
+            if f.IsNull() return
+            var failure Option<values.Fault> = .None
+            while true {
+                const snap = w22.Project().Duplicate()
+                const renderer = montage.NewRenderer(snap, snap.Sequence(), 1.0, false)
+                const img = renderer.Render(w22.Ctl().Playhead())
+                renderer.Close()
+                const done = montage.Png(img, cells.OrEmpty(f.GetPath()), false, "sdr") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                w22.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Saved the frame as %s."), cells.OrEmpty(f.GetBasename())))
+                break
+            }
+            match failure {
+                Some(e): {
+                    w22.Say(e.Message)
+                }
+                None: {}
+            }
+        })
+    }))
+    FeaturesAdd(w, "export-srt", NewHandler(fn(w2 MontageWindow) void {
+        ExportSubtitles(w2, "srt")
+    }))
+    FeaturesAdd(w, "export-vtt", NewHandler(fn(w2 MontageWindow) void {
+        ExportSubtitles(w2, "vtt")
+    }))
+    const timeline = sit.NewSimpleAction("export-timeline", .Some("s"))
+    const w2 = w.Clone()
+    const chosen = fn(v appcore.Variant) void capture($w2) {
+        ExportTimeline(w2, v.GetString())
+    }
+    discard timeline.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(w.base().Window.AsApplicationWindow()).AddAction(timeline)
+    FeaturesAdd(w, "show-queue", NewHandler(fn(w3 MontageWindow) void {
+        QueueWindowShow(w3)
+    }))
+    FeaturesAdd(w, "print", NewHandler(fn(w3 MontageWindow) void {
+        const w32 = w3.Clone()
+        fibers.Start(fn() void capture($w32) {
+            StoryboardPrintRun(w32)
+        })
+    }))
+    FeaturesAdd(w, "detect-scenes", NewHandler(fn(w3 MontageWindow) void {
+        const c = NeedMediaClip(w3)
+        if c.IsNull() return
+        const m = w3.Project().FindMedia(c.Media())
+        const uri = m.Uri()
+        const start = c.InPoint()
+        const end = c.InPoint() + c.SourceSpan()
+        const cuts = values.NewVar<cells.List<i64>>(cells.NullList<i64>(), fn(value cells.List<i64>) cells.List<i64> { value.Clone() })
+        const sensitivity = f64.From(unported("ui_features:89", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp").GetInt("scene-sensitivity", 60)) / 100.0
+        const cuts2 = cuts.Clone()
+        const uri2 = strings.Copy(uri)
+        const w32 = w3.Clone()
+        const c2 = c.Clone()
+        const cuts3 = cuts.Clone()
+        TasksRun(w3, i18n.TrIn("singularity-montage", "Detecting scenes"), NewWork(fn(p montage.Progress) void capture($cuts2, $uri2, start, end, sensitivity) {
+            const got = montage.DetectScenes(uri2, start, end, sensitivity, p) else fault { panic(fault.Message) }
+            cuts2.Set(got.Clone())
+        }), NewDone(fn(err Option<String>) void capture($w32, $c2, $cuts3) {
+            if !err.IsNone() {
+                w32.Say(cells.OrEmpty(err))
+                return
+            }
+            const clip = w32.Ctl().Seq().Clip(c2.IdValue())
+            if clip.IsNull() return
+            var made = 0
+            const cutTimes = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+            for src in cuts3.Get().Items() {
+                cutTimes.Add(clip.Position() + (src - clip.InPoint()))
+            }
+            w32.Project().BeginBatch(i18n.TrIn("singularity-montage", "Scene Cuts"))
+            for t in cutTimes.Items() {
+                var failure Option<values.Fault> = .None
+                var failureContinue = false
+                while true {
+                    const ids = cells.Texts()
+                    for l in w32.Ctl().Seq().Linked(clip).Items() {
+                        ids.Add(l.IdValue())
+                    }
+                    const target = w32.Ctl().Seq().ClipAt(clip.Track(), t)
+                    if target.IsNull() {
+                        failureContinue = true
+                        break
+                    }
+                    ids.Clear()
+                    ids.Add(target.IdValue())
+                    const done = w32.Ctl().Edits().Split(t, ids) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    made += 1
+                    break
+                }
+                if failureContinue {
+                    continue
+                }
+            }
+            w32.Project().EndBatch()
+            w32.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Found %d scene change and cut the clip there.", "Found %d scene changes and cut the clip there.", made), format.I32(made)))
+        }))
+    }))
+    FeaturesAdd(w, "stabilize", NewHandler(fn(w3 MontageWindow) void {
+        const c = NeedMediaClip(w3)
+        if c.IsNull() return
+        const m = w3.Project().FindMedia(c.Media())
+        if m.IsNull() || !m.HasVideo() return
+        const uri = m.Uri()
+        const start = c.InPoint()
+        const end = c.InPoint() + c.SourceSpan()
+        const data = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const data2 = data.Clone()
+        const uri2 = strings.Copy(uri)
+        const w32 = w3.Clone()
+        const c2 = c.Clone()
+        const data3 = data.Clone()
+        TasksRun(w3, i18n.TrIn("singularity-montage", "Analysing motion"), NewWork(fn(p montage.Progress) void capture($data2, $uri2, start, end) {
+            const got = montage.AnalysisStabilize(uri2, start, end, 0.5, p) else fault { panic(fault.Message) }
+            data2.Set(.Some(strings.Copy(got)))
+        }), NewDone(fn(err Option<String>) void capture($w32, $c2, $data3) {
+            if !err.IsNone() {
+                w32.Say(cells.OrEmpty(err))
+                return
+            }
+            const clip = w32.Ctl().Seq().Clip(c2.IdValue())
+            if clip.IsNull() return
+            w32.Project().Checkpoint(i18n.TrIn("singularity-montage", "Stabilize"))
+            var e = clip.FindEffect("stabilize")
+            if e.IsNull() {
+                e = montage.CatalogFind("stabilize").Create()
+                clip.Effects().Insert(0, e.Clone())
+            }
+            e.Params().Texts().Set("data", cells.OrEmpty(data3.Get()))
+            w32.Project().Commit()
+            w32.Say(i18n.TrIn("singularity-montage", "Stabilized. Adjust the smoothness in the Stabilizer effect."))
+        }))
+    }))
+    FeaturesAdd(w, "track-mask", NewHandler(fn(w3 MontageWindow) void {
+        const c = NeedMediaClip(w3)
+        if c.IsNull() return
+        const mask = c.FindEffect("mask")
+        if mask.IsNull() {
+            w3.Say(i18n.TrIn("singularity-montage", "Add a Mask effect to the clip first, then track it."))
+            return
+        }
+        const m = w3.Project().FindMedia(c.Media())
+        const uri = m.Uri()
+        var cx = 0.0
+        var cy = 0.0
+        var n = 0
+        for pair in cells.Split(mask.Params().Text("path", ""), ";", 0).Items() {
+            const pt = cells.Split(pair, ",", 0)
+            if pt.Size() < 2 continue
+            cx += values.ParseReal(pt.At(0))
+            cy += values.ParseReal(pt.At(1))
+            n += 1
+        }
+        if n == 0 return
+        cx = cx / f64.From(n) / 100.0 * f64.From(m.Width())
+        cy = cy / f64.From(n) / 100.0 * f64.From(m.Height())
+        const start = c.SourceTime(values.MaxLong(c.Position(), w3.Ctl().Playhead()))
+        const end = c.InPoint() + c.SourceSpan()
+        const times = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const xs = cells.Reals()
+        const ys = cells.Reals()
+        const width = m.Width()
+        const height = m.Height()
+        const ox = cx
+        const oy = cy
+        const uri2 = strings.Copy(uri)
+        const times2 = times.Clone()
+        const xs2 = xs.Clone()
+        const ys2 = ys.Clone()
+        const w32 = w3.Clone()
+        const c2 = c.Clone()
+        const times3 = times.Clone()
+        const xs3 = xs.Clone()
+        const ys3 = ys.Clone()
+        TasksRun(w3, i18n.TrIn("singularity-montage", "Tracking the mask"), NewWork(fn(p montage.Progress) void capture($uri2, start, end, ox, oy, width, height, $times2, $xs2, $ys2) {
+            const done = montage.TrackPoint(uri2, start, end, ox, oy, 48, width, height, times2, xs2, ys2, p) else fault { panic(fault.Message) }
+            discard done
+        }), NewDone(fn(err Option<String>) void capture($w32, $c2, $times3, width, height, $xs3, ox, $ys3, oy) {
+            if !err.IsNone() {
+                w32.Say(cells.OrEmpty(err))
+                return
+            }
+            const clip = w32.Ctl().Seq().Clip(c2.IdValue())
+            const fx = clip.FindEffect("mask") if !clip.IsNull() else montage.NoEffect()
+            if fx.IsNull() return
+            w32.Project().Checkpoint(i18n.TrIn("singularity-montage", "Track Mask"))
+            const tx = fx.Params().Ensure("track-x", 0.0)
+            const ty = fx.Params().Ensure("track-y", 0.0)
+            for i in range(0, times3.Size(), 1) {
+                const sx = f64.From(w32.Ctl().Seq().Width()) / f64.From(width)
+                const fit = numeric.Min(f64.From(w32.Ctl().Seq().Width()) / f64.From(width), f64.From(w32.Ctl().Seq().Height()) / f64.From(height)) / sx
+                tx.SetKey(times3.At(i), (xs3.At(i) - ox) * fit * sx, keyframes.Interpolation.Linear)
+                ty.SetKey(times3.At(i), (ys3.At(i) - oy) * fit * sx, keyframes.Interpolation.Linear)
+            }
+            w32.Project().Commit()
+            w32.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Tracked the mask over %d frame.", "Tracked the mask over %d frames.", times3.Size()), format.I32(times3.Size())))
+        }))
+    }))
+    FeaturesAdd(w, "color-match", NewHandler(fn(w3 MontageWindow) void {
+        ColorPanelMatchSelected(w3)
+    }))
+    FeaturesAdd(w, "sync-audio", NewHandler(fn(w3 MontageWindow) void {
+        SyncSelected(w3)
+    }))
+    FeaturesAdd(w, "make-multicam", NewHandler(fn(w3 MontageWindow) void {
+        MakeMulticam(w3)
+    }))
+    FeaturesAdd(w, "auto-duck", NewHandler(fn(w3 MontageWindow) void {
+        const snap = w3.Project().Duplicate()
+        const sid = w3.Ctl().Seq().IdValue()
+        const plan = values.NewVar<montage.DuckPlan>(montage.NoDuckPlan(), fn(value montage.DuckPlan) montage.DuckPlan { value.Clone() })
+        const plan2 = plan.Clone()
+        const snap2 = snap.Clone()
+        const sid2 = strings.Copy(sid)
+        const w32 = w3.Clone()
+        const plan3 = plan.Clone()
+        TasksRun(w3, i18n.TrIn("singularity-montage", "Ducking music under dialogue"), NewWork(fn(p montage.Progress) void capture($plan2, $snap2, $sid2) {
+            const got = montage.PlanDuck(snap2, sid2, -15.0, p) else fault { panic(fault.Message) }
+            plan2.Set(got.Clone())
+        }), NewDone(fn(err Option<String>) void capture($w32, $plan3) {
+            if !err.IsNone() {
+                w32.Say(cells.OrEmpty(err))
+                return
+            }
+            const keys = montage.ApplyDuck(w32.Project(), w32.Ctl().Seq(), plan3.Get())
+            w32.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Added %d volume keyframe to the music.", "Added %d volume keyframes to the music.", keys), format.I32(keys)))
+        }))
+    }))
+    FeaturesAdd(w, "normalize", NewHandler(fn(w3 MontageWindow) void {
+        const clips = w3.Ctl().SelectedClips()
+        const audio = cells.Handles<montage.Clip>()
+        for c in clips.Items() {
+            const t = w3.Ctl().Seq().Track(c.Track())
+            if !t.IsNull() && t.Kind() == montage.TrackKind.Audio {
+                audio.Add(c.Clone())
+            }
+        }
+        if audio.Size() == 0 {
+            w3.Project().Checkpoint(i18n.TrIn("singularity-montage", "Normalize Loudness"))
+            w3.Ctl().Seq().SetNormalize(true)
+            w3.Project().Commit()
+            w3.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "The export will be normalized to %.0f LUFS. Select audio clips to match them to each other."), values.Fixed(w3.Ctl().Seq().LoudnessTarget(), 0)))
+            return
+        }
+        const target = w3.Ctl().Seq().LoudnessTarget()
+        w3.Project().Checkpoint(i18n.TrIn("singularity-montage", "Normalize Clips"))
+        var done = 0
+        for c2 in audio.Items() {
+            var failure Option<values.Fault> = .None
+            var failureContinue = false
+            while true {
+                const got = montage.ClipLoudness(w3.Project(), w3.Ctl().Seq(), c2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const lufs = got
+                if lufs < -100.0 {
+                    failureContinue = true
+                    break
+                }
+                const vol = c2.Params().Ensure("volume", 0.0)
+                vol.Keys().Clear()
+                vol.SetValue(numeric.Clamp(target - lufs, -40.0, 24.0))
+                done += 1
+                break
+            }
+            if failureContinue {
+                continue
+            }
+            match failure {
+                Some(e): {
+                    w3.Say(e.Message)
+                }
+                None: {}
+            }
+        }
+        w3.Project().Commit()
+        w3.Say(i18n.Fill2(i18n.TrNIn("singularity-montage", "Matched %d clip to %.0f LUFS.", "Matched %d clips to %.0f LUFS.", done), format.I32(done), values.Fixed(target, 0)))
+    }))
+    FeaturesAdd(w, "transcribe", NewHandler(fn(w3 MontageWindow) void {
+        Transcribe(w3)
+    }))
+    FeaturesAdd(w, "record", NewHandler(fn(w3 MontageWindow) void {
+        Start(w3)
+    }))
+    FeaturesAdd(w, "send-wave", NewHandler(fn(w3 MontageWindow) void {
+        WaveLinkSend(w3)
+    }))
+    FeaturesAdd(w, "sound-in-wave", NewHandler(fn(w3 MontageWindow) void {
+        WaveRoundTripSend(w3)
+    }))
+    FeaturesAdd(w, "export-review", NewHandler(fn(w3 MontageWindow) void {
+        ExportPackage(w3)
+    }))
+}
+
+fn ExportSubtitles(w MontageWindow, formatValue String) void {
+    const cues = montage.SubtitlesAll(w.Ctl().Seq())
+    if cues.Size() == 0 {
+        w.Say(i18n.TrIn("singularity-montage", "The sequence has no captions."))
+        return
+    }
+    const w2 = w.Clone()
+    const formatValue2 = strings.Copy(formatValue)
+    const cues2 = cues.Clone()
+    fibers.Start(fn() void capture($w2, $formatValue2, $cues2) {
+        const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+        items.Add(Filter(values.Up(formatValue2), cells.TextsOf([strings.Copy(formatValue2)])))
+        const outcome = SaveDialog(w2, w2.Ctl().Seq().Name() + "." + formatValue2, items)
+        const f = outcome.Clone()
+        if f.IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = values.WriteFile(cells.OrEmpty(f.GetPath()), values.OctetsOfText(montage.ToSrt(cues2) if formatValue2 == "srt" else montage.ToVtt(cues2))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            w2.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Saved %d captions."), format.I32(cues2.Size())))
+            break
+        }
+        match failure {
+            Some(e): {
+                w2.Say(e.Message)
+            }
+            None: {}
+        }
+    })
+}
+
+fn ExportTimeline(w MontageWindow, formatValue String) void {
+    const ext = "xml" if formatValue == "xml" else strings.Copy(formatValue)
+    const w2 = w.Clone()
+    const ext2 = strings.Copy(ext)
+    const formatValue2 = strings.Copy(formatValue)
+    fibers.Start(fn() void capture($w2, $ext2, $formatValue2) {
+        const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+        items.Add(Filter(values.Up(ext2), cells.TextsOf([strings.Copy(ext2)])))
+        const outcome = SaveDialog(w2, w2.Ctl().Seq().Name() + "." + ext2, items)
+        const f = outcome.Clone()
+        if f.IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const p = w2.Project()
+            const s = w2.Ctl().Seq()
+            if formatValue2 == "otio" {
+                const done = values.WriteFile(cells.OrEmpty(f.GetPath()), values.OctetsOfText(montage.OtioWrite(p, s))) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if formatValue2 == "otioz" {
+                const done = montage.WriteBundle(p, s, f) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if formatValue2 == "edl" {
+                const done = values.WriteFile(cells.OrEmpty(f.GetPath()), values.OctetsOfText(montage.EdlWrite(p, s))) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if formatValue2 == "xml" {
+                const done = values.WriteFile(cells.OrEmpty(f.GetPath()), values.OctetsOfText(montage.Fcp7Write(p, s))) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if formatValue2 == "fcpxml" {
+                const done = values.WriteFile(cells.OrEmpty(f.GetPath()), values.OctetsOfText(montage.FcpXmlWrite(p, s))) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if formatValue2 == "aaf" {
+                const done = montage.AafWrite(p, s, f) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            w2.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Exported the timeline as %s."), cells.OrEmpty(f.GetBasename())))
+            break
+        }
+        match failure {
+            Some(e): {
+                w2.Say(e.Message)
+            }
+            None: {}
+        }
+    })
+}

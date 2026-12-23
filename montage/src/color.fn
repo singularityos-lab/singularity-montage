@@ -1,0 +1,673 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.values
+import std.format
+import std.text as strings
+
+struct colorPipelineData {
+    made bool
+}
+
+struct ColorPipeline implements cells.Handle<ColorPipeline> {
+    cell cells.Cell<colorPipelineData>
+
+    fn Clone(self) ColorPipeline { ColorPipeline { cell = self.cell.Clone() } }
+
+    fn Same(self, other ColorPipeline) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoColorPipeline() ColorPipeline { ColorPipeline { cell = cells.NullCell<colorPipelineData>() } }
+
+fn colorPipelineFields() colorPipelineData {
+
+    colorPipelineData {
+        made = true
+    }
+}
+
+fn freshColorPipeline() ColorPipeline {
+
+    ColorPipeline { cell = cells.NewCell(colorPipelineFields()) }
+}
+
+fn NewColorPipeline() ColorPipeline {
+    const made = freshColorPipeline()
+    made
+}
+
+fn ColorPipelineMatrix(from String, to String) samples.Doubles {
+    if from == to return samples.DoublesOf([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
+    const a = rasters.PrimariesRec2020() if from == "rec2020" else rasters.PrimariesRec709()
+    const b = rasters.PrimariesRec2020() if to == "rec2020" else rasters.PrimariesRec709()
+    return rasters.PrimariesConversion(a, b)
+}
+
+fn ColorPipelinePrimariesOf(colorimetry String, transfer String) String {
+    if strings.Contains(colorimetry, "bt2020") || strings.StartsWith(colorimetry, "bt2100") || transfer != "sdr" return "rec2020"
+    return "rec709"
+}
+
+fn ColorPipelineWorkingOf(sequenceSpace String) String {
+    return "rec2020" if strings.StartsWith(sequenceSpace, "rec2020") else "rec709"
+}
+
+fn ColorPipelineToWorking(f Frame, transfer String, primaries String, working String) rasters.FloatImage {
+    const img = rasters.NewFloatImage(f.Width(), f.Height())
+    const pixels = img.Data()
+    if f.Wide() {
+        const source = f.Words().Octets
+        // SAFETY: every address belongs to a list that lives through the call and has the size given.
+        unsafe { nativeFromWords(pixels.Data(0), pointerCast<*const u8>(source.Data()), pixelsOf(img), transferCode(transfer)) }
+    } else {
+        const source = f.Bytes()
+        // SAFETY: every address belongs to a list that lives through the call and has the size given.
+        unsafe { nativeFromBytes(pixels.Data(0), pointerCast<*const u8>(source.Data()), pixelsOf(img)) }
+    }
+    if primaries != working { ColorPipelineApplyMatrix(img, ColorPipelineMatrix(primaries, working)) }
+    img
+}
+
+fn ColorPipelineApplyMatrix(img rasters.FloatImage, m samples.Doubles) void {
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeMatrix(pixels.Data(0), pixelsOf(img), pointerCast<*const f64>(m.Data(0))) }
+}
+
+fn ColorPipelineToneMapSdr(img rasters.FloatImage) void {
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeToneMap(pixels.Data(0), pixelsOf(img)) }
+}
+
+fn ColorPipelineEncodeRgba8(img rasters.FloatImage, premultiplyBlack bool) values.Octets {
+    const result = values.NewOctets(pixelsOf(img) * 4)
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeEncodeBytes(pointerCast<*u8>(result.Data()), floatsOf(pixels), pixelsOf(img), whole(premultiplyBlack)) }
+    result
+}
+
+fn ColorPipelineEncodeRgba16(img rasters.FloatImage, transfer String) Words {
+    const result = NewWords(pixelsOf(img) * 4)
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeEncodeWords(pointerCast<*u8>(result.Octets.Data()), floatsOf(pixels), pixelsOf(img), transferCode(transfer)) }
+    result
+}
+
+/// Puts the alpha of a picture in its encoded words.
+fn alphaWords(words Words, img rasters.FloatImage, rounding f64) void {
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeAlphaWords(pointerCast<*u8>(words.Octets.Data()), floatsOf(pixels), pixelsOf(img), rounding) }
+}
+
+struct curveLutData {
+    table samples.Singles
+}
+
+struct CurveLut implements cells.Handle<CurveLut> {
+    cell cells.Cell<curveLutData>
+
+    fn Clone(self) CurveLut { CurveLut { cell = self.cell.Clone() } }
+
+    fn Same(self, other CurveLut) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Table(self) samples.Singles { cells.Read(self.cell, fn(data curveLutData) samples.Singles { data.table.Clone() }) }
+
+    fn SetTable(self, value samples.Singles) void { self.cell.Edit(fn(&data curveLutData) void capture(value) { data.table = value.Clone() }) }
+
+    fn IsIdentity(self) bool {
+        for i in range(0, 1024 + 1, 16) {
+            if numeric.Abs(values.Single(self.Table().At(i) - values.Single(f64.From(i) / 1024.0))) > 1e-4 return false
+        }
+        return true
+    }
+
+    fn Map(self, v f64) f64 {
+        if v <= 0.0 return values.Single(self.Table().At(0) + v)
+        if v >= 1.0 return values.Single(self.Table().At(1024) + values.Single(v - 1.0))
+        const x = values.Single(v * 1024.0)
+        const i = values.IntOfF64(x)
+        const f = values.Single(x - f64.From(i))
+        return values.Single(values.Single(self.Table().At(i) * values.Single(1.0 - f)) + values.Single(self.Table().At(i + 1) * f))
+    }
+
+    fn MapPeriodic(self, v f64) f64 {
+        var v2 = v
+        v2 = values.Single(v2 - numeric.Floor(v2))
+        return self.Map(v2)
+    }
+}
+
+fn NoCurveLut() CurveLut { CurveLut { cell = cells.NullCell<curveLutData>() } }
+
+fn curveLutFields() curveLutData {
+
+    curveLutData {
+        table = samples.NewSingles(1025)
+    }
+}
+
+fn freshCurveLut() CurveLut {
+
+    CurveLut { cell = cells.NewCell(curveLutFields()) }
+}
+
+fn NewCurveLutIdentity() CurveLut {
+    const made = freshCurveLut()
+    for i in range(0, 1024 + 1, 1) {
+        made.Table().Set(i, values.Single(f64.From(i) / 1024.0))
+    }
+    made
+}
+
+fn NewCurveLut(xs samples.Doubles, ys samples.Doubles) CurveLut {
+    const made = freshCurveLut()
+    const n = xs.Size()
+    if n < 2 {
+        for i in range(0, 1024 + 1, 1) {
+            made.Table().Set(i, values.Single(f64.From(i) / 1024.0))
+        }
+        return made
+    }
+    const m = samples.NewDoubles(n)
+    const d = samples.NewDoubles(n - 1)
+    for i in range(0, n - 1, 1) {
+        d.Set(i, (ys.At(i + 1) - ys.At(i)) / numeric.Max(1e-9, xs.At(i + 1) - xs.At(i)))
+    }
+    m.Set(0, d.At(0))
+    m.Set(n - 1, d.At(n - 2))
+    for i in range(1, n - 1, 1) {
+        m.Set(i, 0.0 if d.At(i - 1) * d.At(i) <= 0.0 else (d.At(i - 1) + d.At(i)) / 2.0)
+    }
+    for i in range(0, n - 1, 1) {
+        if d.At(i) == 0.0 {
+            m.Set(i + 1, 0.0)
+            m.Set(i, m.At(i + 1))
+            continue
+        }
+        const a = m.At(i) / d.At(i)
+        const b = m.At(i + 1) / d.At(i)
+        const s = a * a + b * b
+        if s > 9.0 {
+            const t = 3.0 / numeric.Sqrt(s)
+            m.Set(i, t * a * d.At(i))
+            m.Set(i + 1, t * b * d.At(i))
+        }
+    }
+    for k in range(0, 1024 + 1, 1) {
+        const x = f64.From(k) / 1024.0
+        var y = 0.0
+        if x <= xs.At(0) {
+            y = ys.At(0)
+        } else {
+            if x >= xs.At(n - 1) {
+                y = ys.At(n - 1)
+            } else {
+                var i = 0
+                while i < n - 2 && x > xs.At(i + 1) {
+                    i += 1
+                }
+                const h = xs.At(i + 1) - xs.At(i)
+                const t = (x - xs.At(i)) / h
+                const t2 = t * t
+                const t3 = t2 * t
+                y = (2.0 * t3 - 3.0 * t2 + 1.0) * ys.At(i) + (t3 - 2.0 * t2 + t) * h * m.At(i) + (-2.0 * t3 + 3.0 * t2) * ys.At(i + 1) + (t3 - t2) * h * m.At(i + 1)
+            }
+        }
+        made.Table().Set(k, values.Single(y))
+    }
+    made
+}
+
+fn CurveLutParse(text String, periodic bool) CurveLut {
+    const xs = cells.Reals()
+    const ys = cells.Reals()
+    for pair in cells.Split(text, ";", 0).Items() {
+        const p = cells.Split(cells.Strip(pair), ",", 0)
+        if p.Size() != 2 continue
+        xs.Add(numeric.Clamp(values.ParseReal(p.At(0)), 0.0, 1.0))
+        ys.Add(values.ParseReal(p.At(1)))
+    }
+    if xs.Size() < 2 return NewCurveLutIdentity()
+    const order = cells.Ints()
+    for i in range(0, xs.Size(), 1) {
+        order.Add(i)
+    }
+    order.Sort(fn(a i32, b i32) i32 capture(xs) {
+        -1 if xs.At(a) < xs.At(b) else (1 if xs.At(a) > xs.At(b) else 0)
+    })
+    var x = samples.NewDoubles(0)
+    var y = samples.NewDoubles(0)
+    if periodic && xs.At(order.At(0)) > 0.0 {
+        x.Add(xs.At(order.At(order.Size() - 1)) - 1.0)
+        y.Add(ys.At(order.At(order.Size() - 1)))
+    }
+    for i in order.Items() {
+        x.Add(xs.At(i))
+        y.Add(ys.At(i))
+    }
+    if periodic && xs.At(order.At(order.Size() - 1)) < 1.0 {
+        x.Add(xs.At(order.At(0)) + 1.0)
+        y.Add(ys.At(order.At(0)))
+    }
+    return NewCurveLut(x, y)
+}
+
+struct lut3DData {
+    size i32
+    data samples.Singles
+    shaper samples.Singles
+    domainMin f64
+    domainMax f64
+    title String
+}
+
+struct Lut3D implements cells.Handle<Lut3D> {
+    cell cells.Cell<lut3DData>
+
+    fn Clone(self) Lut3D { Lut3D { cell = self.cell.Clone() } }
+
+    fn Same(self, other Lut3D) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Size(self) i32 { cells.Read(self.cell, fn(data lut3DData) i32 { data.size }) }
+
+    fn SetSize(self, value i32) void { self.cell.Edit(fn(&data lut3DData) void capture(value) { data.size = value }) }
+
+    fn Data(self) samples.Singles { cells.Read(self.cell, fn(data lut3DData) samples.Singles { data.data.Clone() }) }
+
+    fn SetData(self, value samples.Singles) void { self.cell.Edit(fn(&data lut3DData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Shaper(self) samples.Singles { cells.Read(self.cell, fn(data lut3DData) samples.Singles { data.shaper.Clone() }) }
+
+    fn SetShaper(self, value samples.Singles) void { self.cell.Edit(fn(&data lut3DData) void capture(value) { data.shaper = value.Clone() }) }
+
+    fn DomainMin(self) f64 { cells.Read(self.cell, fn(data lut3DData) f64 { data.domainMin }) }
+
+    fn SetDomainMin(self, value f64) void { self.cell.Edit(fn(&data lut3DData) void capture(value) { data.domainMin = value }) }
+
+    fn DomainMax(self) f64 { cells.Read(self.cell, fn(data lut3DData) f64 { data.domainMax }) }
+
+    fn SetDomainMax(self, value f64) void { self.cell.Edit(fn(&data lut3DData) void capture(value) { data.domainMax = value }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data lut3DData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data lut3DData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn ToCube(self) String {
+        const sb = cells.NewWriter()
+        if self.Title() != "" {
+            sb.Append("TITLE \"" + self.Title() + "\"\n")
+        }
+        sb.Append("LUT_3D_SIZE " + format.I32(self.Size()) + "\n")
+        var i = 0
+        while i < self.Size() * self.Size() * self.Size() {
+            sb.Append(values.Fixed(self.Data().At(i * 3), 6) + " " + values.Fixed(self.Data().At(i * 3 + 1), 6) + " " + values.Fixed(self.Data().At(i * 3 + 2), 6) + "\n")
+            i += 1
+        }
+        return sb.Text()
+    }
+
+    fn Shape(self, v f64, c i32) f64 {
+        if self.Shaper().IsNull() return v
+        const n = self.Shaper().Size() / 3
+        const x = values.Single(numeric.Clamp(v, 0.0, 1.0) * f64.From(n - 1))
+        const i = numeric.MinInt(values.IntOfF64(x), n - 2)
+        const f = values.Single(x - f64.From(i))
+        return values.Single(values.Single(self.Shaper().At(i * 3 + c) * values.Single(1.0 - f)) + values.Single(self.Shaper().At((i + 1) * 3 + c) * f))
+    }
+
+    fn Apply(self, r f64, g f64, b f64, &orValue f64, &og f64, &ob f64) void {
+        var r2 = r
+        var g2 = g
+        var b2 = b
+        const span = values.Single(self.DomainMax() - self.DomainMin())
+        r2 = self.Shape(numeric.Clamp(values.Single(values.Single(r2 - self.DomainMin()) / span), 0.0, 1.0), 0)
+        g2 = self.Shape(numeric.Clamp(values.Single(values.Single(g2 - self.DomainMin()) / span), 0.0, 1.0), 1)
+        b2 = self.Shape(numeric.Clamp(values.Single(values.Single(b2 - self.DomainMin()) / span), 0.0, 1.0), 2)
+        if !self.Shaper().IsNull() {
+            orValue = r2
+            og = g2
+            ob = b2
+            return
+        }
+        const n = f64.From(self.Size() - 1)
+        const fr = values.Single(r2 * n)
+        const fg = values.Single(g2 * n)
+        const fb = values.Single(b2 * n)
+        const r0 = numeric.MinInt(values.IntOfF64(fr), self.Size() - 2)
+        const g0 = numeric.MinInt(values.IntOfF64(fg), self.Size() - 2)
+        const b0 = numeric.MinInt(values.IntOfF64(fb), self.Size() - 2)
+        const dr = values.Single(fr - f64.From(r0))
+        const dg = values.Single(fg - f64.From(g0))
+        const db = values.Single(fb - f64.From(b0))
+        orValue = self.Trilinear(r0, g0, b0, dr, dg, db, 0)
+        og = self.Trilinear(r0, g0, b0, dr, dg, db, 1)
+        ob = self.Trilinear(r0, g0, b0, dr, dg, db, 2)
+    }
+
+    fn Trilinear(self, r0 i32, g0 i32, b0 i32, dr f64, dg f64, db f64, c i32) f64 {
+        const c000 = self.At(r0, g0, b0, c)
+        const c100 = self.At(r0 + 1, g0, b0, c)
+        const c010 = self.At(r0, g0 + 1, b0, c)
+        const c110 = self.At(r0 + 1, g0 + 1, b0, c)
+        const c001 = self.At(r0, g0, b0 + 1, c)
+        const c101 = self.At(r0 + 1, g0, b0 + 1, c)
+        const c011 = self.At(r0, g0 + 1, b0 + 1, c)
+        const c111 = self.At(r0 + 1, g0 + 1, b0 + 1, c)
+        const c00 = values.Single(c000 + values.Single(values.Single(c100 - c000) * dr))
+        const c10 = values.Single(c010 + values.Single(values.Single(c110 - c010) * dr))
+        const c01 = values.Single(c001 + values.Single(values.Single(c101 - c001) * dr))
+        const c11 = values.Single(c011 + values.Single(values.Single(c111 - c011) * dr))
+        const c0 = values.Single(c00 + values.Single(values.Single(c10 - c00) * dg))
+        const c1 = values.Single(c01 + values.Single(values.Single(c11 - c01) * dg))
+        return values.Single(c0 + values.Single(values.Single(c1 - c0) * db))
+    }
+
+    fn At(self, r i32, g i32, b i32, c i32) f64 {
+        return self.Data().At(((b * self.Size() + g) * self.Size() + r) * 3 + c)
+    }
+}
+
+fn NoLut3D() Lut3D { Lut3D { cell = cells.NullCell<lut3DData>() } }
+
+fn lut3DFields() lut3DData {
+
+    lut3DData {
+        size = 0
+        data = samples.NoSingles()
+        shaper = samples.NoSingles()
+        domainMin = 0.0
+        domainMax = 1.0
+        title = ""
+    }
+}
+
+fn freshLut3D() Lut3D {
+
+    Lut3D { cell = cells.NewCell(lut3DFields()) }
+}
+
+fn NewLut3D() Lut3D {
+    const made = freshLut3D()
+    made
+}
+
+fn Lut3DLoad(path String) Result<Lut3D, values.Fault> {
+    var text Option<String> = .None
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    text = .Some(got.Text())
+    if strings.EndsWith(values.Down(path), ".3dl") {
+        const got2 = Lut3DParse3dl(cells.OrEmpty(text)) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+    const got2 = Lut3DParseCube(cells.OrEmpty(text)) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}
+
+fn Lut3DParseCube(text String) Result<Lut3D, values.Fault> {
+    const lut = NewLut3D()
+    var size1d = 0
+    const valuesValue = cells.Reals()
+    for raw in cells.Split(text, "\n", 0).Items() {
+        const line = cells.Strip(raw)
+        if line == "" || strings.StartsWith(line, "#") continue
+        if strings.StartsWith(line, "TITLE") {
+            lut.SetTitle(values.Replaced(cells.Strip(cells.Substring(line, 5, -1)), "\"", ""))
+            continue
+        }
+        if strings.StartsWith(line, "LUT_3D_SIZE") {
+            lut.SetSize(numeric.ParseInt(cells.Strip(cells.Substring(line, 11, -1))))
+            continue
+        }
+        if strings.StartsWith(line, "LUT_1D_SIZE") {
+            size1d = numeric.ParseInt(cells.Strip(cells.Substring(line, 11, -1)))
+            continue
+        }
+        if strings.StartsWith(line, "DOMAIN_MIN") {
+            lut.SetDomainMin(values.Single(values.ParseReal(cells.Split(cells.Strip(cells.Substring(line, 10, -1)), " ", 0).At(0))))
+            continue
+        }
+        if strings.StartsWith(line, "DOMAIN_MAX") {
+            lut.SetDomainMax(values.Single(values.ParseReal(cells.Split(cells.Strip(cells.Substring(line, 10, -1)), " ", 0).At(0))))
+            continue
+        }
+        if strings.StartsWith(line, "LUT_") continue
+        const parts = values.SplitSet(line, " \t")
+        var count = 0
+        for p in parts.Items() {
+            if p == "" continue
+            var v = 0.0
+            if !values.TryReal(p, &v) {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Fill1(i18n.TrIn("singularity-montage", "The LUT has an invalid value: %s"), p)))
+            }
+            valuesValue.Add(values.Single(v))
+            count += 1
+        }
+        if count != 3 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "Each LUT entry needs three values.")))
+        }
+    }
+    if lut.Size() == 0 && size1d > 1 {
+        if valuesValue.Size() != size1d * 3 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The 1D LUT has the wrong number of entries.")))
+        }
+        lut.SetSize(2)
+        lut.SetShaper(samples.NewSingles(size1d * 3))
+        for i in range(0, valuesValue.Size(), 1) {
+            lut.Shaper().Set(i, valuesValue.At(i))
+        }
+        lut.SetData(samples.SinglesOf([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]))
+        return .Ok(lut)
+    }
+    if lut.Size() < 2 || lut.Size() > 256 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The LUT size is not supported.")))
+    }
+    if valuesValue.Size() != lut.Size() * lut.Size() * lut.Size() * 3 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The LUT has the wrong number of entries.")))
+    }
+    lut.SetData(samples.NewSingles(valuesValue.Size()))
+    for i in range(0, valuesValue.Size(), 1) {
+        lut.Data().Set(i, valuesValue.At(i))
+    }
+    return .Ok(lut)
+}
+
+fn Lut3DParse3dl(text String) Result<Lut3D, values.Fault> {
+    const lut = NewLut3D()
+    const rows = cells.Ints()
+    var header = -1
+    var maxValue = 0
+    for raw in cells.Split(text, "\n", 0).Items() {
+        const line = cells.Strip(raw)
+        if line == "" || strings.StartsWith(line, "#") || strings.StartsWith(line, "<") || strings.StartsWith(line, "Mesh") || strings.StartsWith(line, "3DMESH") continue
+        const parts = cells.Texts()
+        for p in values.SplitSet(line, " \t").Items() {
+            if p != "" {
+                parts.Add(strings.Copy(p))
+            }
+        }
+        if parts.Size() > 3 && header < 0 {
+            header = parts.Size()
+            continue
+        }
+        if parts.Size() != 3 continue
+        for p2 in parts.Items() {
+            const v = numeric.ParseInt(p2)
+            rows.Add(v)
+            maxValue = numeric.MaxInt(maxValue, v)
+        }
+    }
+    const count = rows.Size() / 3
+    const size = values.IntOfF64(numeric.Round(numeric.Cbrt(f64.From(count))))
+    if size < 2 || size * size * size != count {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The 3DL table is not a cube.")))
+    }
+    const scale = 65535.0 if maxValue > 4095 else f64.From(4095 if maxValue > 1023 else 1023)
+    lut.SetSize(size)
+    lut.SetData(samples.NewSingles(count * 3))
+    for r in range(0, size, 1) {
+        for g in range(0, size, 1) {
+            for b in range(0, size, 1) {
+                const src = ((r * size + g) * size + b) * 3
+                const dst = ((b * size + g) * size + r) * 3
+                lut.Data().Set(dst, values.Single(f64.From(rows.At(src)) / scale))
+                lut.Data().Set(dst + 1, values.Single(f64.From(rows.At(src + 1)) / scale))
+                lut.Data().Set(dst + 2, values.Single(f64.From(rows.At(src + 2)) / scale))
+            }
+        }
+    }
+    return .Ok(lut)
+}
+
+fn ReferenceWhite() f64 { 203.0 }
+
+fn Encode(v f64) f64 { nativeEncode(v) }
+
+fn Decode(v f64) f64 { nativeDecode(v) }
+
+fn PqToNits(v f64) f64 {
+    const p = numeric.Pow(numeric.Clamp(v, 0.0, 1.0), 1.0 / 78.84375)
+    10000.0 * numeric.Pow(numeric.Max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578125)
+}
+
+fn NitsToPq(nits f64) f64 {
+    const y = numeric.Pow(numeric.Clamp(nits / 10000.0, 0.0, 1.0), 0.1593017578125)
+    numeric.Pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375)
+}
+
+fn HlgToScene(v f64) f64 {
+    const e = numeric.Clamp(v, 0.0, 1.0)
+    e * e / 3.0 if e <= 0.5 else (numeric.Exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0
+}
+
+fn SceneToHlg(e f64) f64 {
+    const v = numeric.Clamp(e, 0.0, 1.0)
+    numeric.Sqrt(3.0 * v) if v <= 1.0 / 12.0 else 0.17883277 * numeric.Log(12.0 * v - 0.28466892) + 0.55991073
+}
+
+fn Blackbody(kelvin f64, &r f64, &g f64, &b f64) void {
+    const t = numeric.Clamp(kelvin, 1000.0, 40000.0) / 100.0
+    if t <= 66.0 {
+        r = 255.0
+        g = 99.4708025861 * numeric.Log(t) - 161.1195681661
+        b = 0.0 if t <= 19.0 else 138.5177312231 * numeric.Log(t - 10.0) - 305.0447927307
+    } else {
+        r = 329.698727446 * numeric.Pow(t - 60.0, -0.1332047592)
+        g = 288.1221695283 * numeric.Pow(t - 60.0, -0.0755148492)
+        b = 255.0
+    }
+    r = Decode(values.Single(numeric.Clamp(r, 0.0, 255.0) / 255.0))
+    g = Decode(values.Single(numeric.Clamp(g, 0.0, 255.0) / 255.0))
+    b = Decode(values.Single(numeric.Clamp(b, 0.0, 255.0) / 255.0))
+}
+
+fn WhiteBalanceGains(temperature f64, tint f64, &gr f64, &gg f64, &gb f64) void {
+    const kelvin = 6500.0 * numeric.Pow(2.0, -temperature / 100.0)
+    var r0 = 0.0
+    var g0 = 0.0
+    var b0 = 0.0
+    var r1 = 0.0
+    var g1 = 0.0
+    var b1 = 0.0
+    Blackbody(6500.0, &r0, &g0, &b0)
+    Blackbody(kelvin, &r1, &g1, &b1)
+    var rr = r0 / numeric.Max(1e-6, r1)
+    var rg = g0 / numeric.Max(1e-6, g1)
+    var rb = b0 / numeric.Max(1e-6, b1)
+    const l = 0.2126 * rr + 0.7152 * rg + 0.0722 * rb
+    rr /= l
+    rg /= l
+    rb /= l
+    const tg = numeric.Pow(2.0, -tint / 200.0)
+    gr = values.Single(rr)
+    gg = values.Single(rg * tg)
+    gb = values.Single(rb)
+}
+
+fn Luma(r f64, g f64, b f64) f64 {
+    return values.Single(values.Single(values.Single(0.2125999927520752 * r) + values.Single(0.7152000069618225 * g)) + values.Single(0.0722000002861023 * b))
+}
+
+fn RgbToHsv(r f64, g f64, b f64, &h f64, &s f64, &v f64) void {
+    const mx = values.Single(numeric.Max(r, numeric.Max(g, b)))
+    const mn = values.Single(numeric.Min(r, numeric.Min(g, b)))
+    v = mx
+    const d = values.Single(mx - mn)
+    s = values.Single(d / mx) if mx > 9.999999974752427e-07 else 0.0
+    if d <= 9.999999974752427e-07 {
+        h = 0.0
+        return
+    }
+    if mx == r {
+        h = values.Single(values.Single(values.Single(g - b) / d) / 6.0)
+    } else {
+        if mx == g {
+            h = values.Single(values.Single(2.0 + values.Single(values.Single(b - r) / d)) / 6.0)
+        } else {
+            h = values.Single(values.Single(4.0 + values.Single(values.Single(r - g) / d)) / 6.0)
+        }
+    }
+    if h < 0.0 {
+        h = values.Single(h + 1.0)
+    }
+}
+
+fn HsvToRgb(h f64, s f64, v f64, &r f64, &g f64, &b f64) void {
+    var h2 = h
+    h2 = values.Single(values.Single(h2 - numeric.Floor(h2)) * 6.0)
+    const i = values.IntOfF64(h2)
+    const f = values.Single(h2 - f64.From(i))
+    const p = values.Single(v * values.Single(1.0 - s))
+    const q = values.Single(v * values.Single(1.0 - values.Single(s * f)))
+    const t = values.Single(v * values.Single(1.0 - values.Single(s * values.Single(1.0 - f))))
+    const subject = i % 6
+    if subject == 0 {
+        r = v
+        g = t
+        b = p
+    }
+    if subject == 1 {
+        r = q
+        g = v
+        b = p
+    }
+    if subject == 2 {
+        r = p
+        g = v
+        b = t
+    }
+    if subject == 3 {
+        r = p
+        g = q
+        b = v
+    }
+    if subject == 4 {
+        r = t
+        g = p
+        b = v
+    }
+    if subject != 0 && subject != 1 && subject != 2 && subject != 3 && subject != 4 {
+        r = v
+        g = p
+        b = q
+    }
+}

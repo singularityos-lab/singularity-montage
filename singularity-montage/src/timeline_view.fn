@@ -1,0 +1,1391 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.jsondoc
+import sinty.keyframes
+import montage
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.sounds
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct timelineViewContextMenu {
+    x f64
+    y f64
+}
+
+struct timelineViewTrimPreview {
+    left i64
+    right i64
+    active bool
+}
+
+struct timelineViewData {
+    ctl Controller
+    area Option<sit.DrawingArea>
+    hadj Option<sit.Adjustment>
+    pixelsPerSecond f64
+    dragKind String
+    dragClip Option<String>
+    dragX0 f64
+    dragY0 f64
+    dragDx f64
+    dragDy f64
+    dragTime i64
+    dragKey i32
+    dragValue0 f64
+    fg sit.Rgba
+    accent sit.Rgba
+    hoverInfo Option<String>
+    pendingOffset f64
+    contextMenuEvent cells.Signal<timelineViewContextMenu>
+    trimPreviewEvent cells.Signal<timelineViewTrimPreview>
+    editFailedEvent cells.Signal<String>
+}
+
+struct TimelineView implements cells.Handle<TimelineView> {
+    native Option<sit.Box>
+    cell cells.Cell<timelineViewData>
+
+    fn Clone(self) TimelineView { TimelineView { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other TimelineView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Ctl(self) Controller { cells.Read(self.cell, fn(data timelineViewData) Controller { data.ctl.Clone() }) }
+
+    fn SetCtl(self, value Controller) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.ctl = value.Clone() }) }
+
+    fn Area(self) sit.DrawingArea { cells.Read(self.cell, fn(data timelineViewData) sit.DrawingArea { values.Must(data.area) }) }
+
+    fn SetArea(self, value sit.DrawingArea) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.area = .Some(value) }) }
+
+    fn Hadj(self) sit.Adjustment { cells.Read(self.cell, fn(data timelineViewData) sit.Adjustment { values.Must(data.hadj) }) }
+
+    fn SetHadj(self, value sit.Adjustment) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.hadj = .Some(value) }) }
+
+    fn PixelsPerSecond(self) f64 { cells.Read(self.cell, fn(data timelineViewData) f64 { data.pixelsPerSecond }) }
+
+    fn SetPixelsPerSecond(self, value f64) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.pixelsPerSecond = value }) }
+
+    fn DragKind(self) String { cells.Read(self.cell, fn(data timelineViewData) String { strings.Copy(data.dragKind) }) }
+
+    fn SetDragKind(self, value String) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragKind = strings.Copy(value) }) }
+
+    fn DragClip(self) Option<String> { cells.Read(self.cell, fn(data timelineViewData) Option<String> { cells.CopyOption(data.dragClip) }) }
+
+    fn SetDragClip(self, value Option<String>) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragClip = cells.CopyOption(value) }) }
+
+    fn DragX0(self) f64 { cells.Read(self.cell, fn(data timelineViewData) f64 { data.dragX0 }) }
+
+    fn SetDragX0(self, value f64) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragX0 = value }) }
+
+    fn DragY0(self) f64 { cells.Read(self.cell, fn(data timelineViewData) f64 { data.dragY0 }) }
+
+    fn SetDragY0(self, value f64) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragY0 = value }) }
+
+    fn DragDx(self) f64 { cells.Read(self.cell, fn(data timelineViewData) f64 { data.dragDx }) }
+
+    fn SetDragDx(self, value f64) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragDx = value }) }
+
+    fn DragDy(self) f64 { cells.Read(self.cell, fn(data timelineViewData) f64 { data.dragDy }) }
+
+    fn SetDragDy(self, value f64) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragDy = value }) }
+
+    fn DragTime(self) i64 { cells.Read(self.cell, fn(data timelineViewData) i64 { data.dragTime }) }
+
+    fn SetDragTime(self, value i64) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragTime = value }) }
+
+    fn DragKey(self) i32 { cells.Read(self.cell, fn(data timelineViewData) i32 { data.dragKey }) }
+
+    fn SetDragKey(self, value i32) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragKey = value }) }
+
+    fn DragValue0(self) f64 { cells.Read(self.cell, fn(data timelineViewData) f64 { data.dragValue0 }) }
+
+    fn SetDragValue0(self, value f64) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.dragValue0 = value }) }
+
+    fn Fg(self) sit.Rgba { cells.Read(self.cell, fn(data timelineViewData) sit.Rgba { data.fg }) }
+
+    fn SetFg(self, value sit.Rgba) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.fg = value }) }
+
+    fn Accent(self) sit.Rgba { cells.Read(self.cell, fn(data timelineViewData) sit.Rgba { data.accent }) }
+
+    fn SetAccent(self, value sit.Rgba) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.accent = value }) }
+
+    fn HoverInfo(self) Option<String> { cells.Read(self.cell, fn(data timelineViewData) Option<String> { cells.CopyOption(data.hoverInfo) }) }
+
+    fn SetHoverInfo(self, value Option<String>) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.hoverInfo = cells.CopyOption(value) }) }
+
+    fn PendingOffset(self) f64 { cells.Read(self.cell, fn(data timelineViewData) f64 { data.pendingOffset }) }
+
+    fn SetPendingOffset(self, value f64) void { self.cell.Edit(fn(&data timelineViewData) void capture(value) { data.pendingOffset = value }) }
+
+    fn OnContextMenu(self, $handler fn(f64, f64) void) u64 { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<timelineViewContextMenu> { data.contextMenuEvent.Clone() }).Connect(fn(value timelineViewContextMenu) void capture($handler) { handler(value.x, value.y) }) }
+
+    fn EmitContextMenu(self, x f64, y f64) void { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<timelineViewContextMenu> { data.contextMenuEvent.Clone() }).Emit(timelineViewContextMenu { x = x y = y }) }
+
+    fn ForgetContextMenu(self, id u64) void { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<timelineViewContextMenu> { data.contextMenuEvent.Clone() }).Disconnect(id) }
+
+    fn OnTrimPreview(self, $handler fn(i64, i64, bool) void) u64 { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<timelineViewTrimPreview> { data.trimPreviewEvent.Clone() }).Connect(fn(value timelineViewTrimPreview) void capture($handler) { handler(value.left, value.right, value.active) }) }
+
+    fn EmitTrimPreview(self, left i64, right i64, active bool) void { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<timelineViewTrimPreview> { data.trimPreviewEvent.Clone() }).Emit(timelineViewTrimPreview { left = left right = right active = active }) }
+
+    fn ForgetTrimPreview(self, id u64) void { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<timelineViewTrimPreview> { data.trimPreviewEvent.Clone() }).Disconnect(id) }
+
+    fn OnEditFailed(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<String> { data.editFailedEvent.Clone() }).Connect($handler) }
+
+    fn EmitEditFailed(self, message String) void { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<String> { data.editFailedEvent.Clone() }).Emit(message) }
+
+    fn ForgetEditFailed(self, id u64) void { cells.Read(self.cell, fn(data timelineViewData) cells.Signal<String> { data.editFailedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data timelineViewData) cells.Signal<timelineViewContextMenu> { data.contextMenuEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data timelineViewData) cells.Signal<timelineViewTrimPreview> { data.trimPreviewEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data timelineViewData) cells.Signal<String> { data.editFailedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Offset(self) f64 {
+        return self.PendingOffset() if self.PendingOffset() >= 0.0 else self.Hadj().GetValue()
+    }
+
+    fn GetModifiers(self) u32 {
+        const display = sit.DisplayGetDefault()
+        const seat = values.Must(display).GetDefaultSeat()
+        const kb = values.Must(seat).GetKeyboard() if !seat.IsNone() else .None
+        return values.Must(kb).GetModifierState() if !kb.IsNone() else 0
+    }
+
+    fn Zoom(self, factor f64) void {
+        const centerTime = values.RealOfI64(self.TimeAt(f64.From(self.Area().GetWidth()) / 2.0))
+        self.SetPixelsPerSecond(numeric.Clamp(self.PixelsPerSecond() * factor, 2.0, 2000.0))
+        self.UpdateExtent()
+        self.Hadj().SetValue(numeric.Max(0.0, centerTime / values.RealOfI64(montage.Second()) * self.PixelsPerSecond() - (f64.From(self.Area().GetWidth()) - TimelineViewHeader()) / 2.0))
+        self.Area().QueueDraw()
+    }
+
+    fn ZoomFit(self) void {
+        const width = numeric.Max(100.0, f64.From(self.Area().GetWidth()) - TimelineViewHeader() - 20.0)
+        const seconds = numeric.Max(1.0, values.RealOfI64(self.Ctl().Seq().Duration()) / values.RealOfI64(montage.Second()))
+        self.SetPixelsPerSecond(numeric.Clamp(width / seconds, 2.0, 2000.0))
+        self.Hadj().SetValue(0.0)
+        self.UpdateExtent()
+        self.Area().QueueDraw()
+    }
+
+    fn Follow(self, t i64) void {
+        if !self.Ctl().Program().Playing() return
+        const x = values.RealOfI64(t) / values.RealOfI64(montage.Second()) * self.PixelsPerSecond() - self.Hadj().GetValue()
+        const visible = f64.From(self.Area().GetWidth()) - TimelineViewHeader()
+        if x > visible * 0.9 || x < 0.0 {
+            self.Hadj().SetValue(numeric.Max(0.0, values.RealOfI64(t) / values.RealOfI64(montage.Second()) * self.PixelsPerSecond() - visible * 0.1))
+        }
+    }
+
+    fn UpdateExtent(self) void {
+        const seconds = values.RealOfI64(self.Ctl().Seq().Duration()) / values.RealOfI64(montage.Second()) + 30.0
+        self.Hadj().SetUpper(seconds * self.PixelsPerSecond())
+        self.Hadj().SetPageSize(numeric.Max(1.0, f64.From(self.Area().GetWidth()) - TimelineViewHeader()))
+        self.Hadj().SetStepIncrement(20.0)
+        self.Hadj().SetPageIncrement(self.Hadj().GetPageSize() * 0.8)
+        self.Area().SetContentHeight(values.IntOfF64(TimelineViewRuler() + self.TotalHeight() + 20.0))
+        if self.PendingOffset() >= 0.0 && self.Area().GetWidth() > 0 {
+            self.Hadj().SetValue(self.PendingOffset())
+            self.SetPendingOffset(-1.0)
+        }
+    }
+
+    fn RestoreView(self, pps f64, at f64) void {
+        self.SetPixelsPerSecond(numeric.Clamp(pps, 2.0, 2000.0))
+        self.SetPendingOffset(at)
+        self.UpdateExtent()
+        self.Area().QueueDraw()
+    }
+
+    fn DisplayTracks(self) cells.List<montage.Track> {
+        const r = cells.Handles<montage.Track>()
+        const vids = self.Ctl().Seq().TracksOf(montage.TrackKind.Video)
+        for i in range(vids.Size() - 1, 0 - 1, -1) {
+            r.Add(vids.At(i))
+        }
+        r.AddAll(self.Ctl().Seq().TracksOf(montage.TrackKind.Audio))
+        r.AddAll(self.Ctl().Seq().TracksOf(montage.TrackKind.Subtitle))
+        return r
+    }
+
+    fn TrackHeight(self, t montage.Track) f64 {
+        return 66.0 if t.Kind() == montage.TrackKind.Video else f64.From(58 if t.Kind() == montage.TrackKind.Audio else 34)
+    }
+
+    fn TotalHeight(self) f64 {
+        var h = 0.0
+        for t in self.DisplayTracks().Items() {
+            h += self.TrackHeight(t)
+        }
+        return h
+    }
+
+    fn TrackY(self, t montage.Track) f64 {
+        var y = TimelineViewRuler()
+        for o in self.DisplayTracks().Items() {
+            if o.Same(t) return y
+            y += self.TrackHeight(o)
+        }
+        return y
+    }
+
+    fn TrackAt(self, y f64) montage.Track {
+        var top = TimelineViewRuler()
+        for t in self.DisplayTracks().Items() {
+            const h = self.TrackHeight(t)
+            if y >= top && y < top + h return t.Clone()
+            top += h
+        }
+        return montage.NoTrack()
+    }
+
+    fn XOf(self, t i64) f64 {
+        return TimelineViewHeader() + values.RealOfI64(t) / values.RealOfI64(montage.Second()) * self.PixelsPerSecond() - self.Hadj().GetValue()
+    }
+
+    fn TimeAt(self, x f64) i64 {
+        return values.LongOfF64((x - TimelineViewHeader() + self.Hadj().GetValue()) / self.PixelsPerSecond() * values.RealOfI64(montage.Second()))
+    }
+
+    fn ClipAt(self, x f64, y f64, &zone String) montage.Clip {
+        zone = ""
+        const t = self.TrackAt(y)
+        if t.IsNull() || x < TimelineViewHeader() return montage.NoClip()
+        const time = self.TimeAt(x)
+        for c in self.Ctl().Seq().OnTrack(t.IdValue()).Items() {
+            const x0 = self.XOf(c.Position())
+            const x1 = self.XOf(c.End())
+            if x < x0 - 1.0 || x > x1 + 1.0 continue
+            const edge = numeric.Min(8.0, (x1 - x0) / 4.0)
+            if x - x0 <= edge {
+                zone = "head"
+            } else {
+                if x1 - x <= edge {
+                    zone = "tail"
+                } else {
+                    zone = "body"
+                }
+            }
+            if time < c.Position() - montage.Second() / 10 || time > c.End() + montage.Second() / 10 continue
+            return c.Clone()
+        }
+        return montage.NoClip()
+    }
+
+    fn UpdateCursor(self, x f64, y f64) void {
+        var zone Option<String> = .None
+        var result String = ""
+        const outcome = self.ClipAt(x, y, &result)
+        zone = .Some(strings.Copy(result))
+        const c = outcome.Clone()
+        var name = "default"
+        if self.Ctl().Tool() == "razor" && !c.IsNull() {
+            name = "crosshair"
+        } else {
+            if !c.IsNull() && (cells.IsText(zone, "head") || cells.IsText(zone, "tail")) {
+                name = "col-resize"
+            } else {
+                if !c.IsNull() && (self.Ctl().Tool() == "slip" || self.Ctl().Tool() == "slide") {
+                    name = "ew-resize"
+                } else {
+                    if !c.IsNull() {
+                        name = "grab"
+                    }
+                }
+            }
+        }
+        self.Area().SetCursorFromName(name)
+    }
+
+    fn Snap(self, t i64, ignore cells.List<String>) i64 {
+        if !self.Ctl().Snapping() return self.Ctl().Seq().Snap(t)
+        const tolerance = values.LongOfF64(8.0 / self.PixelsPerSecond() * values.RealOfI64(montage.Second()))
+        return self.Ctl().Seq().Snap(self.Ctl().Edits().SnapPoint(t, tolerance, ignore))
+    }
+
+    fn OnPress(self, g sit.GestureClick, n i32, x f64, y f64) void {
+        discard self.Area().GrabFocus()
+        const button = g.GetCurrentButton()
+        const stateValue = g.GetCurrentEventState()
+        if y < TimelineViewRuler() && x >= TimelineViewHeader() {
+            self.Ctl().Seek(self.Ctl().Seq().Snap(values.MaxLong(0, self.TimeAt(x))))
+            return
+        }
+        if x < TimelineViewHeader() {
+            self.HeaderClick(x, y)
+            return
+        }
+        var zone Option<String> = .None
+        var result String = ""
+        const outcome = self.ClipAt(x, y, &result)
+        zone = .Some(strings.Copy(result))
+        const c = outcome.Clone()
+        const tr = self.TrackAt(y)
+        if !tr.IsNull() {
+            self.Ctl().SetSelectedTrack(tr.IdValue())
+        }
+        if button == 3 {
+            if !c.IsNull() && !self.Ctl().Selection().Has(c.IdValue()) {
+                self.Ctl().Select(c, false)
+            }
+            self.EmitContextMenu(x, y)
+            return
+        }
+        if c.IsNull() {
+            if (stateValue & sit.ModifierTypeShiftMask()) == 0 {
+                self.Ctl().Select(montage.NoClip(), false)
+            }
+            return
+        }
+        if self.Ctl().Tool() == "razor" {
+            const ids = cells.Texts()
+            ids.Add(c.IdValue())
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Ctl().Edits().Split(self.Snap(self.TimeAt(x), cells.NullList<String>()), ids) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.EmitEditFailed(e.Message)
+                }
+                None: {}
+            }
+            return
+        }
+        const add = (stateValue & (sit.ModifierTypeShiftMask() | sit.ModifierTypeControlMask())) != 0
+        if add && self.Ctl().Selection().Has(c.IdValue()) {
+            for l in self.Ctl().Seq().Linked(c).Items() {
+                discard self.Ctl().Selection().Remove(l.IdValue())
+            }
+            self.Ctl().EmitSelectionChanged()
+        } else {
+            if !self.Ctl().Selection().Has(c.IdValue()) || add {
+                const alt = (stateValue & sit.ModifierTypeAltMask()) != 0
+                if alt {
+                    if !add {
+                        self.Ctl().Selection().Clear()
+                    }
+                    discard self.Ctl().Selection().Add(c.IdValue())
+                    self.Ctl().SetSelectedTrack(c.Track())
+                    self.Ctl().EmitSelectionChanged()
+                } else {
+                    self.Ctl().Select(c, add)
+                }
+            }
+        }
+    }
+
+    fn HeaderClick(self, x f64, y f64) void {
+        const t = self.TrackAt(y)
+        if t.IsNull() return
+        self.Ctl().SetSelectedTrack(t.IdValue())
+        const top = self.TrackY(t)
+        if y - top > self.TrackHeight(t) - 30.0 {
+            var icon = ""
+            const slot = values.IntOfF64((x - 9.0) / 26.0)
+            if slot == 0 {
+                icon = "lock"
+            } else {
+                if slot == 1 {
+                    icon = "mute" if t.Kind() == montage.TrackKind.Audio else "eye"
+                } else {
+                    if slot == 2 && t.Kind() == montage.TrackKind.Audio {
+                        icon = "solo"
+                    } else {
+                        if slot == 2 || slot == 3 {
+                            icon = "sync"
+                        }
+                    }
+                }
+            }
+            if icon == "" return
+            self.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Track Setting"))
+            if icon == "lock" {
+                t.SetLocked(!t.Locked())
+            }
+            if icon == "mute" {
+                t.SetMuted(!t.Muted())
+            }
+            if icon == "eye" {
+                t.SetVisible(!t.Visible())
+            }
+            if icon == "solo" {
+                t.SetSolo(!t.Solo())
+            }
+            if icon == "sync" {
+                t.SetSyncLock(!t.SyncLock())
+            }
+            self.Ctl().Project().Commit()
+        }
+        self.Area().QueueDraw()
+    }
+
+    fn OnDragBegin(self, g sit.GestureDrag, x f64, y f64) void {
+        self.SetDragX0(x)
+        self.SetDragY0(y)
+        self.SetDragDy(0.0)
+        self.SetDragDx(self.DragDy())
+        self.SetDragKind("")
+        self.SetDragClip(.None)
+        if g.GetCurrentButton() != 1 return
+        if y < TimelineViewRuler() && x >= TimelineViewHeader() {
+            self.SetDragKind("scrub")
+            return
+        }
+        if x < TimelineViewHeader() || self.Ctl().Tool() == "razor" return
+        var zone Option<String> = .None
+        var result String = ""
+        const outcome = self.ClipAt(x, y, &result)
+        zone = .Some(strings.Copy(result))
+        const c = outcome.Clone()
+        if c.IsNull() return
+        const tr = self.Ctl().Seq().Track(c.Track())
+        if !tr.IsNull() && tr.Kind() == montage.TrackKind.Audio && cells.IsText(zone, "body") {
+            const vy = self.VolumeY(c, self.TrackY(tr), self.TrackHeight(tr), c.KeyTime(self.TimeAt(x)))
+            if numeric.Abs(y - vy) < 5.0 {
+                self.SetDragKind("volume")
+                self.SetDragClip(.Some(c.IdValue()))
+                self.SetDragTime(c.KeyTime(self.TimeAt(x)))
+                const vol = values.ValueOr<keyframes.AnimatedValue>(c.Params().Values().Get("volume"), keyframes.NoAnimatedValue())
+                self.SetDragKey(-1)
+                if !vol.IsNull() && vol.Animated() {
+                    const tol = values.LongOfF64(6.0 / self.PixelsPerSecond() * values.RealOfI64(montage.Second()))
+                    for i in range(0, vol.Keys().Size(), 1) {
+                        if values.AbsI64(vol.Keys().At(i).Time() - self.DragTime()) < tol {
+                            self.SetDragKey(i)
+                        }
+                    }
+                }
+                self.SetDragValue0(c.Params().GetValue("volume", self.DragTime(), 0.0))
+                return
+            }
+        }
+        self.SetDragClip(.Some(c.IdValue()))
+        if cells.IsText(zone, "head") || cells.IsText(zone, "tail") {
+            self.SetDragKind(cells.OrEmpty(zone))
+        } else {
+            if self.Ctl().Tool() == "slip" {
+                self.SetDragKind("slip")
+            } else {
+                if self.Ctl().Tool() == "slide" {
+                    self.SetDragKind("slide")
+                } else {
+                    self.SetDragKind("move")
+                }
+            }
+        }
+    }
+
+    fn OnDragUpdate(self, g sit.GestureDrag, dx f64, dy f64) void {
+        self.SetDragDx(dx)
+        self.SetDragDy(dy)
+        if self.DragKind() == "scrub" {
+            self.Ctl().Seek(self.Ctl().Seq().Snap(values.MaxLong(0, self.TimeAt(self.DragX0() + dx))))
+            return
+        }
+        if self.DragKind() == "volume" {
+            const c = self.Ctl().Seq().Clip(cells.OrEmpty(self.DragClip()))
+            if c.IsNull() return
+            const tr = self.Ctl().Seq().Track(c.Track())
+            const h = self.TrackHeight(tr) - 18.0
+            const db = numeric.Clamp(self.DragValue0() - dy / h * 36.0, -60.0, 12.0)
+            const vol = c.Params().Ensure("volume", 0.0)
+            if self.DragKey() >= 0 && self.DragKey() < vol.Keys().Size() {
+                vol.Keys().At(self.DragKey()).SetValue(db)
+            } else {
+                if !vol.Animated() {
+                    vol.SetValue(db)
+                }
+            }
+            self.SetHoverInfo(.Some(values.Fixed(db, 1) + " dB"))
+            self.Area().QueueDraw()
+            return
+        }
+        if self.DragKind() == "head" || self.DragKind() == "tail" || self.DragKind() == "slip" || self.DragKind() == "slide" {
+            const c = self.Ctl().Seq().Clip(cells.OrEmpty(self.DragClip()))
+            if !c.IsNull() {
+                const delta = values.LongOfF64(dx / self.PixelsPerSecond() * values.RealOfI64(montage.Second()))
+                if self.DragKind() == "head" {
+                    self.EmitTrimPreview(c.Position() + delta - self.Ctl().Seq().Frame(), c.Position() + delta, true)
+                } else {
+                    if self.DragKind() == "tail" {
+                        self.EmitTrimPreview(c.End() + delta - self.Ctl().Seq().Frame(), c.End() + delta, true)
+                    } else {
+                        self.EmitTrimPreview(c.Position() + (delta if self.DragKind() == "slide" else 0), c.End() - self.Ctl().Seq().Frame() + (delta if self.DragKind() == "slide" else 0), true)
+                    }
+                }
+                self.SetHoverInfo(.Some(("+" if delta >= 0 else "-") + montage.Format(values.AbsI64(delta), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD())))
+            }
+        }
+        self.Area().QueueDraw()
+    }
+
+    fn OnDragEnd(self, g sit.GestureDrag, dx f64, dy f64) void {
+        const kind = self.DragKind()
+        self.SetDragKind("")
+        self.SetHoverInfo(.None)
+        self.EmitTrimPreview(0, 0, false)
+        if kind == "" || kind == "scrub" {
+            self.Area().QueueDraw()
+            return
+        }
+        const c = self.Ctl().Seq().Clip(cells.OrEmpty(self.DragClip())) if !self.DragClip().IsNone() else montage.NoClip()
+        if c.IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            if kind == "volume" {
+                const vol = values.ValueOr<keyframes.AnimatedValue>(c.Params().Values().Get("volume"), keyframes.NoAnimatedValue())
+                const now = vol.Keys().At(self.DragKey()).Value() if self.DragKey() >= 0 && !vol.IsNull() && self.DragKey() < vol.Keys().Size() else (vol.Value() if !vol.IsNull() else 0.0)
+                if self.DragKey() >= 0 {
+                    vol.Keys().At(self.DragKey()).SetValue(self.DragValue0())
+                } else {
+                    if !vol.IsNull() {
+                        vol.SetValue(self.DragValue0())
+                    }
+                }
+                self.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Volume"))
+                if self.DragKey() >= 0 {
+                    vol.Keys().At(self.DragKey()).SetValue(now)
+                } else {
+                    vol.SetValue(now)
+                }
+                self.Ctl().Project().Commit()
+                return
+            }
+            if numeric.Abs(dx) < 2.0 && numeric.Abs(dy) < 2.0 return
+            const delta = values.LongOfF64(dx / self.PixelsPerSecond() * values.RealOfI64(montage.Second()))
+            if kind == "move" {
+                const ids = self.Ctl().Selection() if self.Ctl().Linked() else cells.TextSet()
+                if !self.Ctl().Linked() {
+                    discard ids.Add(c.IdValue())
+                }
+                if !ids.Has(c.IdValue()) {
+                    discard ids.Add(c.IdValue())
+                }
+                var target = self.Snap(c.Position() + delta, ids)
+                const targetEnd = self.Snap(c.End() + delta, ids)
+                if values.AbsI64(targetEnd - (c.End() + delta)) < values.AbsI64(target - (c.Position() + delta)) {
+                    target = targetEnd - c.Duration()
+                }
+                const dest = self.TrackAt(self.DragY0() + dy)
+                const src = self.Ctl().Seq().Track(c.Track())
+                var offset = 0
+                if !dest.IsNull() && !src.IsNull() && dest.Kind() == src.Kind() {
+                    const same = self.Ctl().Seq().TracksOf(src.Kind())
+                    offset = same.IndexOf(dest) - same.IndexOf(src)
+                }
+                const insert = (self.GetModifiers() & sit.ModifierTypeControlMask()) != 0
+                const moveIds = cells.Texts()
+                for id in ids.Keys().Items() {
+                    moveIds.Add(strings.Copy(id))
+                }
+                const done = self.Ctl().Edits().Move(moveIds, target - c.Position(), offset, insert) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                if kind == "head" || kind == "tail" {
+                    var mode = montage.TrimMode.Normal
+                    if self.Ctl().Tool() == "ripple" {
+                        mode = montage.TrimMode.Ripple
+                    } else {
+                        if self.Ctl().Tool() == "roll" {
+                            mode = montage.TrimMode.Roll
+                        }
+                    }
+                    const edge i64 = c.Position() if kind == "head" else c.End()
+                    const snapped = self.Snap(edge + delta, cells.TextsOf([c.IdValue()]))
+                    const got = self.Ctl().Edits().Trim(c.IdValue(), kind == "head", snapped - edge, mode, self.Ctl().Linked()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                } else {
+                    if kind == "slip" {
+                        const got = self.Ctl().Edits().Trim(c.IdValue(), true, -delta, montage.TrimMode.Slip, self.Ctl().Linked()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                    } else {
+                        if kind == "slide" {
+                            const got = self.Ctl().Edits().Trim(c.IdValue(), true, delta, montage.TrimMode.Slide, self.Ctl().Linked()) else fault {
+                                failure = .Some(fault)
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitEditFailed(e.Message)
+            }
+            None: {}
+        }
+        self.Area().QueueDraw()
+    }
+
+    fn DropMedia(self, id String, x f64, y f64, insert bool) void {
+        const m = self.Ctl().Project().FindMedia(id)
+        if m.IsNull() return
+        const tr = self.TrackAt(y)
+        var video Option<String> = .None
+        var audio Option<String> = .None
+        if !tr.IsNull() && tr.Kind() == montage.TrackKind.Video {
+            video = .Some(tr.IdValue())
+        }
+        if !tr.IsNull() && tr.Kind() == montage.TrackKind.Audio {
+            audio = .Some(tr.IdValue())
+        }
+        if video.IsNone() && m.HasVideo() {
+            video = self.Ctl().TargetTrack(montage.TrackKind.Video)
+        }
+        if audio.IsNone() && m.HasAudio() {
+            audio = self.Ctl().TargetTrack(montage.TrackKind.Audio)
+        }
+        const inP i64 = m.MarkIn() if m.MarkIn() >= 0 else 0
+        const outP i64 = m.MarkOut() if m.MarkOut() > inP else (inP + i64.From(5) * montage.Second() if m.Still() else m.Duration())
+        const clips = self.Ctl().Edits().MakeMediaClips(m, inP, outP, video, audio)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Ctl().Edits().Place(clips, self.Snap(values.MaxLong(0, self.TimeAt(x)), cells.NullList<String>()), insert) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            if clips.Size() > 0 {
+                self.Ctl().Select(clips.At(0), false)
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitEditFailed(e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn VolumeY(self, c montage.Clip, top f64, h f64, key i64) f64 {
+        const db = c.Params().GetValue("volume", key, 0.0)
+        const inner = h - 18.0
+        return top + 16.0 + inner * ((12.0 - numeric.Clamp(db, -24.0, 12.0)) / 36.0)
+    }
+
+    fn Color(self, cr sit.Canvas, hex String, alpha f64) void {
+        const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const parsed = sit.ParseRgba(hex)
+        match parsed {
+            Some(color): { c = color }
+            None: {}
+        }
+        discard parsed.IsSome()
+        cr.SetSourceRgba(c.Red, c.Green, c.Blue, alpha)
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, width i32, height i32) void {
+        self.SetFg(a.GetColor())
+        if !a {
+            const parsed = sit.ParseRgba("#3584e4")
+            match parsed {
+                Some(color): { self.Accent() = color }
+                None: {}
+            }
+            discard parsed.IsSome()
+        }
+        const seq = self.Ctl().Seq()
+        cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.04)
+        cr.Paint()
+        unported("ui_timeline_view:484", "call Cairo.Context.select_font_face on Cairo.Context")
+        cr.SetFontSize(11.0)
+        var y = TimelineViewRuler()
+        for t in self.DisplayTracks().Items() {
+            const h = self.TrackHeight(t)
+            self.DrawTrack(cr, t, y, h, width)
+            y += h
+        }
+        cr.Save()
+        cr.Rectangle(TimelineViewHeader(), 0.0, f64.From(width) - TimelineViewHeader(), f64.From(height))
+        cr.Clip()
+        for tr in seq.Transitions().Items() {
+            self.DrawTransition(cr, tr)
+        }
+        self.DrawRuler(cr, width)
+        const px = self.XOf(self.Ctl().Program().Position())
+        cr.SetSourceRgba(0.88, 0.19, 0.23, 1.0)
+        cr.SetLineWidth(1.5)
+        cr.MoveTo(px, 0.0)
+        cr.LineTo(px, f64.From(height))
+        cr.Stroke()
+        cr.MoveTo(px - 6.0, 0.0)
+        cr.LineTo(px + 6.0, 0.0)
+        cr.LineTo(px, 9.0)
+        cr.ClosePath()
+        cr.Fill()
+        cr.Restore()
+        cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.06)
+        cr.Rectangle(0.0, 0.0, TimelineViewHeader(), TimelineViewRuler())
+        cr.Fill()
+        cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.9)
+        cr.SetFontSize(13.0)
+        cr.MoveTo(10.0, 22.0)
+        cr.ShowText(montage.Format(self.Ctl().Program().Position(), seq.FpsN(), seq.FpsD()))
+        if !self.HoverInfo().IsNone() {
+            cr.SetFontSize(12.0)
+            var ext = unported("", "no empty value for Cairo.TextExtents")
+            unported("ui_timeline_view:519", "call Cairo.Context.text_extents on Cairo.Context")
+            const hx = self.DragX0() + self.DragDx() + 10.0
+            const hy = self.DragY0() + self.DragDy() - 14.0
+            cr.SetSourceRgba(0.0, 0.0, 0.0, 0.75)
+            cr.Rectangle(hx - 4.0, hy - 13.0, unported("ui_timeline_view:522", "member Cairo.TextExtents.width of Cairo.TextExtents") + 8.0, 18.0)
+            cr.Fill()
+            cr.SetSourceRgba(1.0, 1.0, 1.0, 1.0)
+            cr.MoveTo(hx, hy)
+            cr.ShowText(cells.OrEmpty(self.HoverInfo()))
+        }
+    }
+
+    fn DrawRuler(self, cr sit.Canvas, width i32) void {
+        const seq = self.Ctl().Seq()
+        cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.06)
+        cr.Rectangle(TimelineViewHeader(), 0.0, f64.From(width) - TimelineViewHeader(), TimelineViewRuler())
+        cr.Fill()
+        if seq.InPoint() >= 0 || seq.OutPoint() >= 0 {
+            const x0 = self.XOf(seq.InPoint()) if seq.InPoint() >= 0 else TimelineViewHeader()
+            const x1 = self.XOf(seq.OutPoint()) if seq.OutPoint() >= 0 else f64.From(width)
+            cr.SetSourceRgba(self.Accent().Red, self.Accent().Green, self.Accent().Blue, 0.25)
+            cr.Rectangle(x0, 0.0, x1 - x0, TimelineViewRuler())
+            cr.Fill()
+        }
+        var i = 0
+        while i < self.Ctl().Prerender().HeavyStarts().Size() {
+            const x0 = self.XOf(self.Ctl().Prerender().HeavyStarts().At(i))
+            const x1 = self.XOf(self.Ctl().Prerender().HeavyEnds().At(i))
+            cr.SetSourceRgba(0.85, 0.3, 0.25, 0.9)
+            cr.Rectangle(x0, TimelineViewRuler() - 4.0, x1 - x0, 3.0)
+            cr.Fill()
+            cr.SetSourceRgba(0.3, 0.75, 0.35, 1.0)
+            const frame = seq.Frame()
+            const rangeStart = self.Ctl().Prerender().HeavyStarts().At(i)
+            var from = values.MaxLong(rangeStart, self.TimeAt(TimelineViewHeader()) - frame)
+            from = rangeStart + (from - rangeStart) / frame * frame
+            const to = values.MinLong(self.Ctl().Prerender().HeavyEnds().At(i), self.TimeAt(f64.From(width)) + frame)
+            if from >= to {
+                i += 1
+                continue
+            }
+            const mask = self.Ctl().Prerender().DoneMask(from, to, frame)
+            var run = -1
+            for k in range(0, mask.Size() + 1, 1) {
+                const on = k < mask.Size() && mask.At(k)
+                if on && run < 0 {
+                    run = k
+                }
+                if !on && run >= 0 {
+                    const rx0 = self.XOf(from + i64.From(run) * frame)
+                    const rx1 = self.XOf(from + i64.From(k) * frame)
+                    cr.Rectangle(rx0, TimelineViewRuler() - 4.0, numeric.Max(1.0, rx1 - rx0), 3.0)
+                    run = -1
+                }
+            }
+            cr.Fill()
+            i += 1
+        }
+        var step = 1.0
+        for s in samples.DoublesOf([1.0 / 30.0, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0]).Items() {
+            step = s
+            if s * self.PixelsPerSecond() >= 70.0 break
+        }
+        const start = numeric.Floor(self.Hadj().GetValue() / self.PixelsPerSecond() / step) * step
+        cr.SetFontSize(10.0)
+        var s2 = start
+        while true {
+            const x = TimelineViewHeader() + s2 * self.PixelsPerSecond() - self.Hadj().GetValue()
+            if x > f64.From(width) break
+            cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.5)
+            cr.SetLineWidth(1.0)
+            cr.MoveTo(x + 0.5, TimelineViewRuler() - 12.0)
+            cr.LineTo(x + 0.5, TimelineViewRuler())
+            cr.Stroke()
+            cr.MoveTo(x + 3.0, 14.0)
+            cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.8)
+            cr.ShowText(montage.Format(values.LongOfF64(s2 * values.RealOfI64(montage.Second())), seq.FpsN(), seq.FpsD()) if step < 1.0 else cells.Substring(montage.Format(values.LongOfF64(s2 * values.RealOfI64(montage.Second())), seq.FpsN(), seq.FpsD()), 0, 8))
+            s2 += step
+        }
+        for m in seq.Markers().Items() {
+            const x = self.XOf(m.Time())
+            self.Color(cr, "#e5a50a" if m.Kind() == "chapter" else TimelineViewLabels().At(numeric.ClampInt(m.Color(), 0, 7)), 1.0)
+            cr.MoveTo(x, TimelineViewRuler() - 14.0)
+            cr.LineTo(x + 6.0, TimelineViewRuler() - 20.0)
+            cr.LineTo(x + 6.0, TimelineViewRuler() - 28.0)
+            cr.LineTo(x - 6.0, TimelineViewRuler() - 28.0)
+            cr.LineTo(x - 6.0, TimelineViewRuler() - 20.0)
+            cr.ClosePath()
+            cr.Fill()
+            if m.Duration() > 0 {
+                cr.Rectangle(x, TimelineViewRuler() - 18.0, self.XOf(m.Time() + m.Duration()) - x, 3.0)
+                cr.Fill()
+            }
+        }
+        for c in seq.Comments().Items() {
+            const x = self.XOf(c.Time())
+            self.Color(cr, "#77767b" if c.Resolved() else "#26a269", 1.0)
+            cr.Arc(x, TimelineViewRuler() - 21.0, 5.0, 0.0, 2.0 * numeric.Pi())
+            cr.Fill()
+        }
+    }
+
+    fn Icon(self, name String) drawing.Picture {
+        if TimelineViewIcons().IsNull() {
+            SetTimelineViewIcons(cells.TextMap<drawing.Picture>(fn(value drawing.Picture) drawing.Picture { value.Clone() }))
+        }
+        if TimelineViewIcons().Has(name) return values.ValueOr<drawing.Picture>(TimelineViewIcons().Get(name), drawing.NoPicture())
+        var surface = drawing.NoPicture()
+        const theme = sit.IconThemeGetForDisplay(self.base().GetDisplay())
+        const fallbacks = cells.TextsOf(["system-lock-screen-symbolic", "channel-secure-symbolic"]) if name == "changes-prevent-symbolic" else cells.Texts()
+        const paintable = theme.LookupIcon(name, values.Must(fallbacks.Clone()), 16, 1, sit.TextDirection.Ltr, 0)
+        const file = paintable.GetFile()
+        if !file.IsNull() && !file.GetPath().IsNone() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = drawing.OpenPictureFitting(cells.OrEmpty(file.GetPath()), 16, 16) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const pix = got.Clone()
+                surface = drawing.NewPicture(16, 16)
+                const c = surface.Canvas()
+                rasters.CairoSetSourcePixbuf(c, pix, 0.0, 0.0)
+                c.Paint()
+                break
+            }
+        }
+        TimelineViewIcons().Set(strings.Copy(name), surface.Clone())
+        return surface
+    }
+
+    fn DrawTrack(self, cr sit.Canvas, t montage.Track, y f64, h f64, width i32) void {
+        const selected = t.IdValue() == self.Ctl().SelectedTrack()
+        cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.12 if selected else 0.06)
+        cr.Rectangle(0.0, y, TimelineViewHeader() - 2.0, h - 1.0)
+        cr.Fill()
+        cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.95)
+        cr.SetFontSize(12.0)
+        cr.MoveTo(10.0, y + 19.0)
+        cr.ShowText(t.Name())
+        cr.SetFontSize(10.0)
+        const names = cells.TextsOf(["changes-prevent-symbolic", "audio-volume-muted-symbolic", "audio-headphones-symbolic", "emblem-synchronizing-symbolic"]) if t.Kind() == montage.TrackKind.Audio else cells.TextsOf(["changes-prevent-symbolic", "view-reveal-symbolic" if t.Visible() else "view-conceal-symbolic", "emblem-synchronizing-symbolic"])
+        const on = values.FlagsOf([t.Locked(), t.Muted(), t.Solo(), t.SyncLock()]) if t.Kind() == montage.TrackKind.Audio else values.FlagsOf([t.Locked(), !t.Visible(), t.SyncLock()])
+        if h > 40.0 {
+            const gx = 8.0
+            const gy = y + h - 29.0
+            cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.06)
+            self.Rounded(cr, gx, gy, f64.From(names.Size() * 26 + 2), 24.0, 7.0)
+            cr.Fill()
+            for i in range(0, names.Size(), 1) {
+                const ix = gx + 1.0 + f64.From(i * 26)
+                const iy = gy + 1.0
+                if on.At(i) {
+                    cr.SetSourceRgba(self.Accent().Red, self.Accent().Green, self.Accent().Blue, 0.3)
+                    self.Rounded(cr, ix, iy, 26.0, 22.0, 6.0)
+                    cr.Fill()
+                }
+                const ic = self.Icon(names.At(i))
+                if on.At(i) {
+                    cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 1.0)
+                } else {
+                    cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.5)
+                }
+                if !ic.IsNull() {
+                    cr.MaskSurface(ic.Surface(), ix + 5.0, iy + 3.0)
+                }
+            }
+        }
+        if t.Kind() == montage.TrackKind.Audio {
+            const db = values.Signed(values.Fixed(t.Volume().Value(), 0)) + " dB"
+            cr.SetFontSize(11.0)
+            var ext = unported("", "no empty value for Cairo.TextExtents")
+            unported("ui_timeline_view:669", "call Cairo.Context.text_extents on Cairo.Context")
+            cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.6)
+            cr.MoveTo(TimelineViewHeader() - 12.0 - unported("ui_timeline_view:671", "member Cairo.TextExtents.x_advance of Cairo.TextExtents"), y + 19.0)
+            cr.ShowText(db)
+        }
+        cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.08)
+        cr.MoveTo(TimelineViewHeader(), y + h - 0.5)
+        cr.LineTo(f64.From(width), y + h - 0.5)
+        cr.Stroke()
+        cr.Save()
+        cr.Rectangle(TimelineViewHeader(), y, f64.From(width) - TimelineViewHeader(), h)
+        cr.Clip()
+        for c in self.Ctl().Seq().OnTrack(t.IdValue()).Items() {
+            self.DrawClip(cr, c, t, y, h, width)
+        }
+        if t.Kind() == montage.TrackKind.Audio && t.Volume().Animated() {
+            cr.SetSourceRgba(0.35, 0.75, 1.0, 0.95)
+            cr.SetLineWidth(1.5)
+            var px = TimelineViewHeader()
+            while px <= f64.From(width) {
+                const db = numeric.Clamp(t.Volume().At(self.TimeAt(px)), -24.0, 12.0)
+                const vy = y + 4.0 + (h - 8.0) * ((12.0 - db) / 36.0)
+                if px == TimelineViewHeader() {
+                    cr.MoveTo(px, vy)
+                } else {
+                    cr.LineTo(px, vy)
+                }
+                px = px + 3.0
+            }
+            cr.Stroke()
+            for k in t.Volume().Keys().Items() {
+                const kx = self.XOf(k.Time())
+                const ky = y + 4.0 + (h - 8.0) * ((12.0 - numeric.Clamp(k.Value(), -24.0, 12.0)) / 36.0)
+                cr.Arc(kx, ky, 3.0, 0.0, 2.0 * numeric.Pi())
+                cr.Fill()
+            }
+        }
+        if t.Locked() {
+            cr.SetSourceRgba(self.Fg().Red, self.Fg().Green, self.Fg().Blue, 0.06)
+            cr.Rectangle(TimelineViewHeader(), y, f64.From(width) - TimelineViewHeader(), h)
+            cr.Fill()
+        }
+        cr.Restore()
+    }
+
+    fn DrawClip(self, cr sit.Canvas, c montage.Clip, t montage.Track, y f64, h f64, width i32) void {
+        var x0 = self.XOf(c.Position())
+        var x1 = self.XOf(c.End())
+        const dragging = cells.IsText(self.DragClip(), c.IdValue()) || self.DragKind() == "move" && self.Ctl().Selection().Has(c.IdValue())
+        if dragging && self.DragKind() == "move" {
+            x0 += self.DragDx()
+            x1 += self.DragDx()
+        } else {
+            if cells.IsText(self.DragClip(), c.IdValue()) && self.DragKind() == "head" {
+                x0 += self.DragDx()
+            } else {
+                if cells.IsText(self.DragClip(), c.IdValue()) && self.DragKind() == "tail" {
+                    x1 += self.DragDx()
+                } else {
+                    if cells.IsText(self.DragClip(), c.IdValue()) && self.DragKind() == "slide" {
+                        x0 += self.DragDx()
+                        x1 += self.DragDx()
+                    }
+                }
+            }
+        }
+        if x1 < TimelineViewHeader() || x0 > f64.From(width) return
+        var top = y + 3.0
+        const ch = h - 6.0
+        if dragging && self.DragKind() == "move" {
+            top += self.DragDy()
+        }
+        const sel = self.Ctl().Selection().Has(c.IdValue())
+        var baseColor Option<String> = .None
+        const subject = c.Kind()
+        match subject {
+            Title: {
+                baseColor = .Some("#9141ac")
+            }
+            Color: {
+                baseColor = .Some(cells.Substring(c.Color(), 0, 7)) if cells.Length(c.Color()) >= 7 else .Some("#444444")
+            }
+            Adjustment: {
+                baseColor = .Some("#77767b")
+            }
+            Subtitle: {
+                baseColor = .Some("#c64600")
+            }
+            Sequence: {
+                baseColor = .Some("#26a269")
+            }
+            Multicam: {
+                baseColor = .Some("#1a5fb4")
+            }
+            Composition: {
+                baseColor = .Some("#a51d2d")
+            }
+            _: {
+                baseColor = .Some("#2b7a6b") if t.Kind() == montage.TrackKind.Audio else .Some("#3d6aa8")
+            }
+        }
+        const m = self.Ctl().Project().FindMedia(c.Media())
+        const label = c.Label() if c.Label() > 0 else (m.Label() if !m.IsNull() else 0)
+        if label > 0 {
+            baseColor = .Some(TimelineViewLabels().At(numeric.ClampInt(label, 0, 7)))
+        }
+        self.Color(cr, cells.OrEmpty(baseColor), 0.85 if c.Enabled() else 0.35)
+        self.Rounded(cr, x0, top, x1 - x0, ch, 4.0)
+        cr.Fill()
+        if !m.IsNull() && t.Kind() == montage.TrackKind.Video && c.Kind() == montage.ClipKind.Media && m.HasVideo() && x1 - x0 > 30.0 {
+            const th = ch - 18.0
+            const tw = th * 16.0 / 9.0
+            cr.Save()
+            self.Rounded(cr, x0, top, x1 - x0, ch, 4.0)
+            cr.Clip()
+            var tx = numeric.Max(x0, TimelineViewHeader() - tw)
+            while tx < x1 && tx < f64.From(width) {
+                const at = c.SourceTime(self.TimeAt(tx))
+                const pix = self.Ctl().MediaCache().GetThumb(m.PlaybackUri(false), at)
+                if pix.IsNull() {
+                    tx += tw + 1.0
+                    continue
+                }
+                const sc = th / f64.From(pix.Height())
+                cr.Save()
+                cr.Translate(tx, top + 16.0)
+                cr.Scale(sc, sc)
+                rasters.CairoSetSourcePixbuf(cr, pix, 0.0, 0.0)
+                cr.PaintWithAlpha(1.0 if c.Enabled() else 0.4)
+                cr.Restore()
+                if x1 - x0 < tw * 2.0 break
+                tx += tw + 1.0
+            }
+            cr.Restore()
+        }
+        if !m.IsNull() && t.Kind() == montage.TrackKind.Audio && (c.Kind() == montage.ClipKind.Media || c.Kind() == montage.ClipKind.Multicam) {
+            const pk = self.Ctl().MediaCache().GetPeaks(m.PlaybackUri(false))
+            if !pk.IsNull() {
+                const mid = top + ch / 2.0 + 6.0
+                const amp = (ch - 18.0) / 2.0
+                cr.SetSourceRgba(1.0, 1.0, 1.0, 0.55)
+                const gain = sounds.DbToGain(c.Params().GetValue("volume", c.InPoint(), 0.0))
+                var px = numeric.Max(x0, TimelineViewHeader())
+                while px < numeric.Min(x1, f64.From(width)) {
+                    const src = c.SourceTime(self.TimeAt(px))
+                    const v = values.Single(numeric.Min(1.0, values.Single(pk.At(values.RealOfI64(src) / values.RealOfI64(montage.Second())) * gain)))
+                    cr.Rectangle(px, mid - v * amp, 1.0, v * amp * 2.0)
+                    px = px + 1.0
+                }
+                cr.Fill()
+            }
+            cr.SetSourceRgba(1.0, 0.85, 0.2, 0.95)
+            cr.SetLineWidth(1.5)
+            var first = true
+            var px = numeric.Max(x0, TimelineViewHeader())
+            while px <= numeric.Min(x1, f64.From(width)) {
+                const vy = self.VolumeY(c, top, ch + 6.0, c.KeyTime(self.TimeAt(px)))
+                if first {
+                    cr.MoveTo(px, vy)
+                } else {
+                    cr.LineTo(px, vy)
+                }
+                first = false
+                px = px + 3.0
+            }
+            cr.Stroke()
+            const vol = values.ValueOr<keyframes.AnimatedValue>(c.Params().Values().Get("volume"), keyframes.NoAnimatedValue())
+            if !vol.IsNull() {
+                for k in vol.Keys().Items() {
+                    const kx = self.XOf(c.Position() + k.Time() - c.InPoint())
+                    const ky = self.VolumeY(c, top, ch + 6.0, k.Time())
+                    cr.Arc(kx, ky, 3.5, 0.0, 2.0 * numeric.Pi())
+                    cr.Fill()
+                }
+            }
+        }
+        if t.Kind() == montage.TrackKind.Video && c.Params().Animated() {
+            cr.SetSourceRgba(1.0, 1.0, 1.0, 0.9)
+            for v in c.Params().Values().Values().Items() {
+                for k in v.Keys().Items() {
+                    const kx = self.XOf(c.Position() + k.Time() - c.InPoint())
+                    cr.MoveTo(kx, top + ch - 9.0)
+                    cr.LineTo(kx + 4.0, top + ch - 5.0)
+                    cr.LineTo(kx, top + ch - 1.0)
+                    cr.LineTo(kx - 4.0, top + ch - 5.0)
+                    cr.ClosePath()
+                    cr.Fill()
+                }
+            }
+        }
+        if sel {
+            cr.SetSourceRgba(1.0, 1.0, 1.0, 1.0)
+            cr.SetLineWidth(2.0)
+            self.Rounded(cr, x0 + 1.0, top + 1.0, x1 - x0 - 2.0, ch - 2.0, 4.0)
+            cr.Stroke()
+        }
+        cr.Save()
+        cr.Rectangle(x0 + 4.0, top, numeric.Max(0.0, x1 - x0 - 8.0), ch)
+        cr.Clip()
+        cr.SetSourceRgba(0.0, 0.0, 0.0, 0.35)
+        cr.Rectangle(x0, top, x1 - x0, 15.0)
+        cr.Fill()
+        cr.SetSourceRgba(1.0, 1.0, 1.0, 1.0)
+        cr.SetFontSize(10.5)
+        cr.MoveTo(numeric.Max(x0, TimelineViewHeader()) + 5.0, top + 11.0)
+        var name = self.Ctl().Project().ClipLabel(c)
+        if c.SpeedChanged() {
+            name += "  " + values.Fixed(c.Params().GetValue("speed", c.InPoint(), 100.0) * f64.From(-1 if c.Reverse() else 1), 0) + "%"
+        }
+        if !c.Enabled() {
+            name = i18n.TrIn("singularity-montage", "(disabled) ") + name
+        }
+        if c.Effects().Size() > 0 {
+            name = "fx  " + name
+        }
+        const sync = self.Ctl().Edits().SyncOffset(c)
+        if sync != 0 {
+            name += "  " + ("+" if sync > 0 else "-") + montage.Format(values.AbsI64(sync), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD())
+        }
+        cr.ShowText(name)
+        cr.Restore()
+        if sync != 0 {
+            cr.SetSourceRgba(0.9, 0.15, 0.15, 1.0)
+            cr.Rectangle(x0, top + ch - 3.0, x1 - x0, 3.0)
+            cr.Fill()
+        }
+        if c.Kind() == montage.ClipKind.Multicam && t.Kind() == montage.TrackKind.Video {
+            cr.SetFontSize(10.0)
+            for cut in c.Cuts().Items() {
+                const cx = self.XOf(c.Position() + cut.Time())
+                if cx < x0 || cx > x1 continue
+                cr.SetSourceRgba(1.0, 1.0, 1.0, 0.9)
+                cr.Rectangle(cx - 1.0, top + 15.0, 2.0, ch - 15.0)
+                cr.Fill()
+                cr.MoveTo(cx + 4.0, top + ch - 6.0)
+                cr.ShowText(format.I32(cut.Angle() + 1))
+            }
+        }
+        for mk in c.Markers().Items() {
+            const mx = self.XOf(c.Position() + mk.Time())
+            self.Color(cr, TimelineViewLabels().At(numeric.ClampInt(mk.Color(), 0, 7)), 1.0)
+            cr.Rectangle(mx - 1.0, top + 15.0, 2.0, ch - 15.0)
+            cr.Fill()
+        }
+    }
+
+    fn DrawTransition(self, cr sit.Canvas, tr montage.Transition) void {
+        const t = self.Ctl().Seq().Track(tr.Track())
+        if t.IsNull() return
+        const a = self.Ctl().Seq().Clip(tr.FromClip())
+        const b = self.Ctl().Seq().Clip(tr.ToClip())
+        const cut i64 = a.End() if !a.IsNull() else (b.Position() if !b.IsNull() else -1)
+        if cut < 0 return
+        var start = tr.StartAt(cut)
+        if a.IsNull() {
+            start = values.MaxLong(start, cut)
+        }
+        var end = start + tr.Duration()
+        if b.IsNull() {
+            end = values.MinLong(end, cut)
+        }
+        const y = self.TrackY(t) + 3.0
+        const h = self.TrackHeight(t) - 6.0
+        const x0 = self.XOf(start)
+        const x1 = self.XOf(end)
+        cr.SetSourceRgba(0.0, 0.0, 0.0, 0.45)
+        self.Rounded(cr, x0, y + h / 2.0 - 9.0, x1 - x0, 18.0, 9.0)
+        cr.Fill()
+        cr.SetSourceRgba(1.0, 1.0, 1.0, 0.9)
+        cr.SetLineWidth(1.0)
+        cr.MoveTo(x0 + 3.0, y + h / 2.0 + 7.0)
+        cr.LineTo(x1 - 3.0, y + h / 2.0 - 7.0)
+        cr.Stroke()
+    }
+
+    fn Rounded(self, cr sit.Canvas, x f64, y f64, w f64, h f64, r f64) void {
+        var r2 = r
+        r2 = numeric.Min(r2, numeric.Min(w, h) / 2.0)
+        if w <= 0.0 || h <= 0.0 return
+        cr.NewSubPath()
+        cr.Arc(x + w - r2, y + r2, r2, -numeric.Pi() / 2.0, 0.0)
+        cr.Arc(x + w - r2, y + h - r2, r2, 0.0, numeric.Pi() / 2.0)
+        cr.Arc(x + r2, y + h - r2, r2, numeric.Pi() / 2.0, numeric.Pi())
+        cr.Arc(x + r2, y + r2, r2, numeric.Pi(), 3.0 * numeric.Pi() / 2.0)
+        cr.ClosePath()
+    }
+
+    fn Refresh(self) void {
+        self.UpdateExtent()
+        self.Area().QueueDraw()
+    }
+}
+
+fn NoTimelineView() TimelineView { TimelineView { native = .None cell = cells.NullCell<timelineViewData>() } }
+
+fn timelineViewFields() timelineViewData {
+
+    timelineViewData {
+        ctl = NoController()
+        area = .Some(sit.NewDrawingArea())
+        hadj = .Some(sit.NewAdjustment(0.0, 0.0, 100.0, 10.0, 50.0, 10.0))
+        pixelsPerSecond = 60.0
+        dragKind = ""
+        dragClip = .None
+        dragX0 = 0.0
+        dragY0 = 0.0
+        dragDx = 0.0
+        dragDy = 0.0
+        dragTime = 0
+        dragKey = -1
+        dragValue0 = 0.0
+        fg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        accent = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        hoverInfo = .None
+        pendingOffset = -1.0
+        contextMenuEvent = cells.NewSignal<timelineViewContextMenu>()
+        trimPreviewEvent = cells.NewSignal<timelineViewTrimPreview>()
+        editFailedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshTimelineView() TimelineView {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    TimelineView { native = .Some(base) cell = cells.NewCell(timelineViewFields()) }
+}
+
+fn NewTimelineView(ctl Controller) TimelineView {
+    const made = freshTimelineView()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetCtl(ctl.Clone())
+    const owner = made.Clone()
+    made.Area().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.Area().SetHexpand(true)
+    made.Area().SetFocusable(true)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    const policy2 = scroll.GetPolicy()
+    scroll.SetPolicy(policy2.HscrollbarPolicy, sit.PolicyType.Automatic)
+    scroll.SetVexpand(true)
+    scroll.SetChild(made.Area())
+    made.base().Append(scroll)
+    const bar = sit.NewScrollbar(sit.Orientation.Horizontal, .Some(made.Hadj()))
+    made.base().Append(bar)
+    const ctl2 = ctl.Clone()
+    const owner2 = made.Clone()
+    discard made.Hadj().OnValueChanged(fn() void capture($ctl2, $owner2) {
+        ctl2.Prerender().Hold()
+        owner2.Area().QueueDraw()
+    })
+    const ctl3 = ctl.Clone()
+    discard scroll.GetVadjustment().OnValueChanged(fn() void capture($ctl3) {
+        ctl3.Prerender().Hold()
+    })
+    unported("ui_timeline_view:49", "signal Sit.DrawingArea.resize")
+    const owner3 = made.Clone()
+    discard ctl.Project().OnChanged(fn() void capture($owner3) {
+        owner3.UpdateExtent()
+        owner3.Area().QueueDraw()
+    })
+    const owner4 = made.Clone()
+    discard ctl.OnSelectionChanged(fn() void capture($owner4) {
+        owner4.Area().QueueDraw()
+    })
+    const ctl4 = ctl.Clone()
+    const owner5 = made.Clone()
+    discard ctl.Program().OnPositionChanged(fn(t i64) void capture($ctl4, $owner5) {
+        if ctl4.Program().Playing() {
+            ctl4.Prerender().Hold()
+        }
+        owner5.Follow(t)
+        owner5.Area().QueueDraw()
+    })
+    const owner6 = made.Clone()
+    discard ctl.MediaCache().OnReady(fn() void capture($owner6) {
+        owner6.Area().QueueDraw()
+    })
+    const owner7 = made.Clone()
+    discard ctl.Prerender().OnUpdated(fn() void capture($owner7) {
+        owner7.Area().QueueDraw()
+    })
+    const click = sit.NewGestureClick()
+    click.SetButton(0)
+    const sender = click
+    const owner8 = made.Clone()
+    discard click.OnPressed(fn(part0 i32, part1 f64, part2 f64) void capture($owner8, sender) {
+        owner8.OnPress(sender, part0, part1, part2)
+    })
+    made.Area().AddController(click)
+    const drag = sit.NewGestureDrag()
+    const sender2 = drag
+    const owner9 = made.Clone()
+    discard drag.OnDragBegin(fn(part0 f64, part1 f64) void capture($owner9, sender2) {
+        owner9.OnDragBegin(sender2, part0, part1)
+    })
+    const sender3 = drag
+    const owner10 = made.Clone()
+    discard drag.OnDragUpdate(fn(part0 f64, part1 f64) void capture($owner10, sender3) {
+        owner10.OnDragUpdate(sender3, part0, part1)
+    })
+    const sender4 = drag
+    const owner11 = made.Clone()
+    discard drag.OnDragEnd(fn(part0 f64, part1 f64) void capture($owner11, sender4) {
+        owner11.OnDragEnd(sender4, part0, part1)
+    })
+    made.Area().AddController(drag)
+    const motion = sit.NewEventControllerMotion()
+    const owner12 = made.Clone()
+    discard motion.OnMotion(fn(x f64, y f64) void capture($owner12) {
+        owner12.UpdateCursor(x, y)
+    })
+    made.Area().AddController(motion)
+    const scrollCtl = sit.NewEventControllerScroll(sit.EventControllerScrollFlagsBothAxes())
+    const owner13 = made.Clone()
+    discard scrollCtl.OnScroll(fn(dx f64, dy f64) bool capture(scrollCtl, $owner13) {
+        const stateValue = scrollCtl.GetCurrentEventState()
+        if (stateValue & sit.ModifierTypeControlMask()) != 0 {
+            owner13.Zoom(1.25 if dy < 0.0 else 0.8)
+            return true
+        }
+        if dx != 0.0 || (stateValue & sit.ModifierTypeShiftMask()) != 0 {
+            owner13.Hadj().SetValue(numeric.Clamp(owner13.Hadj().GetValue() + (dx if dx != 0.0 else dy) * 40.0, 0.0, owner13.Hadj().GetUpper() - owner13.Hadj().GetPageSize()))
+            return true
+        }
+        return false
+    })
+    made.Area().AddController(scrollCtl)
+    const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionCopy())
+    const owner14 = made.Clone()
+    discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner14) {
+        const id = valueValue.GetString()
+        const insert = (sit.ModifierTypeShiftMask() & owner14.GetModifiers()) != 0
+        owner14.DropMedia(id, x, y, insert)
+        return true
+    })
+    made.Area().AddController(drop)
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-montage", "Timeline")))
+    made
+}
+
+fn TimelineViewHeader() f64 { 176.0 }
+
+fn TimelineViewRuler() f64 { 34.0 }
+
+@threadlocal
+var timelineViewLabelsKept cells.List<String> = cells.TextsOf(["#5e81ac", "#bf616a", "#d08770", "#ebcb8b", "#a3be8c", "#b48ead", "#88c0d0", "#e5739f"])
+
+fn TimelineViewLabels() cells.List<String> { timelineViewLabelsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn SetTimelineViewLabels(fresh cells.List<String>) void {
+    timelineViewLabelsKept.Edit(fn(&value cells.List<String>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var timelineViewIconsKept cells.Map<String, drawing.Picture> = cells.NullMap<String, drawing.Picture>()
+
+fn TimelineViewIcons() cells.Map<String, drawing.Picture> { timelineViewIconsKept.With(fn(value cells.Map<String, drawing.Picture>) cells.Map<String, drawing.Picture> { value.Clone() }) }
+
+fn SetTimelineViewIcons(fresh cells.Map<String, drawing.Picture>) void {
+    timelineViewIconsKept.Edit(fn(&value cells.Map<String, drawing.Picture>) void capture(fresh) { value = fresh.Clone() })
+}

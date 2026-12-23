@@ -1,0 +1,858 @@
+package montage
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.keyframes
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.samples
+import sinty.sounds
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+fn S() i64 { 1000000000 }
+
+fn UriOf(file String) String {
+    return platform.FileForPath(file).GetUri()
+}
+
+fn WithMedia(uri String, &m MediaItem) Result<Project, values.Fault> {
+    const p = NewProject()
+    p.Sequence().SetWidth(320)
+    p.Sequence().SetHeight(180)
+    p.Sequence().SetFpsN(25)
+    const got = Probe(uri) else fault { return .Err(fault) }
+    m = got.Clone()
+    p.Media().Add(m.Clone())
+    return .Ok(p)
+}
+
+fn RedOf(img rasters.FloatImage, x i32, y i32) f64 {
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 0.0
+    img.GetPixel(x, y, &r, &g, &b, &a)
+    return values.Single(Encode(r) * 255.0)
+}
+
+fn MakeToneAt(name String, seconds f64, start f64, tone f64) Result<String, values.Fault> {
+    const file = TestKitPath(name)
+    if values.FileExists(file) return .Ok(file)
+    const pipeline = unported("tests_features_test:30", "cast from Gst.Element? to Gst.Pipeline")
+    const a = unported("tests_features_test:31", "cast from Gst.Element? to Gst.App.Src")
+    unported("tests_features_test:32", "assignment to Gst.App.Src.caps")
+    unported("tests_features_test:33", "call Gst.Element.set_state on Gst.Pipeline")
+    const total = values.IntOfF64(seconds * 48000.0)
+    const s = samples.NewSingles(total * 2)
+    var seed u32 = 7
+    for i in range(0, total, 1) {
+        const t = f64.From(i) / 48000.0
+        var v = 0.0
+        for k in range(0, 4, 1) {
+            const bang = start + f64.From(k) * 1.3
+            if t >= bang && t < bang + 0.15 {
+                seed = values.AddU32(values.MulU32(seed, 1103515245), 12345)
+                v = values.Single(values.Single(f64.From((seed >> 8) & 0xffff) / 65535.0 - 0.5) * 0.800000011920929)
+            }
+        }
+        v = values.Single(v + values.Single(0.02 * numeric.Sin(2.0 * numeric.Pi() * tone * t)))
+        s.Set(i * 2, v)
+        s.Set(i * 2 + 1, v)
+    }
+    const bytes = values.NewOctets(s.Size() * 4)
+    unported("tests_features_test:52", "function GLib.Memory.copy")
+    const buf = unported("tests_features_test:53", "new Gst.Buffer (Gst.Buffer.wrapped)")
+    unported("tests_features_test:54", "assignment to Gst.Buffer.pts")
+    unported("tests_features_test:55", "assignment to Gst.Buffer.duration")
+    unported("tests_features_test:56", "call Gst.App.Src.push_buffer on Gst.App.Src")
+    unported("tests_features_test:57", "emission of Gst.App.Src.end_of_stream")
+    unported("tests_features_test:58", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+    unported("tests_features_test:59", "call Gst.Element.set_state on Gst.Pipeline")
+    return .Ok(file)
+}
+
+fn MakeScenes(name String) Result<String, values.Fault> {
+    const file = TestKitPath(name)
+    if values.FileExists(file) return .Ok(file)
+    const pipeline = unported("tests_features_test:66", "cast from Gst.Element? to Gst.Pipeline")
+    const v = unported("tests_features_test:67", "cast from Gst.Element? to Gst.App.Src")
+    unported("tests_features_test:68", "assignment to Gst.App.Src.caps")
+    unported("tests_features_test:69", "call Gst.Element.set_state on Gst.Pipeline")
+    const cells2 = values.NewOctets(0)
+    cells2.Add(220)
+    cells2.Add(40)
+    cells2.Add(40)
+    cells2.Add(40)
+    cells2.Add(200)
+    cells2.Add(60)
+    cells2.Add(40)
+    cells2.Add(60)
+    cells2.Add(220)
+    cells2.Add(230)
+    cells2.Add(220)
+    cells2.Add(60)
+    const colors = values.GridOf<u8>($cells2, 3)
+    for i in range(0, 100, 1) {
+        const scene = i / 25
+        const data = values.NewOctets(160 * 90 * 4)
+        for p in range(0, 160 * 90, 1) {
+            const x = p % 160
+            data.Set(p * 4, values.ByteOfI32(i32.From(colors.At(scene, 0)) * (x + 40) / 200))
+            data.Set(p * 4 + 1, values.ByteOfI32(i32.From(colors.At(scene, 1)) * (x + 40) / 200))
+            data.Set(p * 4 + 2, values.ByteOfI32(i32.From(colors.At(scene, 2)) * (x + 40) / 200))
+            data.Set(p * 4 + 3, 255)
+        }
+        const buf = unported("tests_features_test:81", "new Gst.Buffer (Gst.Buffer.wrapped)")
+        unported("tests_features_test:82", "assignment to Gst.Buffer.pts")
+        unported("tests_features_test:83", "assignment to Gst.Buffer.duration")
+        unported("tests_features_test:84", "call Gst.App.Src.push_buffer on Gst.App.Src")
+    }
+    unported("tests_features_test:86", "emission of Gst.App.Src.end_of_stream")
+    unported("tests_features_test:87", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+    unported("tests_features_test:88", "call Gst.Element.set_state on Gst.Pipeline")
+    return .Ok(file)
+}
+
+fn MakeShaky(name String) Result<String, values.Fault> {
+    const file = TestKitPath(name)
+    if values.FileExists(file) return .Ok(file)
+    const pipeline = unported("tests_features_test:95", "cast from Gst.Element? to Gst.Pipeline")
+    const v = unported("tests_features_test:96", "cast from Gst.Element? to Gst.App.Src")
+    unported("tests_features_test:97", "assignment to Gst.App.Src.caps")
+    unported("tests_features_test:98", "call Gst.Element.set_state on Gst.Pipeline")
+    for i in range(0, 50, 1) {
+        const dx = values.IntOfF64(numeric.Round(6.0 * numeric.Sin(f64.From(i) * 1.7)))
+        const dy = values.IntOfF64(numeric.Round(5.0 * numeric.Cos(f64.From(i) * 2.3)))
+        const data = values.NewOctets(320 * 180 * 4)
+        for y in range(0, 180, 1) {
+            for x in range(0, 320, 1) {
+                const sx = x - dx
+                const sy = y - dy
+                const box = (sx / 20 + sy / 20) % 2 == 0
+                const target = sx > 140 && sx < 180 && sy > 70 && sy < 110
+                const o = (y * 320 + x) * 4
+                data.Set(o, 250 if target else values.ByteOfI32(200 if box else 40))
+                data.Set(o + 1, 30 if target else values.ByteOfI32(200 if box else 40))
+                data.Set(o + 2, 30 if target else values.ByteOfI32(200 if box else 40))
+                data.Set(o + 3, 255)
+            }
+        }
+        const buf = unported("tests_features_test:112", "new Gst.Buffer (Gst.Buffer.wrapped)")
+        unported("tests_features_test:113", "assignment to Gst.Buffer.pts")
+        unported("tests_features_test:114", "assignment to Gst.Buffer.duration")
+        unported("tests_features_test:115", "call Gst.App.Src.push_buffer on Gst.App.Src")
+    }
+    unported("tests_features_test:117", "emission of Gst.App.Src.end_of_stream")
+    unported("tests_features_test:118", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+    unported("tests_features_test:119", "call Gst.Element.set_state on Gst.Pipeline")
+    return .Ok(file)
+}
+
+fn TestProxyAndPrerender() Result<bool, values.Fault> {
+    const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
+    const uri = UriOf(got)
+    var m = NoMediaItem()
+    const got2 = WithMedia(uri, &m) else fault { return .Err(fault) }
+    const p = got2.Clone()
+    const pm = NewProxyManager(p)
+    const outPath = TestKitPath("proxy.mkv")
+    const done = pm.Generate(uri, outPath, 96, 54, 25, 1, true, m.Duration(), m.IdValue()) else fault { return .Err(fault) }
+    discard done
+    const got3 = Probe(UriOf(outPath)) else fault { return .Err(fault) }
+    const proxy = got3.Clone()
+    Check(proxy.Height() == 54 && proxy.HasAudio(), "proxy is small and keeps the sound")
+    CloseTo(values.RealOfI64(proxy.Duration()) / values.RealOfI64(S()), 3.0, 0.1, "proxy keeps the length")
+    Check(strings.Contains(values.Down(cells.Or(proxy.Metadata().Get("video codec"), "")), "jpeg"), "proxy is intra frame (" + cells.Or(proxy.Metadata().Get("video codec"), "") + ")")
+    m.SetProxyUri(UriOf(outPath))
+    m.SetProxyState("ready")
+    const e = NewEdits(p)
+    const done2 = e.Place(e.MakeMediaClips(m, 0, i64.From(2) * S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None), 0, false) else fault { return .Err(fault) }
+    discard done2
+    const withProxy = NewRenderer(p, p.Sequence(), 1.0, true)
+    CloseTo(RedOf(withProxy.Render(S()), 160, 90), f64.From(FrameRed(25)), 10.0, "playback through the proxy shows the right frame")
+    const original = NewRenderer(p, p.Sequence(), 1.0, false)
+    CloseTo(RedOf(original.Render(S()), 160, 90), f64.From(FrameRed(25)), 6.0, "export renders from the original")
+    Check(!PrerenderHeavy(p, p.Sequence(), S()), "a single plain clip is not heavy")
+    const fx = CatalogFind("blur").Create()
+    p.Sequence().Clips().At(0).Effects().Add(fx.Clone())
+    Check(PrerenderHeavy(p, p.Sequence(), S()), "a clip with effects is pre rendered")
+    const cache = NewFrameCache(platform.FileForPath(TestKitPath("prerender")))
+    const pre = NewPrerender(p, cache)
+    pre.SetScale(0.5)
+    const loop = unported("tests_features_test:149", "new GLib.MainLoop (GLib.MainLoop)")
+    const pre2 = pre.Clone()
+    const p2 = p.Clone()
+    discard pre.OnUpdated(fn() void capture($pre2, $p2, loop) {
+        if pre2.HeavyStarts().Size() > 0 && pre2.IsDone(pre2.HeavyEnds().At(0) - p2.Sequence().Frame()) {
+            unported("tests_features_test:151", "call GLib.MainLoop.quit on GLib.MainLoop")
+        }
+    })
+    pre.Schedule()
+    discard sit.AddTimeoutSeconds(0, 60, fn() bool capture(loop) {
+        unported("tests_features_test:155", "call GLib.MainLoop.quit on GLib.MainLoop")
+        return false
+    })
+    unported("tests_features_test:158", "call GLib.MainLoop.run on GLib.MainLoop")
+    Check(pre.HeavyStarts().Size() == 1 && pre.IsDone(S()), "background render fills the heavy section")
+    const r = NewRenderer(p, p.Sequence(), 0.5, p.UseProxies())
+    r.SetCache(cache.Clone())
+    discard r.Render(S())
+    Check(cache.Hits() + cache.DiskHits() >= 1, "playback reuses the background render")
+    values.ValueOr<keyframes.AnimatedValue>(p.Sequence().Clips().At(0).Effects().At(0).Params().Values().Get("radius"), keyframes.NoAnimatedValue()).SetValue(3.0)
+    discard r.Render(S())
+    Check(cache.Misses() >= 1, "editing the effect invalidates the cached frame")
+    .Ok(true)
+}
+
+fn TestSceneSyncStabilizeTrack() Result<bool, values.Fault> {
+    const got = MakeScenes("scenes.webm") else fault { return .Err(fault) }
+    const got2 = DetectScenes(UriOf(got), 0, -1, 0.6, NoProgress()) else fault { return .Err(fault) }
+    const cuts = got2.Clone()
+    Check(cuts.Size() == 3, "three scene changes detected (" + format.I32(cuts.Size()) + ")")
+    if cuts.Size() == 3 {
+        CloseTo(values.RealOfI64(cuts.At(1)) / values.RealOfI64(S()), 2.0, 0.05, "second cut at 2 s")
+    }
+    const got3 = MakeToneAt("cam-a.wav", 8.0, 1.0, 300.0) else fault { return .Err(fault) }
+    const a = strings.Copy(got3)
+    const got4 = MakeToneAt("cam-b.wav", 8.0, 2.25, 500.0) else fault { return .Err(fault) }
+    const b = strings.Copy(got4)
+    var conf = 0.0
+    const got5 = AudioOffset(UriOf(a), UriOf(b), i64.From(5) * S(), &conf) else fault { return .Err(fault) }
+    const off = got5
+    CloseTo(values.RealOfI64(off) / values.RealOfI64(S()), -1.25, 0.02, "audio sync finds the 1.25 s offset (confidence " + values.Fixed(conf, 2) + ")")
+    const got6 = MakeShaky("shaky.webm") else fault { return .Err(fault) }
+    const shaky = UriOf(got6)
+    const got7 = AnalysisStabilize(shaky, 0, -1, 0.5, NoProgress()) else fault { return .Err(fault) }
+    const data = strings.Copy(got7)
+    const stab = StabilizeDataParse(data)
+    Check(stab.Size() >= 45, "motion analysed for every frame (" + format.I32(stab.Size()) + ")")
+    var x = 0.0
+    var y = 0.0
+    var ang = 0.0
+    if !values.EnvironmentText("MONTAGE_DEBUG_STAB").IsNone() {
+        for i in range(0, 20, 1) {
+            discard stab.Lookup(i64.From(i) * 40000000, &x, &y, &ang)
+            values.PrintError("stab " + format.I32(i) + " x " + values.Fixed(x, 2) + " y " + values.Fixed(y, 2) + " a " + values.Fixed(ang, 4) + " expected " + values.Fixed(-6.0 * numeric.Sin(f64.From(i) * 1.7), 2) + " " + values.Fixed(-5.0 * numeric.Cos(f64.From(i) * 2.3), 2) + "\n")
+        }
+    }
+    discard stab.Lookup(i64.From(values.MulI32(11 * 40, 1000000)), &x, &y, &ang)
+    const expected = -6.0 * numeric.Sin(11.0 * 1.7)
+    Check(numeric.Abs(x - expected) < 3.5, "stabilizer counters the shake (" + values.Fixed(x, 1) + " vs " + values.Fixed(expected, 1) + ")")
+    const times = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    const xs = cells.Reals()
+    const ys = cells.Reals()
+    const done = TrackPoint(shaky, 0, -1, 160.0, 90.0, 40, 320, 180, times, xs, ys, NoProgress()) else fault { return .Err(fault) }
+    discard done
+    Check(times.Size() >= 45, "point tracked through the clip")
+    var follows = true
+    for i in range(0, times.Size(), 1) {
+        const fi = values.IntOfI64(times.At(i) / 40000000)
+        const ex = 160.0 + numeric.Round(6.0 * numeric.Sin(f64.From(fi) * 1.7))
+        if numeric.Abs(xs.At(i) - ex) > 3.0 {
+            follows = false
+        }
+    }
+    Check(follows, "mask tracking follows the moving target")
+    .Ok(true)
+}
+
+fn TestMulticamSpeedAdjustment() Result<bool, values.Fault> {
+    const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
+    const ua = UriOf(got)
+    const got2 = MakeScenes("scenes.webm") else fault { return .Err(fault) }
+    const ub = UriOf(got2)
+    var a = NoMediaItem()
+    const got3 = WithMedia(ua, &a) else fault { return .Err(fault) }
+    const p = got3.Clone()
+    const got4 = Probe(ub) else fault { return .Err(fault) }
+    const b = got4.Clone()
+    p.Media().Add(b.Clone())
+    const mc = NewMediaItem()
+    mc.SetKind("multicam")
+    mc.SetName("Multicam")
+    mc.Angles().Add(NewMulticamAngle(a.IdValue(), "A", 0))
+    mc.Angles().Add(NewMulticamAngle(b.IdValue(), "B", 0))
+    mc.SetDuration(i64.From(3) * S())
+    mc.SetHasVideo(true)
+    mc.SetWidth(160)
+    mc.SetHeight(90)
+    p.Media().Add(mc.Clone())
+    const e = NewEdits(p)
+    const clips = e.MakeMediaClips(mc, 0, i64.From(3) * S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
+    const done = e.Place(clips, 0, false) else fault { return .Err(fault) }
+    discard done
+    const c = clips.At(0)
+    c.Cuts().Add(NewMulticamCut(0, 0))
+    c.Cuts().Add(NewMulticamCut(S(), 1))
+    var r = NewRenderer(p, p.Sequence(), 1.0, false)
+    CloseTo(RedOf(r.Render(500000000), 160, 90), f64.From(FrameRed(12)), 6.0, "angle A before the cut")
+    const cutImg = r.Render(1500000000)
+    var cr = 0.0
+    var cg = 0.0
+    var cb = 0.0
+    var ca = 0.0
+    cutImg.GetPixel(160, 90, &cr, &cg, &cb, &ca)
+    Check(Encode(cg) > 0.4 && Encode(cr) < 0.2, "angle B after the cut shows the second camera")
+    p.Sequence().Clips().Clear()
+    const sc = e.MakeMediaClips(a, 0, i64.From(3) * S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
+    const done2 = e.Place(sc, 0, false) else fault { return .Err(fault) }
+    discard done2
+    const done3 = e.SetSpeed(sc.At(0).IdValue(), 50.0, false, true, true) else fault { return .Err(fault) }
+    discard done3
+    Check(p.Sequence().Clips().At(0).Duration() == i64.From(6) * S(), "half speed doubles the length")
+    r = NewRenderer(p, p.Sequence(), 1.0, false)
+    const mid = RedOf(r.Render(1020000000), 160, 90)
+    const f12 = f64.From(FrameRed(12))
+    const f13 = f64.From(FrameRed(13))
+    Check(mid > numeric.Min(f12, f13) + 1.0 && mid < numeric.Max(f12, f13) - 1.0, "frame blending mixes neighbouring frames (" + values.Fixed(mid, 1) + ")")
+    const ramp = p.Sequence().Clips().At(0).Params().Ensure("speed", 100.0)
+    ramp.Keys().Clear()
+    ramp.SetKey(0, 100.0, keyframes.Interpolation.Linear)
+    ramp.SetKey(i64.From(2) * S(), 300.0, keyframes.Interpolation.Linear)
+    const at2 = p.Sequence().Clips().At(0).SourceTime(S())
+    Check(at2 > S() && at2 < i64.From(2) * S(), "speed ramp accelerates the source")
+    p.Sequence().Clips().At(0).SetReverse(true)
+    ramp.Keys().Clear()
+    ramp.SetValue(100.0)
+    p.Sequence().Clips().At(0).SetDuration(i64.From(3) * S())
+    Check(p.Sequence().Clips().At(0).SourceTime(0) > i64.From(2) * S(), "reverse plays from the end")
+    p.Sequence().Clips().At(0).SetReverse(false)
+    const adj = NewClip()
+    adj.SetKind(ClipKind.Adjustment)
+    adj.SetTrack(p.Sequence().TracksOf(TrackKind.Video).At(1).IdValue())
+    adj.SetDuration(i64.From(3) * S())
+    const bw = CatalogFind("color.bw").Create()
+    adj.Effects().Add(bw.Clone())
+    const list = cells.Handles<Clip>()
+    list.Add(adj.Clone())
+    const done4 = e.Place(list, 0, false) else fault { return .Err(fault) }
+    discard done4
+    r = NewRenderer(p, p.Sequence(), 1.0, false)
+    const img = r.Render(S() / 2)
+    var rr = 0.0
+    var gg = 0.0
+    var bb = 0.0
+    var aa = 0.0
+    img.GetPixel(40, 45, &rr, &gg, &bb, &aa)
+    Check(numeric.Abs(values.Single(rr - gg)) < 0.01 && numeric.Abs(values.Single(gg - bb)) < 0.01 && aa > 0.99, "adjustment layer greys everything below it")
+    .Ok(true)
+}
+
+fn TestColorMatchAndHue() Result<bool, values.Fault> {
+    const src = rasters.NewFloatImageFilled(16, 16, Decode(0.30000001192092896), Decode(0.4000000059604645), Decode(0.5), 1.0)
+    for i in range(0, 16, 1) {
+        src.SetPixel(i, 0, Decode(0.10000000149011612), Decode(0.20000000298023224), Decode(0.30000001192092896), 1.0)
+    }
+    const reference = rasters.NewFloatImageFilled(16, 16, Decode(0.6000000238418579), Decode(0.5), Decode(0.30000001192092896), 1.0)
+    for i in range(0, 16, 1) {
+        reference.SetPixel(i, 0, Decode(0.5), Decode(0.4000000059604645), Decode(0.20000000298023224), 1.0)
+    }
+    const e = MatchColor(src, reference, "ref")
+    const copy = src.Copy()
+    Apply(e, copy, NewFxContext(NewFxState()))
+    const m1 = samples.NewDoubles(3)
+    const s1 = samples.NewDoubles(3)
+    const m2 = samples.NewDoubles(3)
+    const s2 = samples.NewDoubles(3)
+    ColorStats(copy, m1, s1)
+    ColorStats(reference, m2, s2)
+    for c in range(0, 3, 1) {
+        CloseTo(m1.At(c), m2.At(c), 0.02, "colour match aligns channel " + format.I32(c))
+    }
+    const curves = CatalogFind("color.curves").Create()
+    curves.Params().Texts().Set("hue-sat", "0,0;0.5,0.5;1,0")
+    const red = rasters.NewFloatImageFilled(2, 2, Decode(0.800000011920929), Decode(0.20000000298023224), Decode(0.20000000298023224), 1.0)
+    Apply(curves, red, NewFxContext(NewFxState()))
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 0.0
+    red.GetPixel(0, 0, &r, &g, &b, &a)
+    Check(numeric.Abs(values.Single(Encode(r) - Encode(g))) < 0.02, "hue vs saturation curve removes red saturation")
+    .Ok(true)
+}
+
+fn TestMixerBusesAutomationDuck() Result<bool, values.Fault> {
+    const p = NewProject()
+    const s = p.Sequence()
+    const e = NewEdits(p)
+    const got = MakeToneAt("voice.wav", 6.0, 1.0, 200.0) else fault { return .Err(fault) }
+    const got2 = Probe(UriOf(got)) else fault { return .Err(fault) }
+    const voice = got2.Clone()
+    const got3 = MakeWav("music.wav", 6.0, 440.0, 0.3) else fault { return .Err(fault) }
+    const got4 = Probe(UriOf(got3)) else fault { return .Err(fault) }
+    const music = got4.Clone()
+    p.Media().Add(voice.Clone())
+    p.Media().Add(music.Clone())
+    const a1 = s.TracksOf(TrackKind.Audio).At(0)
+    const a2 = s.TracksOf(TrackKind.Audio).At(1)
+    const vc = e.MakeMediaClips(voice, 0, i64.From(6) * S(), .None, .Some(a1.IdValue()))
+    const done = e.Place(vc, 0, false) else fault { return .Err(fault) }
+    discard done
+    const mc = e.MakeMediaClips(music, 0, i64.From(6) * S(), .None, .Some(a2.IdValue()))
+    const done2 = e.Place(mc, 0, false) else fault { return .Err(fault) }
+    discard done2
+    vc.At(0).SetRole("dialogue")
+    mc.At(0).SetRole("music")
+    const bus = NewBus("Music Bus")
+    bus.Volume().SetValue(-12.0)
+    s.Buses().Add(bus.Clone())
+    a2.SetBus(bus.IdValue())
+    a1.SetMuted(true)
+    var mixer = NewAudioMixer(p, s, 48000, false)
+    const buf = samples.NewSingles(48000 * 2)
+    mixer.Render(0, 48000, buf)
+    var rms = 0.0
+    for i in range(4800, 48000, 1) {
+        rms += values.Single(buf.At(i * 2) * buf.At(i * 2))
+    }
+    rms = numeric.Sqrt(rms / 43200.0)
+    CloseTo(sounds.GainToDb(rms / (0.3 / 1.4142135623730951)), -12.0, 0.3, "bus volume applies to routed tracks")
+    a1.SetMuted(false)
+    const vol = mc.At(0).Params().Ensure("volume", 0.0)
+    vol.SetKey(0, 0.0, keyframes.Interpolation.Linear)
+    vol.SetKey(i64.From(2) * S(), -20.0, keyframes.Interpolation.Linear)
+    mixer.Close()
+    mixer = NewAudioMixer(p, s, 48000, false)
+    a1.SetMuted(true)
+    mixer.Render(i64.From(2 * 48000 + 4800), 4800, buf)
+    rms = 0.0
+    for i in range(0, 4800, 1) {
+        rms += values.Single(buf.At(i * 2) * buf.At(i * 2))
+    }
+    rms = numeric.Sqrt(rms / 4800.0)
+    CloseTo(sounds.GainToDb(rms / (0.3 / 1.4142135623730951)), -32.0, 0.5, "volume automation keyframes shape the clip")
+    a1.SetMuted(false)
+    vol.Keys().Clear()
+    vol.SetValue(0.0)
+    const got5 = PlanDuck(p.Duplicate(), s.IdValue(), -15.0, NoProgress()) else fault { return .Err(fault) }
+    const plan = got5.Clone()
+    const keys = ApplyDuck(p, s, plan)
+    Check(keys > 4, "ducking writes volume keyframes (" + format.I32(keys) + ")")
+    const musicVol = values.ValueOr<keyframes.AnimatedValue>(s.Clip(mc.At(0).IdValue()).Params().Values().Get("volume"), keyframes.NoAnimatedValue())
+    if !values.EnvironmentText("MONTAGE_DEBUG_STAB").IsNone() {
+        for i in range(0, 30, 1) {
+            values.PrintError("duck " + values.Fixed(f64.From(i) / 10.0, 1) + " " + values.Fixed(musicVol.At(i64.From(values.MulI32(i, 100000000))), 2) + "\n")
+        }
+    }
+    Check(musicVol.At(i64.From(1050 * 1000000)) < -8.0 && musicVol.At(i64.From(500 * 1000000)) > -2.0, "music dips while the voice speaks")
+    .Ok(true)
+}
+
+fn TestSubtitlesTranscript() Result<bool, values.Fault> {
+    const srt = "1\n00:00:01,000 --> 00:00:02,500\nHello <i>there</i>\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\nwith two rows\n"
+    const got = SubtitlesParse(srt) else fault { return .Err(fault) }
+    const cues = got.Clone()
+    Check(cues.Size() == 2 && cues.At(0).Text() == "Hello there" && cues.At(0).Start() == S() && cues.At(0).End() == 2500000000, "SRT is parsed and tags removed")
+    const got2 = SubtitlesParse(ToVtt(cues)) else fault { return .Err(fault) }
+    const vtt = got2.Clone()
+    Check(vtt.Size() == 2 && vtt.At(1).Text() == "Second line\nwith two rows", "WebVTT round trip")
+    Check(strings.Contains(ToSrt(cues), "00:00:01,000 --> 00:00:02,500"), "SRT writer uses commas")
+    const p = NewProject()
+    const done = AddCues(p, cues, "Import") else fault { return .Err(fault) }
+    discard done
+    Check(SubtitlesAll(p.Sequence()).Size() == 2 && p.Sequence().TracksOf(TrackKind.Subtitle).Size() == 1, "captions become a subtitle track")
+    const r = NewRenderer(p, p.Sequence(), 0.25, false)
+    const img = r.Render(1500000000)
+    var white = 0
+    var y = 0
+    while y < img.Height() {
+        var x = 0
+        while x < img.Width() {
+            var rr = 0.0
+            var gg = 0.0
+            var bb = 0.0
+            var aa = 0.0
+            img.GetPixel(x, y, &rr, &gg, &bb, &aa)
+            if aa > 0.9 && rr > 0.9 {
+                white += 1
+            }
+            x += 1
+        }
+        y += 1
+    }
+    Check(white > 20, "captions burn into the picture")
+    const words = cells.Handles<Word>()
+    const text = cells.TextsOf(["This", "is", "a", "short", "test.", "Then", "another", "sentence", "follows", "here."])
+    for i in range(0, text.Size(), 1) {
+        words.Add(NewWord(text.At(i), i64.From(values.MulI32(i, 400000000)), i64.From(values.AddI32(values.MulI32(i, 400000000), 350000000))))
+    }
+    const made = ToCues(words, 20, 6000000000)
+    Check(made.Size() >= 2 && strings.StartsWith(made.At(0).Text(), "This is a short"), "transcript becomes readable captions")
+    const back = TranscriptParse(Serialize(words))
+    Check(back.Size() == 10 && back.At(4).Text() == "test.", "transcript is stored with timings")
+    const script = TestKitPath("fake-asr.sh")
+    const done2 = values.WriteFile(script, values.OctetsOfText("#!/bin/sh\necho hello world from the voice\n")) else fault { return .Err(fault) }
+    discard done2
+    discard gio.Chmod(script, 493)
+    const backend = NewCommandSpeechBackend(script + " {file} {language}")
+    const got3 = MakeToneAt("speech.wav", 6.0, 1.0, 200.0) else fault { return .Err(fault) }
+    const got4 = Transcribe(UriOf(got3), 0, i64.From(6) * S(), "en", backend.base, TestKitPath("asr"), NoProgress()) else fault { return .Err(fault) }
+    const spoken = got4.Clone()
+    Check(spoken.Size() >= 5 && spoken.At(0).Start() >= 800000000 && spoken.At(0).Start() < 1300000000, "speech segments are timed from the audio (" + format.I32(spoken.Size()) + " words, first at " + format.I64(spoken.At(0).Start() if spoken.Size() > 0 else -1) + ")")
+    .Ok(true)
+}
+
+fn TestReviewAndShared() Result<bool, values.Fault> {
+    const p = NewProject()
+    const c = NewReviewComment()
+    c.SetTime(i64.From(2) * S())
+    c.SetText("Trim this")
+    c.SetAuthor("Editor")
+    p.Sequence().Comments().Add(c.Clone())
+    const jsonValue = CommentsJson(p.Sequence())
+    const got = JsParse(jsonValue) else fault { return .Err(fault) }
+    const o = got.Clone()
+    const list = Objects(o, "comments")
+    const reply = jsondoc.NewObject()
+    reply.SetStringMember("author", "Client")
+    reply.SetStringMember("text", "Agreed")
+    reply.SetIntMember("created", 10)
+    const replies = jsondoc.NewArray()
+    replies.AddObjectElement(reply)
+    list.At(0).SetArrayMember("replies", replies)
+    list.At(0).SetBooleanMember("resolved", true)
+    const extra = jsondoc.NewObject()
+    extra.SetStringMember("id", "new1")
+    extra.SetIntMember("time", i64.From(5) * S())
+    extra.SetStringMember("text", "Colour is too warm")
+    extra.SetStringMember("author", "Client")
+    o.GetArrayMember("comments").AddObjectElement(extra)
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(o)
+    const got2 = ReviewMerge(p, p.Sequence(), JsWrite(node, false)) else fault { return .Err(fault) }
+    const n = got2
+    Check(n == 2 && p.Sequence().Comments().Size() == 2 && p.Sequence().Comments().At(0).Resolved() && p.Sequence().Comments().At(0).Replies().Size() == 1, "review replies and new comments merge back")
+    const html = Html(p.Sequence(), "review.mp4")
+    Check(strings.Contains(html, "<video") && strings.Contains(html, "Trim this") && strings.Contains(html, "Download Comments"), "review page carries the player and comments")
+    const file = platform.FileForPath(TestKitPath("shared/project.montage"))
+    discard values.MakeDirectories(TestKitPath("shared"))
+    const done = Save(p, file) else fault { return .Err(fault) }
+    discard done
+    const done2 = Acquire(file, p.Sequence().IdValue()) else fault { return .Err(fault) }
+    discard done2
+    Check(cells.IsText(Holder(file, p.Sequence().IdValue()), Me()), "sequence lock is taken")
+    const lockFile = platform.FileForPath(TestKitPath("shared/.project.montage.locks/" + p.Sequence().IdValue() + ".lock"))
+    const done3 = values.WriteFile(cells.OrEmpty(lockFile.GetPath()), values.OctetsOfText("someone@elsewhere\n")) else fault { return .Err(fault) }
+    discard done3
+    RefreshLocks(p, file)
+    const e = NewEdits(p)
+    const m = NewMediaItem()
+    m.SetUri("file:///x.webm")
+    m.SetDuration(i64.From(5) * S())
+    m.SetHasVideo(true)
+    p.Media().Add(m.Clone())
+    const clips = e.MakeMediaClips(m, 0, S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None)
+    p.Sequence().Clips().AddAll(clips)
+    var refused = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const done4 = e.Split(S() / 2, cells.Texts()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        break
+    }
+    match failure {
+        Some(err): {
+            refused = true
+        }
+        None: {}
+    }
+    Check(refused, "a sequence locked by someone else cannot be edited")
+    const got3 = Load(file) else fault { return .Err(fault) }
+    const theirs = got3.Clone()
+    theirs.Sequence().SetName("Their Edit")
+    const done4 = Save(theirs, file) else fault { return .Err(fault) }
+    discard done4
+    p.Sequence().SetName("Mine")
+    const got4 = MergeFromDisk(p, file) else fault { return .Err(fault) }
+    const merged = got4
+    Check(merged >= 1 && p.Sequence().Name() == "Their Edit", "saving takes the sequence edited by the lock holder")
+    .Ok(true)
+}
+
+fn TestSessionRecovery() Result<bool, values.Fault> {
+    unported("tests_features_test:441", "function GLib.Environment.set_variable")
+    const p = NewProject()
+    const s = NewSession(p)
+    p.Checkpoint("x")
+    p.Sequence().SetName("Unsaved Work")
+    p.Commit()
+    s.WriteRecovery()
+    const file = SessionRecoveryDir().GetChild(s.IdValue() + ".lock")
+    const done = values.WriteFile(cells.OrEmpty(file.GetPath()), values.OctetsOfText("999999")) else fault { return .Err(fault) }
+    discard done
+    const orphans = SessionOrphans()
+    var found = false
+    for o in orphans.Items() {
+        if cells.IsText(o.File().GetBasename(), s.IdValue() + ".montage") {
+            found = true
+        }
+    }
+    Check(found, "a crashed session leaves a recoverable project")
+    const other = NewSession(NewProject())
+    for o2 in orphans.Items() {
+        if cells.IsText(o2.File().GetBasename(), s.IdValue() + ".montage") {
+            const got = other.Recover(o2) else fault { return .Err(fault) }
+            const back = got.Clone()
+            Check(back.Sequence().Name() == "Unsaved Work", "recovery restores the unsaved edit")
+        }
+    }
+    const saved = platform.FileForPath(TestKitPath("versions/proj.montage"))
+    discard values.MakeDirectories(TestKitPath("versions"))
+    other.SetVersions(2)
+    for i in range(0, 4, 1) {
+        const done2 = other.Save(saved) else fault { return .Err(fault) }
+        discard done2
+        unported("tests_features_test:464", "function GLib.Thread.usleep")
+    }
+    var kept = 0
+    const got = platform.EnumerateChildren(saved.GetParent().GetChild("Montage Auto-Save"), true) else fault { return .Err(fault) }
+    const dir = got.Clone()
+    while !dir.NextFile().IsNull() {
+        kept += 1
+    }
+    Check(kept == 2, "earlier versions are kept and pruned (" + format.I32(kept) + ")")
+    .Ok(true)
+}
+
+fn TestQueue() Result<bool, values.Fault> {
+    const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
+    const uri = UriOf(got)
+    var m = NoMediaItem()
+    const got2 = WithMedia(uri, &m) else fault { return .Err(fault) }
+    const p = got2.Clone()
+    const e = NewEdits(p)
+    const done = e.Place(e.MakeMediaClips(m, 0, S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .Some(p.Sequence().TracksOf(TrackKind.Audio).At(0).IdValue())), 0, false) else fault { return .Err(fault) }
+    discard done
+    const queue = NewExportQueue()
+    const loop = unported("tests_features_test:479", "new GLib.MainLoop (GLib.MainLoop)")
+    const finished = values.NewIntVar(0)
+    const finished2 = finished.Clone()
+    discard queue.OnJobFinished(fn(j ExportJob, ok bool, err Option<String>) void capture($finished2, loop) {
+        if !ok {
+            values.PrintError("job failed: " + cells.OrEmpty(err) + "\n")
+        }
+        finished2.Set(finished2.Get() + 1)
+        if finished2.Get() == 3 {
+            unported("tests_features_test:483", "call GLib.MainLoop.quit on GLib.MainLoop")
+        }
+    })
+    const presets = cells.TextsOf(["webm-1080", "audio-flac", "seq-png"])
+    const names = cells.TextsOf(["q.webm", "q.flac", "q.png"])
+    for i in range(0, 3, 1) {
+        const st = NewExportSettings()
+        st.SetPreset(PresetsFind(presets.At(i)).Copy())
+        st.Preset().SetWidth(160)
+        st.Preset().SetHeight(90)
+        st.SetOutput(platform.FileForPath(TestKitPath(names.At(i))))
+        st.SetEnd(400000000)
+        queue.Add(NewExportJob(p.Duplicate(), st))
+    }
+    Check(queue.Pending() == 3, "three jobs wait in the queue")
+    discard sit.AddTimeoutSeconds(0, 120, fn() bool capture(loop) {
+        unported("tests_features_test:498", "call GLib.MainLoop.quit on GLib.MainLoop")
+        return false
+    })
+    unported("tests_features_test:501", "call GLib.MainLoop.run on GLib.MainLoop")
+    Check(finished.Get() == 3 && values.FileExists(TestKitPath("q.webm")) && values.FileExists(TestKitPath("q.flac")) && values.FileExists(TestKitPath("q_000009.png")), "the queue runs every job in turn")
+    const hdr = NewExportSettings()
+    hdr.SetPreset(PresetsFind("hdr10").Copy())
+    hdr.Preset().SetWidth(320)
+    hdr.Preset().SetHeight(180)
+    hdr.SetOutput(platform.FileForPath(TestKitPath("hdr.mp4")))
+    hdr.SetEnd(400000000)
+    const job = NewExportJob(p.Duplicate(), hdr)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done2 = job.RunSync() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const ffprobe = cells.Or(unported("tests_features_test:513", "function GLib.Environment.find_program_in_path"), "")
+        if ffprobe != "" {
+            var output Option<String> = .None
+            unported("tests_features_test:516", "function GLib.Process.spawn_command_line_sync")
+            Check(strings.Contains(cells.OrEmpty(output), "10le") && strings.Contains(cells.OrEmpty(output), "smpte2084") && strings.Contains(cells.OrEmpty(output), "bt2020"), "HDR10 export is 10 bit PQ Rec.2020 (" + cells.Strip(cells.OrEmpty(output)) + ")")
+        }
+        break
+    }
+    match failure {
+        Some(err): {
+            Check(false, "HDR export failed: " + err.Message)
+        }
+        None: {}
+    }
+    .Ok(true)
+}
+
+fn TestKeyframeLive() Result<bool, values.Fault> {
+    const sample = values.EnvironmentText("MONTAGE_KEYFRAME_SAMPLE")
+    if sample.IsNone() || !values.FileExists(cells.OrEmpty(sample)) || unported("tests_features_test:526", "function Gst.ElementFactory.find").IsNone() {
+        values.PrintError("keyframe sample not available, skipped\n")
+        return .Ok(true)
+    }
+    const copy = TestKitPath("live.keyframe")
+    const src = platform.FileForPath(cells.OrEmpty(sample))
+    const got = platform.CopyFile(src, platform.FileForPath(copy), 1) else fault { return .Err(fault) }
+    const p = NewProject()
+    p.Sequence().SetWidth(320)
+    p.Sequence().SetHeight(180)
+    const got2 = Probe(UriOf(copy)) else fault { return .Err(fault) }
+    const m = got2.Clone()
+    Check(m.HasVideo() && m.Duration() > 0, "a Keyframe project probes as live video (" + Clock(m.Duration()) + ")")
+    p.Media().Add(m.Clone())
+    const e = NewEdits(p)
+    const done = e.Place(e.MakeMediaClips(m, 0, m.Duration(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None), 0, false) else fault { return .Err(fault) }
+    discard done
+    const r = NewRenderer(p, p.Sequence(), 1.0, false)
+    const img = r.Render(m.Duration() / 2)
+    var sum = 0.0
+    var y = 0
+    while y < img.Height() {
+        var x = 0
+        while x < img.Width() {
+            var rr = 0.0
+            var gg = 0.0
+            var bb = 0.0
+            var aa = 0.0
+            img.GetPixel(x, y, &rr, &gg, &bb, &aa)
+            sum += aa
+            x += 4
+        }
+        y += 4
+    }
+    Check(sum > 100.0, "the composition renders through keyframedec without an intermediate file")
+    SavePng(img, "keyframe-live.png")
+    const sig1 = r.Signature(m.Duration() / 2)
+    unported("tests_features_test:552", "function GLib.Thread.usleep")
+    const f = platform.FileForPath(copy)
+    var data = values.NoOctets()
+    const got3 = f.LoadContents() else fault { return .Err(fault) }
+    data = got3
+    const got4 = f.ReplaceContents(data) else fault { return .Err(fault) }
+    Check(r.Signature(m.Duration() / 2) != sig1, "saving the composition invalidates cached frames")
+    .Ok(true)
+}
+
+fn TestBench4k() Result<bool, values.Fault> {
+    if values.EnvironmentText("MONTAGE_BENCH").IsNone() return .Ok(true)
+    const file = TestKitPath("uhd.webm")
+    if !values.FileExists(file) {
+        const pl = unported("tests_features_test:564", "cast from Gst.Element? to Gst.Pipeline")
+        unported("tests_features_test:565", "call Gst.Element.set_state on Gst.Pipeline")
+        unported("tests_features_test:566", "call Gst.Bus.timed_pop_filtered on Gst.Bus")
+        unported("tests_features_test:567", "call Gst.Element.set_state on Gst.Pipeline")
+    }
+    var m = NoMediaItem()
+    const got = WithMedia(UriOf(file), &m) else fault { return .Err(fault) }
+    const p = got.Clone()
+    p.Sequence().SetWidth(3840)
+    p.Sequence().SetHeight(2160)
+    const e = NewEdits(p)
+    const done = e.Place(e.MakeMediaClips(m, 0, i64.From(3) * S(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None), 0, false) else fault { return .Err(fault) }
+    discard done
+    const proxy = TestKitPath("uhd-proxy.mkv")
+    const pm = NewProxyManager(p)
+    const t0 = values.MonotonicMicros()
+    const done2 = pm.Generate(m.Uri(), proxy, 960, 540, 25, 1, false, m.Duration(), m.IdValue()) else fault { return .Err(fault) }
+    discard done2
+    const proxySeconds = values.RealOfI64(values.MonotonicMicros() - t0) / 1e6
+    for useValue in values.FlagsOf([false, true]).Items() {
+        if useValue {
+            m.SetProxyUri(UriOf(proxy))
+            m.SetProxyState("ready")
+        }
+        const r = NewRenderer(p, p.Sequence(), 0.25, useValue)
+        const start = values.MonotonicMicros()
+        for i in range(0, 50, 1) {
+            discard r.Render(i64.From(values.MulI32(i, 40000000)))
+        }
+        const fps = 50.0 / (values.RealOfI64(values.MonotonicMicros() - start) / 1e6)
+        values.PrintError("bench 4K preview at quarter size, " + ("proxy" if useValue else "original") + ": " + values.Fixed(fps, 1) + " fps\n")
+        if useValue {
+            Check(fps >= 25.0, "4K timeline plays in real time through the proxy (" + values.Fixed(fps, 1) + " fps)")
+        }
+        r.Close()
+    }
+    values.PrintError("bench proxy generation for 3 s of 4K: " + values.Fixed(proxySeconds, 1) + " s\n")
+    .Ok(true)
+}
+
+fn Main(args cells.List<String>) i32 {
+    TestKitInit(args)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = TestProxyAndPrerender() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = TestSceneSyncStabilizeTrack() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = TestMulticamSpeedAdjustment() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = TestColorMatchAndHue() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        const done5 = TestMixerBusesAutomationDuck() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done5
+        const done6 = TestSubtitlesTranscript() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done6
+        const done7 = TestReviewAndShared() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done7
+        const done8 = TestSessionRecovery() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done8
+        const done9 = TestQueue() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done9
+        const done10 = TestKeyframeLive() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done10
+        const done11 = TestBench4k() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done11
+        break
+    }
+    match failure {
+        Some(e): {
+            Check(false, "unexpected error: " + e.Message)
+        }
+        None: {}
+    }
+    return Finish("features")
+}

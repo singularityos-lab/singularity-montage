@@ -1,0 +1,57 @@
+package montage
+
+import sinty.i18n
+import sinty.media
+import sinty.values
+
+/// A pipeline that stops when its last holder goes.
+struct runningPipeline {
+    Pipeline media.Element
+
+    fn drop(&self) void { discard self.Pipeline.SetState(.Null) }
+}
+
+fn runPipeline($made media.Element) runningPipeline { runningPipeline { Pipeline = made } }
+
+/// Builds a pipeline from a gst-launch description.
+fn pipelineFrom(description String) Result<media.Element, values.Fault> {
+    match media.ParsePipeline(description) {
+        Ok(made): .Ok($made)
+        Err(reason): .Err(values.NewFault("Gst.ParseError", reason))
+    }
+}
+
+/// An element a pipeline was built with.
+fn partOf(whole media.Element, name String) Result<media.Element, values.Fault> {
+    const found = whole.Find(name) else { return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.Fill1(i18n.TrIn("singularity-montage", "GStreamer is missing %s."), name))) }
+    .Ok($found)
+}
+
+/// The error a pipeline has reported so far.
+fn reportedProblem(whole media.Element) Option<String> {
+    const bus = whole.Bus() else { return .None }
+    while true {
+        const message = bus.Pop(0) else { return .None }
+        if message.Kind() == .Error return .Some(message.Problem().Text)
+    }
+    .None
+}
+
+/// Waits for a pipeline to have its first data ready; an error it reports comes back.
+fn waitReady(whole media.Element, limit i64) Result<bool, values.Fault> {
+    const bus = whole.Bus() else { return .Ok(false) }
+    const deadline = values.MonotonicMicros() + limit
+    while values.MonotonicMicros() < deadline {
+        const message = bus.Pop(100000000) else { continue }
+        if message.Kind() == .Error return .Err(values.NewFault("Gst.CoreError", message.Problem().Text))
+        if message.Kind() == .AsyncDone return .Ok(true)
+    }
+    .Ok(false)
+}
+
+/// The most times an element waits for its data to be read, in the numbers of GStreamer seeks.
+fn flushingSeek() i32 { 1 }
+
+fn accurateSeek() i32 { 2 }
+
+fn keyframeSeek() i32 { 4 | 32 }

@@ -1,0 +1,1357 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+fn InterchangeFormatsRead(name String, data values.Octets, file platform.File) Result<Project, values.Fault> {
+    const text = data.Text()
+    if strings.EndsWith(name, ".edl") {
+        const got = EdlRead(text, file) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if strings.EndsWith(name, ".fcpxml") {
+        const got = FcpXmlRead(text, file) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if strings.EndsWith(name, ".fcpxmld") {
+        return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-montage", "Open the Info.fcpxml file inside the bundle.")))
+    }
+    if strings.EndsWith(name, ".prproj") {
+        const got = PremiereRead(data, file) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if strings.EndsWith(name, ".aaf") {
+        const got = AafRead(data, file) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if strings.EndsWith(name, ".kdenlive") || strings.EndsWith(name, ".mlt") {
+        const got = MltRead(text, file) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if strings.EndsWith(name, ".xml") {
+        if strings.Contains(text, "<fcpxml") {
+            const got = FcpXmlRead(text, file) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if strings.Contains(text, "<mlt") {
+            const got = MltRead(text, file) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = Fcp7Read(text, file) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-montage", "This timeline format is not supported.")))
+}
+
+fn FindOrAdd(p Project, location String, name String, fallbackDuration i64, origin platform.File) MediaItem {
+    var uri = strings.Copy(location)
+    if location == "" && name != "" {
+        for m in p.Media().Items() {
+            if m.Name() == name return m.Clone()
+        }
+        if !origin.IsNull() {
+            const sibling = origin.GetParent().GetChild(name)
+            if sibling.QueryExists() {
+                uri = sibling.GetUri()
+            }
+        }
+    }
+    if uri != "" && platform.UriPeekScheme(uri).IsNone() {
+        const baseDir = origin.GetParent() if !origin.IsNull() else platform.NoFile()
+        uri = platform.FileForPath(uri).GetUri() if strings.StartsWith(uri, "/") || baseDir.IsNull() else baseDir.ResolveRelativePath(uri).GetUri()
+    }
+    if uri == "" {
+        uri = "file:///missing/" + platform.UriEscape(strings.Copy(name) if name != "" else "media", "", true)
+    }
+    const existing = p.MediaByUri(uri)
+    if !existing.IsNull() return existing
+    var m = NoMediaItem()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = Probe(uri) else fault {
+            failure = .Some(fault)
+            break
+        }
+        m = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            m = NewMediaItem()
+            m.SetUri(strings.Copy(uri))
+            m.SetName(strings.Copy(name) if name != "" else cells.Or(platform.FileForUri(uri).GetBasename(), "media"))
+            m.SetDuration(fallbackDuration if fallbackDuration > 0 else i64.From(3600) * Second())
+            m.SetHasVideo(true)
+            m.SetHasAudio(true)
+            m.SetWidth(1920)
+            m.SetHeight(1080)
+        }
+        None: {}
+    }
+    if name != "" && m.Name() != name {
+        m.Metadata().Set("source name", strings.Copy(name))
+    }
+    p.Media().Add(m.Clone())
+    return m
+}
+
+fn EmptyProject(name String) Project {
+    const p = NewProject()
+    p.Sequences().Clear()
+    const s = NewSequence(name)
+    p.Sequences().Add(s.Clone())
+    p.SetActive(s.IdValue())
+    return p
+}
+
+fn EnsureTrack(s Sequence, kind TrackKind, index i32) Track {
+    var list = s.TracksOf(kind)
+    while list.Size() <= index {
+        const t = NewTrack(("A" if kind == TrackKind.Audio else "V") + format.I32(list.Size() + 1), kind)
+        if kind == TrackKind.Audio {
+            s.Tracks().Add(t.Clone())
+        } else {
+            var at = 0
+            for i in range(0, s.Tracks().Size(), 1) {
+                if s.Tracks().At(i).Kind() == TrackKind.Video {
+                    at = i + 1
+                }
+            }
+            s.Tracks().Insert(at, t.Clone())
+        }
+        list = s.TracksOf(kind)
+    }
+    return list.At(index)
+}
+
+fn Attr(n xmldoc.Node, name String) Option<String> {
+    return n.Prop(name)
+}
+
+fn Child(n xmldoc.Node, name String) xmldoc.Node {
+    if n.IsNull() return xmldoc.NoNode()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn Children(n xmldoc.Node, name String) cells.List<xmldoc.Node> {
+    const r = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    if n.IsNull() return r
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && (name == "*" || c.Name() == name) {
+            r.Add(c)
+        }
+        c = c.Next()
+    }
+    return r
+}
+
+fn Text(n xmldoc.Node, name String, fallback String) String {
+    const c = Child(n, name)
+    if c.IsNull() return strings.Copy(fallback)
+    return cells.Strip(c.Content())
+}
+
+fn ParseXml(text String) Result<xmldoc.Document, values.Fault> {
+    const doc = xmldoc.Parse(text, (xmldoc.NoNet() | xmldoc.NoBlanks()) | xmldoc.NoEntities())
+    if doc.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "Couldn't read the XML document.")))
+    }
+    return .Ok(doc)
+}
+
+fn Esc(s String) String {
+    return cells.EscapeMarkup(s)
+}
+
+fn Tidy(s Sequence) void {
+    if s.TracksOf(TrackKind.Video).Size() == 0 {
+        s.Tracks().Insert(0, NewTrack("V1", TrackKind.Video))
+    }
+    if s.TracksOf(TrackKind.Audio).Size() == 0 {
+        s.Tracks().Add(NewTrack("A1", TrackKind.Audio))
+    }
+}
+
+fn LinkPairs(s Sequence) void {
+    for v in s.Clips().Items() {
+        const vt = s.Track(v.Track())
+        if vt.IsNull() || vt.Kind() != TrackKind.Video || v.Link() != "" || v.Media() == "" continue
+        for a in s.Clips().Items() {
+            const at = s.Track(a.Track())
+            if at.IsNull() || at.Kind() != TrackKind.Audio || a.Link() != "" continue
+            if a.Media() == v.Media() && a.Position() == v.Position() && a.Duration() == v.Duration() && a.InPoint() == v.InPoint() {
+                const id = NewId()
+                v.SetLink(strings.Copy(id))
+                a.SetLink(strings.Copy(id))
+                break
+            }
+        }
+    }
+}
+
+fn EdlWrite(p Project, s Sequence) String {
+    const fps = Nominal(s.FpsN(), s.FpsD())
+    const sb = cells.NewWriter()
+    sb.Append("TITLE: " + cells.Substring(values.Up(s.Name()), 0, numeric.MinInt(70, cells.Length(s.Name()))) + "\n")
+    sb.Append("FCM: NON-DROP FRAME\n\n")
+    var n = 1
+    const baseTc = i64.From(3600) * Second()
+    const tracks = cells.Handles<Track>()
+    for t in s.Tracks().Items() {
+        if t.Kind() != TrackKind.Subtitle {
+            tracks.Add(t.Clone())
+        }
+    }
+    var vindex = 0
+    var aindex = 0
+    for t2 in tracks.Items() {
+        var trackCode Option<String> = .None
+        if t2.Kind() == TrackKind.Video {
+            const before = vindex
+            vindex += 1
+            trackCode = .Some("V") if before == 0 else .Some("V" + format.I32(vindex))
+        } else {
+            const before = aindex
+            aindex += 1
+            trackCode = .Some("A") if before == 0 else .Some("A" + format.I32(aindex))
+        }
+        var prev = NoClip()
+        for c in s.OnTrack(t2.IdValue()).Items() {
+            const m = p.FindMedia(c.Media())
+            const clipname = p.ClipLabel(c)
+            const reel = ReelOf(m, c)
+            const tr = s.TransitionBetween(prev.IdValue(), c.IdValue()) if !prev.IsNull() else NoTransition()
+            const srcIn = c.InPoint()
+            const srcOut = c.InPoint() + c.SourceSpan()
+            if !tr.IsNull() && (tr.Kind() == "dissolve" || tr.Kind() == "additive" || tr.Kind() == "constant-gain" || tr.Kind() == "wipe") {
+                const start = tr.StartAt(c.Position())
+                const lead = c.Position() - start
+                sb.Append(values.PadZero(format.I32(n), 3) + "  " + values.PadRight(ReelOf(p.FindMedia(prev.Media()), prev), 8) + " " + values.PadRight(cells.OrEmpty(trackCode), 5) + " C        " + Format(prev.InPoint() + prev.SourceSpan() - lead, s.FpsN(), s.FpsD()) + " " + Format(prev.InPoint() + prev.SourceSpan() - lead, s.FpsN(), s.FpsD()) + " " + Format(baseTc + start, s.FpsN(), s.FpsD()) + " " + Format(baseTc + start, s.FpsN(), s.FpsD()) + "\n")
+                const code = "W001" if tr.Kind() == "wipe" else "D   "
+                sb.Append(values.PadZero(format.I32(n), 3) + "  " + values.PadRight(reel, 8) + " " + values.PadRight(cells.OrEmpty(trackCode), 5) + " " + code + " " + values.PadZero(format.I32(values.IntOfI64(ToFrames(tr.Duration(), s.FpsN(), s.FpsD()))), 3) + " " + Format(srcIn - lead, s.FpsN(), s.FpsD()) + " " + Format(srcOut, s.FpsN(), s.FpsD()) + " " + Format(baseTc + start, s.FpsN(), s.FpsD()) + " " + Format(baseTc + c.End(), s.FpsN(), s.FpsD()) + "\n")
+            } else {
+                var recEnd = c.End()
+                for o in s.OnTrack(t2.IdValue()).Items() {
+                    const nt = s.TransitionBetween(c.IdValue(), o.IdValue())
+                    if !nt.IsNull() && (nt.Kind() == "dissolve" || nt.Kind() == "additive" || nt.Kind() == "constant-gain" || nt.Kind() == "wipe") {
+                        recEnd = values.MinLong(recEnd, nt.StartAt(c.End()))
+                    }
+                }
+                sb.Append(values.PadZero(format.I32(n), 3) + "  " + values.PadRight(reel, 8) + " " + values.PadRight(cells.OrEmpty(trackCode), 5) + " C        " + Format(srcIn, s.FpsN(), s.FpsD()) + " " + Format(srcIn + (recEnd - c.Position()), s.FpsN(), s.FpsD()) + " " + Format(baseTc + c.Position(), s.FpsN(), s.FpsD()) + " " + Format(baseTc + recEnd, s.FpsN(), s.FpsD()) + "\n")
+            }
+            if c.SpeedChanged() {
+                const speed = c.Params().GetValue("speed", c.InPoint(), 100.0) / 100.0 * f64.From(-1 if c.Reverse() else 1)
+                sb.Append("M2   " + values.PadRight(reel, 8) + " " + values.PadZero(values.Fixed(speed * f64.From(fps), 1), 6) + " " + Format(srcIn, s.FpsN(), s.FpsD()) + "\n")
+            }
+            const dissolve = !tr.IsNull() && (tr.Kind() == "dissolve" || tr.Kind() == "additive" || tr.Kind() == "constant-gain" || tr.Kind() == "wipe")
+            if dissolve {
+                const pm = p.FindMedia(prev.Media())
+                sb.Append("* FROM CLIP NAME: " + p.ClipLabel(prev) + "\n")
+                if !pm.IsNull() && pm.Kind() == "file" {
+                    sb.Append("* FROM CLIP: " + pm.Uri() + "\n")
+                }
+                sb.Append("* TO CLIP NAME: " + clipname + "\n")
+                if !m.IsNull() && m.Kind() == "file" {
+                    sb.Append("* TO CLIP: " + m.Uri() + "\n")
+                }
+            } else {
+                sb.Append("* FROM CLIP NAME: " + clipname + "\n")
+                if !m.IsNull() && m.Kind() == "file" {
+                    sb.Append("* SOURCE FILE: " + cells.Or(platform.FileForUri(m.Uri()).GetPath(), m.Uri()) + "\n")
+                }
+            }
+            for e in c.Effects().Items() {
+                if e.Type() == "color.lut" && e.Params().Text("file", "") != "" {
+                    sb.Append("* ASC_SAT 1.0\n* LUT: " + e.Params().Text("file", "") + "\n")
+                }
+            }
+            sb.Append("\n")
+            n += 1
+            prev = c.Clone()
+        }
+    }
+    for mk in s.Markers().Items() {
+        sb.Append("* LOC: " + Format(baseTc + mk.Time(), s.FpsN(), s.FpsD()) + " " + ("YELLOW" if mk.Kind() == "chapter" else "RED") + " " + values.Replaced(mk.Name(), "\n", " ") + "\n")
+    }
+    return sb.Text()
+}
+
+fn ReelOf(m MediaItem, c Clip) String {
+    if c.Kind() == ClipKind.Color || c.Kind() == ClipKind.Title return "BL"
+    if m.IsNull() return "AX"
+    if m.Metadata().Has("reel") return cells.Substring(values.Up(cells.OrEmpty(m.Metadata().Get("reel"))), 0, numeric.MinInt(8, cells.Length(cells.OrEmpty(m.Metadata().Get("reel")))))
+    return "AX"
+}
+
+fn EdlRead(text String, origin platform.File) Result<Project, values.Fault> {
+    const p = EmptyProject(i18n.TrIn("singularity-montage", "EDL Timeline"))
+    const s = p.Sequence()
+    s.SetFpsN(25)
+    var baseTc i64 = -1
+    var pendingName Option<String> = .None
+    var pendingFile Option<String> = .None
+    const events = cells.Texts()
+    const lines = cells.Split(values.Replaced(text, "\r", ""), "\n", 0)
+    for raw in lines.Items() {
+        const line = cells.Strip(raw)
+        if strings.StartsWith(line, "FCM:") && strings.Contains(line, "DROP") && !strings.Contains(line, "NON") {
+            s.SetFpsN(30000)
+            s.SetFpsD(1001)
+        }
+        if strings.StartsWith(line, "TITLE:") {
+            s.SetName(cells.Strip(cells.Substring(line, 6, -1)))
+        }
+    }
+    for raw2 in lines.Items() {
+        const line = cells.Strip(raw2)
+        if line == "" || strings.StartsWith(line, "TITLE:") || strings.StartsWith(line, "FCM:") continue
+        events.Add(strings.Copy(line))
+    }
+    var last = NoClip()
+    var lastCutOfDissolve = NoClip()
+    var lastTransition = false
+    var toSection = false
+    var parts = cells.Texts()
+    for line in events.Items() {
+        if strings.StartsWith(line, "*") {
+            var body = cells.Strip(cells.Substring(line, 1, -1))
+            if strings.StartsWith(body, "TO CLIP NAME:") || strings.StartsWith(body, "TO CLIP:") {
+                toSection = true
+            }
+            if lastTransition && !toSection && (strings.StartsWith(body, "FROM CLIP") || strings.StartsWith(body, "SOURCE FILE")) continue
+            if strings.StartsWith(body, "TO CLIP NAME:") {
+                body = "FROM CLIP NAME:" + cells.Substring(body, 13, -1)
+            } else {
+                if strings.StartsWith(body, "TO CLIP:") {
+                    body = "FROM CLIP:" + cells.Substring(body, 8, -1)
+                }
+            }
+            if strings.StartsWith(body, "FROM CLIP NAME:") {
+                pendingName = .Some(cells.Strip(cells.Substring(body, 15, -1)))
+                if !last.IsNull() && last.Media() != "" {
+                    const m = p.FindMedia(last.Media())
+                    if !m.IsNull() && strings.StartsWith(m.Uri(), "file:///missing/") {
+                        const better = FindOrAdd(p, "", cells.OrEmpty(pendingName), m.Duration(), origin)
+                        if !better.Same(m) {
+                            for c in s.Clips().Items() {
+                                if c.Media() == m.IdValue() {
+                                    c.SetMedia(better.IdValue())
+                                }
+                            }
+                            discard p.Media().Remove(m)
+                        }
+                    }
+                }
+            } else {
+                if strings.StartsWith(body, "SOURCE FILE:") || strings.StartsWith(body, "FROM CLIP:") {
+                    pendingFile = .Some(cells.Strip(cells.Substring(body, cells.IndexOf(body, ":", 0) + 1, -1)))
+                    if !last.IsNull() {
+                        const m = p.FindMedia(last.Media())
+                        const better = FindOrAdd(p, cells.OrEmpty(pendingFile), cells.Or(pendingName, ""), m.Duration() if !m.IsNull() else 0, origin)
+                        if !m.IsNull() && !better.Same(m) {
+                            for c in s.Clips().Items() {
+                                if c.Media() == m.IdValue() {
+                                    c.SetMedia(better.IdValue())
+                                }
+                            }
+                            var used = false
+                            for c2 in s.Clips().Items() {
+                                if c2.Media() == m.IdValue() {
+                                    used = true
+                                }
+                            }
+                            if !used {
+                                discard p.Media().Remove(m)
+                            }
+                        }
+                    }
+                } else {
+                    if strings.StartsWith(body, "LOC:") {
+                        const loc = cells.Split(cells.Strip(cells.Substring(body, 4, -1)), " ", 3)
+                        if loc.Size() >= 1 {
+                            const got = TcParse(loc.At(0), s.FpsN(), s.FpsD()) else fault { return .Err(fault) }
+                            const t = got
+                            const mk = NewMarker(values.MaxLong(0, t - values.MaxLong(0, baseTc)), loc.At(2) if loc.Size() >= 3 else "")
+                            if loc.Size() >= 2 && loc.At(1) == "YELLOW" {
+                                mk.SetKind("chapter")
+                            }
+                            s.Markers().Add(mk.Clone())
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        if strings.StartsWith(line, "M2") {
+            const f = Split(line)
+            if f.Size() >= 3 && !last.IsNull() {
+                const speed = values.ParseReal(f.At(2)) / f64.From(Nominal(s.FpsN(), s.FpsD()))
+                last.SetReverse(speed < 0.0)
+                last.Params().Ensure("speed", 100.0).SetValue(numeric.Abs(speed) * 100.0)
+            }
+            continue
+        }
+        parts = Split(line)
+        if parts.Size() < 8 || numeric.ParseInt(parts.At(0)) <= 0 continue
+        var k = 3
+        const kind = parts.At(k)
+        var durFrames = 0
+        if kind == "D" || strings.StartsWith(kind, "W") || kind == "K" {
+            durFrames = numeric.ParseInt(parts.At(k + 1))
+            k += 2
+        } else {
+            k += 1
+        }
+        if parts.Size() < k + 4 continue
+        const got = TcParse(parts.At(k), s.FpsN(), s.FpsD()) else fault { return .Err(fault) }
+        const srcIn = got
+        const got2 = TcParse(parts.At(k + 1), s.FpsN(), s.FpsD()) else fault { return .Err(fault) }
+        const srcOut = got2
+        const got3 = TcParse(parts.At(k + 2), s.FpsN(), s.FpsD()) else fault { return .Err(fault) }
+        const recIn = got3
+        const got4 = TcParse(parts.At(k + 3), s.FpsN(), s.FpsD()) else fault { return .Err(fault) }
+        const recOut = got4
+        if baseTc < 0 {
+            baseTc = i64.From(3600) * Second() if recIn >= i64.From(3600) * Second() else 0
+        }
+        const track = parts.At(2)
+        const audio = strings.StartsWith(track, "A") && !strings.Contains(track, "V")
+        var index = 0
+        const digits = cells.Substring(track, 1, -1)
+        if cells.Length(digits) > 0 && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(digits, 0)))) {
+            index = numeric.MaxInt(0, numeric.ParseInt(digits) - 1)
+        }
+        const t = EnsureTrack(s, TrackKind.Audio if audio else TrackKind.Video, index)
+        if recOut <= recIn {
+            lastCutOfDissolve = NoClip()
+            continue
+        }
+        const reel = parts.At(1)
+        const c = NewClip()
+        c.SetTrack(t.IdValue())
+        c.SetPosition(recIn - baseTc)
+        c.SetInPoint(srcIn)
+        c.SetDuration(recOut - recIn)
+        if reel == "BL" || reel == "BLACK" {
+            c.SetKind(ClipKind.Color)
+            c.SetColor("#000000ff")
+            c.SetInPoint(0)
+        } else {
+            const m = FindOrAdd(p, "", reel, srcOut, origin)
+            m.Metadata().Set("reel", strings.Copy(reel))
+            c.SetMedia(m.IdValue())
+        }
+        if durFrames > 0 {
+            const d = FromFrames(i64.From(durFrames), s.FpsN(), s.FpsD())
+            var previous = NoClip()
+            for o in s.OnTrack(t.IdValue()).Items() {
+                if o.End() <= c.Position() + 1 && (previous.IsNull() || o.End() > previous.End()) {
+                    previous = o.Clone()
+                }
+            }
+            if !previous.IsNull() && previous.End() > c.Position() {
+                previous.SetDuration(c.Position() - previous.Position())
+            }
+            if !previous.IsNull() && previous.Duration() <= 0 {
+                discard s.Clips().Remove(previous)
+                previous = NoClip()
+            }
+            if !previous.IsNull() {
+                const tr = NewTransition()
+                tr.SetTrack(t.IdValue())
+                tr.SetFromClip(previous.IdValue())
+                tr.SetToClip(c.IdValue())
+                tr.SetDuration(d)
+                tr.SetAlign(1)
+                tr.SetKind("wipe" if strings.StartsWith(kind, "W") else "dissolve")
+                s.Transitions().Add(tr.Clone())
+            }
+        }
+        s.Clips().Add(c.Clone())
+        last = c.Clone()
+        lastTransition = durFrames > 0
+        toSection = false
+        pendingName = .None
+        pendingFile = .None
+    }
+    Tidy(s)
+    const empty = cells.Handles<Clip>()
+    for c in s.Clips().Items() {
+        if c.Duration() <= 0 {
+            empty.Add(c.Clone())
+        }
+    }
+    for c2 in empty.Items() {
+        discard s.Clips().Remove(c2)
+    }
+    LinkPairs(s)
+    return .Ok(p)
+}
+
+fn Split(line String) cells.List<String> {
+    const r = cells.Texts()
+    for part in values.SplitSet(line, " \t").Items() {
+        if part != "" {
+            r.Add(strings.Copy(part))
+        }
+    }
+    return r
+}
+
+fn Fcp7Write(p Project, s Sequence) String {
+    const timebase = Nominal(s.FpsN(), s.FpsD())
+    const ntsc = s.FpsD() == 1001
+    const sb = cells.NewWriter()
+    sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE xmeml>\n<xmeml version=\"5\">\n")
+    sb.Append("<sequence id=\"" + s.IdValue() + "\">\n<name>" + Esc(s.Name()) + "</name>\n<duration>" + format.I64(ToFrames(s.Duration(), s.FpsN(), s.FpsD())) + "</duration>\n")
+    const rate = "<rate><timebase>" + format.I32(timebase) + "</timebase><ntsc>" + ("TRUE" if ntsc else "FALSE") + "</ntsc></rate>"
+    sb.Append(rate + ("\n<media>\n<video>\n<format><samplecharacteristics>" + rate + "<width>" + format.I32(s.Width()) + "</width><height>" + format.I32(s.Height()) + "</height></samplecharacteristics></format>\n"))
+    const writtenFiles = cells.TextSet()
+    for t in s.TracksOf(TrackKind.Video).Items() {
+        Fcp7WriteTrack(sb, p, s, t, rate, writtenFiles)
+    }
+    sb.Append("</video>\n<audio>\n")
+    for t2 in s.TracksOf(TrackKind.Audio).Items() {
+        Fcp7WriteTrack(sb, p, s, t2, rate, writtenFiles)
+    }
+    sb.Append("</audio>\n</media>\n")
+    for m in s.Markers().Items() {
+        const f = ToFrames(m.Time(), s.FpsN(), s.FpsD())
+        sb.Append("<marker><name>" + Esc(m.Name()) + "</name><comment>" + Esc(m.Comment()) + "</comment><in>" + format.I64(f) + "</in><out>-1</out></marker>\n")
+    }
+    sb.Append("</sequence>\n</xmeml>\n")
+    return sb.Text()
+}
+
+fn Fcp7WriteTrack(sb cells.Writer, p Project, s Sequence, t Track, rate String, files cells.Set<String>) void {
+    sb.Append("<track>\n")
+    if t.Locked() {
+        sb.Append("<locked>TRUE</locked>\n")
+    }
+    sb.Append("<enabled>" + ("TRUE" if (!t.Muted() if t.Kind() == TrackKind.Audio else t.Visible()) else "FALSE") + "</enabled>\n")
+    var prev = NoClip()
+    for c in s.OnTrack(t.IdValue()).Items() {
+        const tr = s.TransitionBetween(prev.IdValue(), c.IdValue()) if !prev.IsNull() else NoTransition()
+        if !tr.IsNull() {
+            const start = tr.StartAt(c.Position())
+            sb.Append("<transitionitem>" + rate + "<start>" + format.I64(ToFrames(start, s.FpsN(), s.FpsD())) + "</start><end>" + format.I64(ToFrames(start + tr.Duration(), s.FpsN(), s.FpsD())) + "</end><alignment>" + ("center" if tr.Align() == 0 else ("end-black" if tr.Align() < 0 else "start-black")) + "</alignment><effect><name>" + ("Cross Dissolve" if tr.Kind() == "dissolve" else tr.Kind()) + "</name><effectid>" + ("Cross Dissolve" if tr.Kind() == "dissolve" else tr.Kind()) + "</effectid><effectcategory>Dissolve</effectcategory><effecttype>transition</effecttype><mediatype>" + ("audio" if t.Kind() == TrackKind.Audio else "video") + "</mediatype></effect></transitionitem>\n")
+        }
+        const m = p.FindMedia(c.Media())
+        const inF = ToFrames(c.InPoint(), s.FpsN(), s.FpsD())
+        sb.Append("<clipitem id=\"" + c.IdValue() + "\">\n<name>" + Esc(p.ClipLabel(c)) + "</name>\n<enabled>" + ("TRUE" if c.Enabled() else "FALSE") + "</enabled>\n" + rate + "\n")
+        sb.Append("<start>" + format.I64(ToFrames(c.Position(), s.FpsN(), s.FpsD())) + "</start><end>" + format.I64(ToFrames(c.End(), s.FpsN(), s.FpsD())) + "</end><in>" + format.I64(inF) + "</in><out>" + format.I64(inF + ToFrames(c.SourceSpan(), s.FpsN(), s.FpsD())) + "</out>\n")
+        if !m.IsNull() && m.Kind() == "file" {
+            if files.Add(m.IdValue()) {
+                sb.Append("<file id=\"file-" + m.IdValue() + "\"><name>" + Esc(m.Name()) + "</name><pathurl>" + Esc(m.Uri()) + "</pathurl>" + rate + "<duration>" + format.I64(ToFrames(m.Duration(), s.FpsN(), s.FpsD())) + "</duration><media>" + ("<video><samplecharacteristics><width>" + format.I32(m.Width()) + "</width><height>" + format.I32(m.Height()) + "</height></samplecharacteristics></video>" if m.HasVideo() else "") + ("<audio><channelcount>" + format.I32(m.Channels()) + "</channelcount></audio>" if m.HasAudio() else "") + "</media></file>\n")
+            } else {
+                sb.Append("<file id=\"file-" + m.IdValue() + "\"/>\n")
+            }
+        }
+        if c.SpeedChanged() {
+            const speed = c.Params().GetValue("speed", c.InPoint(), 100.0) * f64.From(-1 if c.Reverse() else 1)
+            sb.Append("<filter><effect><name>Time Remap</name><effectid>timeremap</effectid><parameter><parameterid>speed</parameterid><value>" + values.General(numeric.Abs(speed), 6) + "</value></parameter><parameter><parameterid>reverse</parameterid><value>" + ("TRUE" if c.Reverse() else "FALSE") + "</value></parameter></effect></filter>\n")
+        }
+        if c.Link() != "" {
+            for l in s.Linked(c).Items() {
+                if l.Same(c) continue
+                const lt = s.Track(l.Track())
+                sb.Append("<link><linkclipref>" + l.IdValue() + "</linkclipref><mediatype>" + ("audio" if !lt.IsNull() && lt.Kind() == TrackKind.Audio else "video") + "</mediatype></link>\n")
+            }
+        }
+        for mk in c.Markers().Items() {
+            sb.Append("<marker><name>" + Esc(mk.Name()) + "</name><in>" + format.I64(inF + ToFrames(mk.Time(), s.FpsN(), s.FpsD())) + "</in><out>-1</out></marker>\n")
+        }
+        sb.Append("</clipitem>\n")
+        prev = c.Clone()
+    }
+    sb.Append("</track>\n")
+}
+
+fn ReadRate(n xmldoc.Node, s Sequence) void {
+    const r = Child(n, "rate")
+    if r.IsNull() return
+    const tb = numeric.ParseInt(Text(r, "timebase", "25"))
+    const ntsc = values.Up(Text(r, "ntsc", "FALSE")) == "TRUE"
+    if tb <= 0 return
+    s.SetFpsN(tb * 1000 if ntsc else tb)
+    s.SetFpsD(1001 if ntsc else 1)
+}
+
+fn Fcp7Read(text String, origin platform.File) Result<Project, values.Fault> {
+    const got = ParseXml(text) else fault { return .Err(fault) }
+    const doc = got.Clone()
+    const p = EmptyProject(i18n.TrIn("singularity-montage", "Imported Sequence"))
+    p.Sequences().Clear()
+    const root = doc.Root()
+    if root.IsNull() || root.Name() != "xmeml" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This is not a Final Cut Pro XML file.")))
+    }
+    const seqs = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    Collect(root, "sequence", seqs)
+    const files = cells.TextMap<MediaItem>(fn(value MediaItem) MediaItem { value.Clone() })
+    for sn in seqs.Items() {
+        const s = NewSequence(Text(sn, "name", i18n.TrIn("singularity-montage", "Sequence")))
+        ReadRate(sn, s)
+        p.Sequences().Add(s.Clone())
+        const media = Child(sn, "media")
+        const video = Child(media, "video")
+        const fmt = Child(Child(video, "format"), "samplecharacteristics")
+        if !fmt.IsNull() {
+            s.SetWidth(numeric.ParseInt(Text(fmt, "width", "1920")))
+            s.SetHeight(numeric.ParseInt(Text(fmt, "height", "1080")))
+        }
+        const linkMap = cells.TextMap<Clip>(fn(value Clip) Clip { value.Clone() })
+        const links = cells.TextMap<cells.List<String>>(fn(value cells.List<String>) cells.List<String> { value.Clone() })
+        var vi = 0
+        for tn in Children(video, "track").Items() {
+            const before = vi
+            vi += 1
+            Fcp7ReadTrack(p, s, tn, TrackKind.Video, before, files, origin, linkMap, links)
+        }
+        var ai = 0
+        for tn2 in Children(Child(media, "audio"), "track").Items() {
+            const before = ai
+            ai += 1
+            Fcp7ReadTrack(p, s, tn2, TrackKind.Audio, before, files, origin, linkMap, links)
+        }
+        for key in links.Keys().Items() {
+            const entry = links.At(key)
+            const c = values.ValueOr<Clip>(linkMap.Get(key), NoClip())
+            if c.IsNull() continue
+            for other in entry.Items() {
+                const o = values.ValueOr<Clip>(linkMap.Get(other), NoClip())
+                if o.IsNull() continue
+                if c.Link() == "" {
+                    c.SetLink(o.Link() if o.Link() != "" else NewId())
+                }
+                o.SetLink(c.Link())
+            }
+        }
+        for mn in Children(sn, "marker").Items() {
+            const mk = NewMarker(FromFrames(numeric.ParseInt64(Text(mn, "in", "0")), s.FpsN(), s.FpsD()), Text(mn, "name", ""))
+            mk.SetComment(Text(mn, "comment", ""))
+            s.Markers().Add(mk.Clone())
+        }
+        Tidy(s)
+    }
+    if p.Sequences().Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The file has no sequence.")))
+    }
+    p.SetActive(p.Sequences().At(0).IdValue())
+    return .Ok(p)
+}
+
+fn Collect(n xmldoc.Node, name String, into cells.List<xmldoc.Node>) void {
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == name {
+            into.Add(c)
+            c = c.Next()
+            continue
+        }
+        Collect(c, name, into)
+        c = c.Next()
+    }
+}
+
+fn Fcp7ReadTrack(p Project, s Sequence, tn xmldoc.Node, kind TrackKind, index i32, files cells.Map<String, MediaItem>, origin platform.File, linkMap cells.Map<String, Clip>, links cells.Map<String, cells.List<String>>) void {
+    const t = EnsureTrack(s, kind, index)
+    if values.Up(Text(tn, "enabled", "TRUE")) == "FALSE" {
+        if kind == TrackKind.Audio {
+            t.SetMuted(true)
+        } else {
+            t.SetVisible(false)
+        }
+    }
+    t.SetLocked(values.Up(Text(tn, "locked", "FALSE")) == "TRUE")
+    var prev = NoClip()
+    var pendingTransition = xmldoc.NoNode()
+    for item in Children(tn, "*").Items() {
+        if item.Name() == "transitionitem" {
+            pendingTransition = item
+            continue
+        }
+        if item.Name() != "clipitem" continue
+        const refId = Attr(item, "id")
+        if item.Children().IsNull() && !refId.IsNone() && linkMap.Has(cells.OrEmpty(refId)) {
+            const original = values.ValueOr<Clip>(linkMap.Get(cells.OrEmpty(refId)), NoClip())
+            const dup = original.Copy()
+            dup.SetIdValue(NewId())
+            dup.SetTrack(t.IdValue())
+            dup.Markers().Clear()
+            if original.Link() == "" {
+                original.SetLink(NewId())
+            }
+            dup.SetLink(original.Link())
+            s.Clips().Add(dup.Clone())
+            prev = dup.Clone()
+            continue
+        }
+        var start = numeric.ParseInt64(Text(item, "start", "-1"))
+        var end = numeric.ParseInt64(Text(item, "end", "-1"))
+        const inF = numeric.ParseInt64(Text(item, "in", "0"))
+        const outF = numeric.ParseInt64(Text(item, "out", "0"))
+        if start < 0 && !pendingTransition.IsNull() {
+            start = numeric.ParseInt64(Text(pendingTransition, "start", "0"))
+        }
+        if end < 0 {
+            end = start + (outF - inF)
+        }
+        if end <= start continue
+        const c = NewClip()
+        c.SetTrack(t.IdValue())
+        c.SetPosition(FromFrames(start, s.FpsN(), s.FpsD()))
+        c.SetDuration(FromFrames(end, s.FpsN(), s.FpsD()) - c.Position())
+        c.SetInPoint(FromFrames(inF, s.FpsN(), s.FpsD()))
+        c.SetEnabled(values.Up(Text(item, "enabled", "TRUE")) != "FALSE")
+        const fnValue = Child(item, "file")
+        if !fnValue.IsNull() {
+            const id = cells.Or(Attr(fnValue, "id"), NewId())
+            var m = values.ValueOr<MediaItem>(files.Get(id), NoMediaItem())
+            if m.IsNull() {
+                var path = Text(fnValue, "pathurl", "")
+                if strings.StartsWith(path, "file://localhost/") {
+                    path = "file:///" + cells.Substring(path, 17, -1)
+                }
+                const dur = FromFrames(numeric.ParseInt64(Text(fnValue, "duration", "0")), s.FpsN(), s.FpsD())
+                m = FindOrAdd(p, path, Text(fnValue, "name", ""), dur, origin)
+                files.Set(strings.Copy(id), m.Clone())
+            }
+            c.SetMedia(m.IdValue())
+        } else {
+            c.SetKind(ClipKind.Color)
+            c.SetName(Text(item, "name", ""))
+        }
+        for filter in Children(item, "filter").Items() {
+            const effect = Child(filter, "effect")
+            if Text(effect, "effectid", "") != "timeremap" continue
+            for par in Children(effect, "parameter").Items() {
+                const pid = Text(par, "parameterid", "")
+                if pid == "speed" {
+                    c.Params().Ensure("speed", 100.0).SetValue(numeric.Abs(values.ParseReal(Text(par, "value", "100"))))
+                }
+                if pid == "reverse" {
+                    c.SetReverse(values.Up(Text(par, "value", "")) == "TRUE")
+                }
+            }
+        }
+        const cid = Attr(item, "id")
+        if !cid.IsNone() {
+            linkMap.Set(cells.OrEmpty(cid), c.Clone())
+            const refs = cells.Texts()
+            for ln in Children(item, "link").Items() {
+                const r = Text(ln, "linkclipref", "")
+                if r != "" && !cells.IsText(cid, r) {
+                    refs.Add(strings.Copy(r))
+                }
+            }
+            if refs.Size() > 0 {
+                links.Set(cells.OrEmpty(cid), refs.Clone())
+            }
+        }
+        if !pendingTransition.IsNull() && !prev.IsNull() {
+            const ts = FromFrames(numeric.ParseInt64(Text(pendingTransition, "start", "0")), s.FpsN(), s.FpsD())
+            const te = FromFrames(numeric.ParseInt64(Text(pendingTransition, "end", "0")), s.FpsN(), s.FpsD())
+            if prev.End() > c.Position() {
+                prev.SetDuration(c.Position() - prev.Position())
+            }
+            const tr = NewTransition()
+            tr.SetTrack(t.IdValue())
+            tr.SetFromClip(prev.IdValue())
+            tr.SetToClip(c.IdValue())
+            tr.SetDuration(te - ts)
+            const align = Text(pendingTransition, "alignment", "center")
+            tr.SetAlign(0 if align == "center" else (-1 if strings.StartsWith(align, "end") else 1))
+            const eff = Child(pendingTransition, "effect")
+            const name = values.Down(Text(eff, "name", ""))
+            tr.SetKind("wipe" if strings.Contains(name, "wipe") else ("dip" if strings.Contains(name, "dip") else "dissolve"))
+            if tr.Duration() > 0 {
+                s.Transitions().Add(tr.Clone())
+            }
+        }
+        pendingTransition = xmldoc.NoNode()
+        s.Clips().Add(c.Clone())
+        prev = c.Clone()
+    }
+}
+
+@threadlocal
+var linkedVideoKept cells.Set<String> = cells.NullSet<String>()
+
+fn LinkedVideo() cells.Set<String> { linkedVideoKept.With(fn(value cells.Set<String>) cells.Set<String> { value.Clone() }) }
+
+fn SetLinkedVideo(fresh cells.Set<String>) void {
+    linkedVideoKept.Edit(fn(&value cells.Set<String>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var currentTagKept Option<String> = .None
+
+fn CurrentTag() Option<String> { currentTagKept.With(fn(value Option<String>) Option<String> { cells.CopyOption(value) }) }
+
+fn SetCurrentTag(fresh Option<String>) void {
+    currentTagKept.Edit(fn(&value Option<String>) void capture(fresh) { value = cells.CopyOption(fresh) })
+}
+
+fn FcpXmlRt(t i64, fpsN i32, fpsD i32) String {
+    const frames = ToFrames(t, fpsN, fpsD)
+    if frames == 0 return "0s"
+    return format.I64(frames * i64.From(fpsD)) + "/" + format.I32(fpsN) + "s"
+}
+
+fn ParseRt(v Option<String>) i64 {
+    if v.IsNone() || cells.IsText(v, "") return 0
+    var s = cells.Strip(cells.OrEmpty(v))
+    if strings.EndsWith(s, "s") {
+        s = cells.Substring(s, 0, cells.Length(s) - 1)
+    }
+    if strings.Contains(s, "/") {
+        const parts = cells.Split(s, "/", 0)
+        const num = values.ParseReal(parts.At(0))
+        const den = values.ParseReal(parts.At(1))
+        if den == 0.0 return 0
+        return values.LongOfF64(numeric.Round(num / den * values.RealOfI64(Second())))
+    }
+    return values.LongOfF64(numeric.Round(values.ParseReal(s) * values.RealOfI64(Second())))
+}
+
+fn FcpXmlWrite(p Project, s Sequence) String {
+    const sb = cells.NewWriter()
+    sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE fcpxml>\n<fcpxml version=\"1.10\">\n<resources>\n")
+    sb.Append("<format id=\"r1\" name=\"FFVideoFormat" + format.I32(s.Height()) + "p" + format.I32(Nominal(s.FpsN(), s.FpsD())) + "\" frameDuration=\"" + format.I32(s.FpsD()) + "/" + format.I32(s.FpsN()) + "s\" width=\"" + format.I32(s.Width()) + "\" height=\"" + format.I32(s.Height()) + "\"/>\n")
+    const ids = cells.TextTable()
+    var n = 2
+    for c in s.Clips().Items() {
+        const m = p.FindMedia(c.Media())
+        if m.IsNull() || ids.Has(m.IdValue()) || m.Kind() != "file" continue
+        const before = n
+        n += 1
+        const rid = "r" + format.I32(before)
+        ids.Set(m.IdValue(), strings.Copy(rid))
+        sb.Append("<asset id=\"" + rid + "\" name=\"" + Esc(m.Name()) + "\" start=\"0s\" duration=\"" + FcpXmlRt(m.Duration(), s.FpsN(), s.FpsD()) + "\" hasVideo=\"" + format.I32(1 if m.HasVideo() else 0) + "\" hasAudio=\"" + format.I32(1 if m.HasAudio() else 0) + "\" format=\"r1\"" + (" audioSources=\"1\" audioChannels=\"" + format.I32(m.Channels()) + "\" audioRate=\"" + format.I32(m.SampleRate()) + "\"" if m.HasAudio() else "") + ">\n<media-rep kind=\"original-media\" src=\"" + Esc(m.Uri()) + "\"/>\n</asset>\n")
+    }
+    sb.Append("<effect id=\"rdis\" name=\"Cross Dissolve\" uid=\"FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265\"/>\n")
+    sb.Append("</resources>\n<library>\n<event name=\"Montage\">\n<project name=\"" + Esc(s.Name()) + "\">\n")
+    sb.Append("<sequence format=\"r1\" duration=\"" + FcpXmlRt(s.Duration(), s.FpsN(), s.FpsD()) + "\" tcStart=\"0s\" tcFormat=\"NDF\">\n<spine>\n")
+    const v = s.TracksOf(TrackKind.Video)
+    const a = s.TracksOf(TrackKind.Audio)
+    const primary = v.At(0) if v.Size() > 0 else NoTrack()
+    var cursor i64 = 0
+    const attached = cells.TextSet()
+    SetLinkedVideo(cells.TextSet())
+    if !primary.IsNull() {
+        for c2 in s.OnTrack(primary.IdValue()).Items() {
+            for o in s.Clips().Items() {
+                const ot = s.Track(o.Track())
+                if ot.IsNull() || ot.Kind() != TrackKind.Audio || attached.Has(o.IdValue()) continue
+                if o.Media() == c2.Media() && o.Position() == c2.Position() && o.InPoint() == c2.InPoint() && o.Duration() == c2.Duration() {
+                    discard attached.Add(o.IdValue())
+                    discard LinkedVideo().Add(c2.IdValue())
+                    break
+                }
+            }
+        }
+        var prev = NoClip()
+        for c3 in s.OnTrack(primary.IdValue()).Items() {
+            if c3.Position() > cursor {
+                sb.Append("<gap name=\"Gap\" offset=\"" + FcpXmlRt(cursor, s.FpsN(), s.FpsD()) + "\" start=\"0s\" duration=\"" + FcpXmlRt(c3.Position() - cursor, s.FpsN(), s.FpsD()) + "\">\n")
+                sb.Append(Connected(p, s, ids, cursor, c3.Position(), 0, attached, NoClip()))
+                sb.Append("</gap>\n")
+            }
+            const tr = s.TransitionBetween(prev.IdValue(), c3.IdValue()) if !prev.IsNull() else NoTransition()
+            if !tr.IsNull() && tr.Align() == 0 {
+                sb.Append("<transition name=\"Cross Dissolve\" offset=\"" + FcpXmlRt(tr.StartAt(c3.Position()), s.FpsN(), s.FpsD()) + "\" duration=\"" + FcpXmlRt(tr.Duration(), s.FpsN(), s.FpsD()) + "\"><filter-video ref=\"rdis\" name=\"Cross Dissolve\"/></transition>\n")
+            }
+            SetCurrentTag(.Some(MediaTag(s, c3)))
+            sb.Append(ClipXml(p, s, ids, c3, 0, false))
+            SetCurrentTag(.Some(MediaTag(s, c3)))
+            sb.Append(Connected(p, s, ids, c3.Position(), c3.End(), c3.Position() - c3.InPoint(), attached, c3))
+            SetCurrentTag(.Some(MediaTag(s, c3)))
+            sb.Append(CloseTag(c3))
+            cursor = c3.End()
+            prev = c3.Clone()
+        }
+    }
+    const end = s.Duration()
+    if cursor < end {
+        sb.Append("<gap name=\"Gap\" offset=\"" + FcpXmlRt(cursor, s.FpsN(), s.FpsD()) + "\" start=\"0s\" duration=\"" + FcpXmlRt(end - cursor, s.FpsN(), s.FpsD()) + "\">\n")
+        sb.Append(Connected(p, s, ids, cursor, end, 0, attached, NoClip()))
+        sb.Append("</gap>\n")
+    }
+    sb.Append("</spine>\n</sequence>\n</project>\n</event>\n</library>\n</fcpxml>\n")
+    return sb.Text()
+}
+
+fn MediaTag(s Sequence, c Clip) String {
+    const track = s.Track(c.Track())
+    if !track.IsNull() && track.Kind() == TrackKind.Audio return "clip"
+    return "asset-clip" if !LinkedVideo().IsNull() && LinkedVideo().Has(c.IdValue()) else "clip"
+}
+
+fn CloseTag(c Clip) String {
+    if c.Kind() == ClipKind.Media return "</" + cells.Or(CurrentTag(), "asset-clip") + ">\n"
+    if c.Kind() == ClipKind.Title return "</title>\n"
+    if c.Kind() == ClipKind.Title return "</title>\n"
+    return "</gap>\n"
+}
+
+fn ClipXml(p Project, s Sequence, ids cells.Map<String, String>, c Clip, lane i32, selfClose bool) String {
+    const m = p.FindMedia(c.Media())
+    const laneAttr = " lane=\"" + format.I32(lane) + "\"" if lane != 0 else ""
+    const offset = FcpXmlRt(c.Position(), s.FpsN(), s.FpsD())
+    const dur = FcpXmlRt(c.Duration(), s.FpsN(), s.FpsD())
+    const start = FcpXmlRt(c.InPoint(), s.FpsN(), s.FpsD())
+    var markers = ""
+    for mk in c.Markers().Items() {
+        markers += "<marker start=\"" + FcpXmlRt(c.InPoint() + mk.Time(), s.FpsN(), s.FpsD()) + "\" duration=\"" + FcpXmlRt(values.MaxLong(s.Frame(), mk.Duration()), s.FpsN(), s.FpsD()) + "\" value=\"" + Esc(mk.Name()) + "\"/>\n"
+    }
+    var inner = strings.Copy(markers)
+    if c.Kind() == ClipKind.Media && !m.IsNull() && ids.Has(m.IdValue()) {
+        const track = s.Track(c.Track())
+        const role = " audioRole=\"dialogue\"" if !track.IsNull() && track.Kind() == TrackKind.Audio else ""
+        if c.Params().GetValue("volume", c.InPoint(), 0.0) != 0.0 {
+            inner += "<adjust-volume amount=\"" + values.General(c.Params().GetValue("volume", c.InPoint(), 0.0), 6) + "dB\"/>\n"
+        }
+        const tag = MediaTag(s, c)
+        var open Option<String> = .None
+        if tag == "clip" {
+            const innerTag = "audio" if !track.IsNull() && track.Kind() == TrackKind.Audio else "video"
+            open = .Some("<clip" + laneAttr + " offset=\"" + offset + "\" name=\"" + Esc(m.Name()) + "\" start=\"" + start + "\" duration=\"" + dur + "\"" + ("" if c.Enabled() else " enabled=\"0\"") + ">\n<" + innerTag + " ref=\"" + cells.OrEmpty(ids.Get(m.IdValue())) + "\" offset=\"" + start + "\" duration=\"" + dur + "\"" + (strings.Copy(role) if innerTag == "audio" else "") + "/>\n")
+        } else {
+            open = .Some("<" + tag + " ref=\"" + cells.OrEmpty(ids.Get(m.IdValue())) + "\"" + laneAttr + " offset=\"" + offset + "\" name=\"" + Esc(m.Name()) + "\" start=\"" + start + "\" duration=\"" + dur + "\"" + role + ("" if c.Enabled() else " enabled=\"0\"") + ">\n")
+        }
+        return cells.OrEmpty(open) + inner + ("</" + tag + ">\n" if selfClose else "")
+    }
+    if c.Kind() == ClipKind.Title {
+        const txt = Expand(c.Title().Layers().At(0).Text(), c.Title()) if !c.Title().IsNull() && c.Title().Layers().Size() > 0 else ""
+        const open = "<title" + laneAttr + " offset=\"" + offset + "\" name=\"" + Esc(txt) + "\" start=\"0s\" duration=\"" + dur + "\">\n<text><text-style>" + Esc(txt) + "</text-style></text>\n"
+        return open + inner + ("</title>\n" if selfClose else "")
+    }
+    return "<gap" + laneAttr + " offset=\"" + offset + "\" name=\"" + Esc(p.ClipLabel(c)) + "\" start=\"0s\" duration=\"" + dur + "\">\n" + inner + ("</gap>\n" if selfClose else "")
+}
+
+fn Connected(p Project, s Sequence, ids cells.Map<String, String>, start i64, end i64, localOffset i64, attached cells.Set<String>, parent Clip) String {
+    const sb = cells.NewWriter()
+    const v = s.TracksOf(TrackKind.Video)
+    const a = s.TracksOf(TrackKind.Audio)
+    for i in range(1, v.Size(), 1) {
+        for c in s.OnTrack(v.At(i).IdValue()).Items() {
+            if c.Position() < start || c.Position() >= end || !attached.Add(c.IdValue()) continue
+            const shifted = c.Copy()
+            shifted.SetPosition(c.Position() - start + (parent.InPoint() if !parent.IsNull() else 0))
+            sb.Append(ClipXml(p, s, ids, shifted, i, true))
+        }
+    }
+    for i in range(0, a.Size(), 1) {
+        for c in s.OnTrack(a.At(i).IdValue()).Items() {
+            if c.Position() < start || c.Position() >= end || !attached.Add(c.IdValue()) continue
+            if !parent.IsNull() && c.Link() != "" && c.Link() == parent.Link() continue
+            const shifted = c.Copy()
+            shifted.SetPosition(c.Position() - start + (parent.InPoint() if !parent.IsNull() else 0))
+            sb.Append(ClipXml(p, s, ids, shifted, -(i + 1), true))
+        }
+    }
+    return sb.Text()
+}
+
+fn FcpXmlRead(text String, origin platform.File) Result<Project, values.Fault> {
+    const got = ParseXml(text) else fault { return .Err(fault) }
+    const doc = got.Clone()
+    const p = EmptyProject(i18n.TrIn("singularity-montage", "Imported Project"))
+    p.Sequences().Clear()
+    const root = doc.Root()
+    if root.IsNull() || root.Name() != "fcpxml" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This is not an FCPXML file.")))
+    }
+    const resources = Child(root, "resources")
+    const assetsValue = cells.TextMap<MediaItem>(fn(value MediaItem) MediaItem { value.Clone() })
+    const formats = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+    for r in Children(resources, "*").Items() {
+        const id = cells.Or(Attr(r, "id"), "")
+        if r.Name() == "format" {
+            formats.Set(strings.Copy(id), r)
+        }
+        if r.Name() == "asset" {
+            var src = cells.Or(Attr(r, "src"), "")
+            const rep = Child(r, "media-rep")
+            if !rep.IsNull() {
+                src = cells.OrEmpty(values.EitherText(Attr(rep, "src"), .Some(strings.Copy(src))))
+            }
+            const am = FindOrAdd(p, src, cells.Or(Attr(r, "name"), ""), ParseRt(Attr(r, "duration")), origin)
+            if strings.StartsWith(am.Uri(), "file:///missing/") || !platform.FileForUri(am.Uri()).QueryExists() {
+                am.SetHasVideo(cells.Or(Attr(r, "hasVideo"), "1") != "0")
+                am.SetHasAudio(cells.Or(Attr(r, "hasAudio"), "0") != "0")
+            }
+            assetsValue.Set(strings.Copy(id), am.Clone())
+        }
+    }
+    const seqs = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    FcpXmlFind(root, "sequence", seqs)
+    for sn in seqs.Items() {
+        const projectNode = sn.Parent()
+        const s = NewSequence(cells.Or(Attr(projectNode, "name"), i18n.TrIn("singularity-montage", "Project")) if !projectNode.IsNull() && projectNode.Name() == "project" else i18n.TrIn("singularity-montage", "Sequence"))
+        const fmt = values.ValueOr<xmldoc.Node>(formats.Get(cells.Or(Attr(sn, "format"), "")), xmldoc.NoNode())
+        if !fmt.IsNull() {
+            s.SetWidth(numeric.ParseInt(cells.Or(Attr(fmt, "width"), "1920")))
+            s.SetHeight(numeric.ParseInt(cells.Or(Attr(fmt, "height"), "1080")))
+            var fd = cells.Or(Attr(fmt, "frameDuration"), "1/25s")
+            fd = values.Replaced(fd, "s", "")
+            const parts = cells.Split(fd, "/", 0)
+            if parts.Size() == 2 {
+                s.SetFpsN(numeric.ParseInt(parts.At(1)))
+                s.SetFpsD(numeric.ParseInt(parts.At(0)))
+            }
+        }
+        p.Sequences().Add(s.Clone())
+        s.Tracks().Add(NewTrack("V1", TrackKind.Video))
+        s.Tracks().Add(NewTrack("A1", TrackKind.Audio))
+        const spine = Child(sn, "spine")
+        ReadItems(p, s, spine, assetsValue, 0, 0, 0, false)
+        LinkPairs(s)
+        Tidy(s)
+    }
+    if p.Sequences().Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The FCPXML file has no project.")))
+    }
+    p.SetActive(p.Sequences().At(0).IdValue())
+    return .Ok(p)
+}
+
+fn FcpXmlFind(n xmldoc.Node, name String, into cells.List<xmldoc.Node>) void {
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == name {
+            into.Add(c)
+        } else {
+            FcpXmlFind(c, name, into)
+        }
+        c = c.Next()
+    }
+}
+
+fn FirstRef(n xmldoc.Node) xmldoc.Node {
+    for c in Children(n, "*").Items() {
+        if (c.Name() == "video" || c.Name() == "audio" || c.Name() == "asset-clip") && !Attr(c, "ref").IsNone() return c
+        if c.Name() == "gap" || c.Name() == "clip" {
+            const r = FirstRef(c)
+            if !r.IsNull() return r
+        }
+    }
+    return xmldoc.NoNode()
+}
+
+fn ReadItems(p Project, s Sequence, container xmldoc.Node, assetsValue cells.Map<String, MediaItem>, parentOffset i64, parentStart i64, parentLane i32, insideClip bool) void {
+    var prev = NoClip()
+    var transition = xmldoc.NoNode()
+    for n in Children(container, "*").Items() {
+        const name = n.Name()
+        if name == "transition" {
+            transition = n
+            continue
+        }
+        if name != "asset-clip" && name != "clip" && name != "gap" && name != "title" && name != "video" && name != "audio" && name != "ref-clip" continue
+        if (name == "video" || name == "audio") && Attr(n, "lane").IsNone() && container.Name() != "spine" continue
+        if insideClip && (name == "gap" || Attr(n, "lane").IsNone()) continue
+        var lane = numeric.ParseInt(cells.Or(Attr(n, "lane"), "0"))
+        if parentLane != 0 && lane == 0 {
+            lane = parentLane
+        }
+        const offset = ParseRt(Attr(n, "offset"))
+        const start = ParseRt(Attr(n, "start"))
+        const duration = ParseRt(Attr(n, "duration"))
+        const position = parentOffset + (offset - parentStart)
+        if name == "gap" {
+            ReadItems(p, s, n, assetsValue, position, start, 0, false)
+            prev = NoClip()
+            continue
+        }
+        var c = NoClip()
+        var audioOnly = false
+        if name == "title" {
+            c = NewClip()
+            c.SetKind(ClipKind.Title)
+            c.SetTitle(Builtin().At(0).Data().Copy())
+            c.Title().Fields().Set("title", cells.Or(Attr(n, "name"), ""))
+        } else {
+            const rid = cells.Or(Attr(n, "ref"), "")
+            var m = values.ValueOr<MediaItem>(assetsValue.Get(rid), NoMediaItem())
+            var inner = xmldoc.NoNode()
+            if m.IsNull() && name == "clip" {
+                inner = FirstRef(n)
+                if !inner.IsNull() {
+                    m = values.ValueOr<MediaItem>(assetsValue.Get(cells.Or(Attr(inner, "ref"), "")), NoMediaItem())
+                }
+            }
+            if m.IsNull() continue
+            c = NewClip()
+            c.SetMedia(m.IdValue())
+            audioOnly = lane < 0 || name == "audio" || !inner.IsNull() && inner.Name() == "audio" || !m.HasVideo() && m.HasAudio()
+            var vol Option<String> = .None
+            const adj = Child(n, "adjust-volume")
+            if !adj.IsNull() {
+                vol = Attr(adj, "amount")
+            }
+            if !vol.IsNone() {
+                c.Params().Ensure("volume", 0.0).SetValue(values.ParseReal(values.Replaced(cells.OrEmpty(vol), "dB", "")))
+            }
+        }
+        c.SetPosition(values.MaxLong(0, position))
+        c.SetInPoint(start)
+        c.SetDuration(duration)
+        c.SetEnabled(cells.Or(Attr(n, "enabled"), "1") != "0")
+        if c.Duration() <= 0 continue
+        var t = NoTrack()
+        if audioOnly {
+            t = EnsureTrack(s, TrackKind.Audio, -lane - 1 if lane < 0 else 0)
+        } else {
+            t = EnsureTrack(s, TrackKind.Video, lane if lane > 0 else 0)
+        }
+        c.SetTrack(t.IdValue())
+        for mk in Children(n, "marker").Items() {
+            const marker = NewMarker(ParseRt(Attr(mk, "start")) - start, cells.Or(Attr(mk, "value"), ""))
+            c.Markers().Add(marker.Clone())
+        }
+        s.Clips().Add(c.Clone())
+        if !audioOnly && lane == 0 && c.Media() != "" && name == "asset-clip" {
+            const m = p.FindMedia(c.Media())
+            if !m.IsNull() && m.HasAudio() {
+                const a = c.Copy()
+                a.SetIdValue(NewId())
+                a.Markers().Clear()
+                a.SetTrack(EnsureTrack(s, TrackKind.Audio, 0).IdValue())
+                const link = NewId()
+                c.SetLink(strings.Copy(link))
+                a.SetLink(strings.Copy(link))
+                s.Clips().Add(a.Clone())
+            }
+        }
+        if !transition.IsNull() && !prev.IsNull() && lane == 0 {
+            const tr = NewTransition()
+            tr.SetTrack(t.IdValue())
+            tr.SetFromClip(prev.IdValue())
+            tr.SetToClip(c.IdValue())
+            tr.SetDuration(ParseRt(Attr(transition, "duration")))
+            tr.SetAlign(0)
+            s.Transitions().Add(tr.Clone())
+        }
+        transition = xmldoc.NoNode()
+        ReadItems(p, s, n, assetsValue, c.Position(), start, lane, true)
+        if lane == 0 {
+            prev = c.Clone()
+        }
+    }
+}
+
+fn TimeOf(v String, fps f64) i64 {
+    if strings.Contains(v, ":") {
+        const parts = cells.Split(v, ":", 0)
+        var sec = 0.0
+        for part in parts.Items() {
+            sec = sec * 60.0 + values.ParseReal(values.Replaced(part, ",", "."))
+        }
+        return values.LongOfF64(numeric.Round(sec * values.RealOfI64(Second())))
+    }
+    return values.LongOfF64(numeric.Round(values.ParseReal(v) / fps * values.RealOfI64(Second())))
+}
+
+fn MltRead(text String, origin platform.File) Result<Project, values.Fault> {
+    const got = ParseXml(text) else fault { return .Err(fault) }
+    const doc = got.Clone()
+    const p = EmptyProject(i18n.TrIn("singularity-montage", "Imported Kdenlive or Shotcut Project"))
+    const s = p.Sequence()
+    const root = doc.Root()
+    if root.IsNull() || root.Name() != "mlt" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This is not an MLT project.")))
+    }
+    var fps = 25.0
+    const profile = Child(root, "profile")
+    if !profile.IsNull() {
+        const fnValue = numeric.ParseInt(cells.Or(Attr(profile, "frame_rate_num"), "25"))
+        const fd = numeric.ParseInt(cells.Or(Attr(profile, "frame_rate_den"), "1"))
+        if fnValue > 0 && fd > 0 {
+            s.SetFpsN(fnValue)
+            s.SetFpsD(fd)
+            fps = f64.From(fnValue) / f64.From(fd)
+        }
+        s.SetWidth(numeric.ParseInt(cells.Or(Attr(profile, "width"), "1920")))
+        s.SetHeight(numeric.ParseInt(cells.Or(Attr(profile, "height"), "1080")))
+    }
+    const producers = cells.TextMap<MediaItem>(fn(value MediaItem) MediaItem { value.Clone() })
+    const playlists = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+    const colors = cells.TextTable()
+    for n in Children(root, "*").Items() {
+        const id = cells.Or(Attr(n, "id"), "")
+        if n.Name() == "producer" || n.Name() == "chain" {
+            var resource = ""
+            var serviceValue = ""
+            var length i64 = 0
+            for prop in Children(n, "property").Items() {
+                const key = cells.Or(Attr(prop, "name"), "")
+                if key == "resource" {
+                    resource = prop.Content()
+                }
+                if key == "mlt_service" {
+                    serviceValue = prop.Content()
+                }
+                if key == "length" {
+                    length = TimeOf(prop.Content(), fps)
+                }
+            }
+            if serviceValue == "color" || serviceValue == "colour" {
+                colors.Set(strings.Copy(id), strings.Copy(resource))
+                continue
+            }
+            if resource == "" || serviceValue == "tractor" continue
+            producers.Set(strings.Copy(id), FindOrAdd(p, resource, values.BaseName(resource), length, origin))
+        }
+        if n.Name() == "playlist" {
+            playlists.Set(strings.Copy(id), n)
+        }
+    }
+    var tractor = xmldoc.NoNode()
+    const tractors = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+    for n2 in Children(root, "tractor").Items() {
+        tractor = n2
+        const tid = Attr(n2, "id")
+        if !tid.IsNone() {
+            tractors.Set(cells.OrEmpty(tid), n2)
+        }
+    }
+    const trackNodes = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    const audioHint = cells.TextSet()
+    if !tractor.IsNull() {
+        const mt = Child(tractor, "multitrack")
+        for tn in Children(mt if !mt.IsNull() else tractor, "track").Items() {
+            const pid = cells.Or(Attr(tn, "producer"), "")
+            const inner = values.ValueOr<xmldoc.Node>(tractors.Get(pid), xmldoc.NoNode())
+            if inner.IsNull() {
+                trackNodes.Add(tn)
+                continue
+            }
+            var isAudio = false
+            for prop in Children(inner, "property").Items() {
+                if cells.Or(Attr(prop, "name"), "") == "kdenlive:audio_track" && prop.Content() == "1" {
+                    isAudio = true
+                }
+            }
+            const first = Children(inner, "track")
+            if first.Size() == 0 continue
+            trackNodes.Add(first.At(0))
+            if isAudio {
+                discard audioHint.Add(cells.Or(Attr(first.At(0), "producer"), ""))
+            }
+        }
+    }
+    s.Tracks().Clear()
+    var vi = 0
+    var ai = 0
+    for tn in trackNodes.Items() {
+        const pid = cells.Or(Attr(tn, "producer"), "")
+        const pl = values.ValueOr<xmldoc.Node>(playlists.Get(pid), xmldoc.NoNode())
+        if pl.IsNull() || pid == "main_bin" || pid == "background" continue
+        var audio = cells.Or(Attr(tn, "hide"), "") == "video" || audioHint.Has(pid)
+        for prop in Children(pl, "property").Items() {
+            if cells.Or(Attr(prop, "name"), "") == "kdenlive:audio_track" && prop.Content() == "1" {
+                audio = true
+            }
+        }
+        var chosen String = ""
+        if audio {
+            ai += 1
+            chosen = "A" + format.I32(ai)
+        } else {
+            vi += 1
+            chosen = "V" + format.I32(vi)
+        }
+        const t = NewTrack(chosen, TrackKind.Audio if audio else TrackKind.Video)
+        s.Tracks().Add(t.Clone())
+        var cursor i64 = 0
+        for e in Children(pl, "*").Items() {
+            if e.Name() == "property" continue
+            if e.Name() == "blank" {
+                cursor += TimeOf(cells.Or(Attr(e, "length"), "0"), fps)
+                continue
+            }
+            if e.Name() != "entry" continue
+            const prod = cells.Or(Attr(e, "producer"), "")
+            const inT = TimeOf(cells.Or(Attr(e, "in"), "0"), fps)
+            const outT = TimeOf(cells.Or(Attr(e, "out"), "0"), fps) + values.LongOfF64(values.RealOfI64(Second()) / fps)
+            const c = NewClip()
+            c.SetTrack(t.IdValue())
+            c.SetPosition(cursor)
+            c.SetInPoint(inT)
+            c.SetDuration(outT - inT)
+            if producers.Has(prod) {
+                c.SetMedia(values.ValueOr<MediaItem>(producers.Get(prod), NoMediaItem()).IdValue())
+            } else {
+                if colors.Has(prod) {
+                    c.SetKind(ClipKind.Color)
+                    const colValue = colors.Get(prod)
+                    c.SetColor(cells.OrEmpty(.Some("#" + cells.Substring(cells.OrEmpty(colValue), 2, -1)) if strings.StartsWith(cells.OrEmpty(colValue), "0x") else cells.CopyOption(colValue)))
+                    c.SetInPoint(0)
+                } else {
+                    cursor += c.Duration()
+                    continue
+                }
+            }
+            if c.Duration() > 0 {
+                s.Clips().Add(c.Clone())
+            }
+            cursor += c.Duration()
+        }
+    }
+    const v = cells.Handles<Track>()
+    const a = cells.Handles<Track>()
+    for t in s.Tracks().Items() {
+        if t.Kind() == TrackKind.Audio {
+            a.Add(t.Clone())
+        } else {
+            v.Add(t.Clone())
+        }
+    }
+    s.Tracks().Clear()
+    s.Tracks().AddAll(v)
+    s.Tracks().AddAll(a)
+    Tidy(s)
+    LinkPairs(s)
+    return .Ok(p)
+}
+
+fn ImportersRead(file platform.File) Result<Project, values.Fault> {
+    const name = values.Down(cells.Or(file.GetBasename(), ""))
+    var data = values.NoOctets()
+    if strings.EndsWith(name, ".otioz") {
+        const dir = platform.FileForPath(values.JoinPath([values.UserDataDirectory(), "singularity-montage", "bundles", NewId()]))
+        const got = ReadBundle(file, dir) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    const got = file.LoadContents() else fault { return .Err(fault) }
+    data = got
+    const text = data.Text()
+    if strings.EndsWith(name, ".otio") {
+        const got2 = OtioRead(text, file) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+    const got2 = InterchangeFormatsRead(name, data, file) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}

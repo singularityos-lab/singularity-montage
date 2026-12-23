@@ -1,0 +1,782 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import montage
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct handlerData {
+    run fn(MontageWindow) void
+}
+
+struct Handler implements cells.Handle<Handler> {
+    cell cells.Cell<handlerData>
+
+    fn Clone(self) Handler { Handler { cell = self.cell.Clone() } }
+
+    fn Same(self, other Handler) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, w MontageWindow) void { self.cell.With(fn(data handlerData) void capture(w) { runHandler(data.run, w) }) }
+}
+
+fn NoHandler() Handler { Handler { cell = cells.NullCell<handlerData>() } }
+
+fn NewHandler($run fn(MontageWindow) void) Handler { Handler { cell = cells.NewCell<handlerData>(handlerData { run = run }) } }
+
+fn runHandler(call fn(MontageWindow) void, w MontageWindow) void { call(w) }
+
+struct paramHandlerData {
+    run fn(MontageWindow, String) void
+}
+
+struct ParamHandler implements cells.Handle<ParamHandler> {
+    cell cells.Cell<paramHandlerData>
+
+    fn Clone(self) ParamHandler { ParamHandler { cell = self.cell.Clone() } }
+
+    fn Same(self, other ParamHandler) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, w MontageWindow, valueValue String) void { self.cell.With(fn(data paramHandlerData) void capture(w, valueValue) { runParamHandler(data.run, w, valueValue) }) }
+}
+
+fn NoParamHandler() ParamHandler { ParamHandler { cell = cells.NullCell<paramHandlerData>() } }
+
+fn NewParamHandler($run fn(MontageWindow, String) void) ParamHandler { ParamHandler { cell = cells.NewCell<paramHandlerData>(paramHandlerData { run = run }) } }
+
+fn runParamHandler(call fn(MontageWindow, String) void, w MontageWindow, valueValue String) void { call(w, valueValue) }
+
+struct riskyData {
+    run fn() void
+}
+
+struct Risky implements cells.Handle<Risky> {
+    cell cells.Cell<riskyData>
+
+    fn Clone(self) Risky { Risky { cell = self.cell.Clone() } }
+
+    fn Same(self, other Risky) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data riskyData) void { runRisky(data.run) }) }
+}
+
+fn NoRisky() Risky { Risky { cell = cells.NullCell<riskyData>() } }
+
+fn NewRisky($run fn() void) Risky { Risky { cell = cells.NewCell<riskyData>(riskyData { run = run }) } }
+
+fn runRisky(call fn() void) void { call() }
+
+fn WindowActionsAdd(w MontageWindow, name String, handler Handler) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const w2 = w.Clone()
+    const handler2 = handler.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($w2, $handler2) {
+        handler2.Call(w2)
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(w.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn AddParam(w MontageWindow, name String, handler ParamHandler) void {
+    const a = sit.NewSimpleAction(name, .Some("s"))
+    const w2 = w.Clone()
+    const handler2 = handler.Clone()
+    const chosen = fn(v appcore.Variant) void capture($w2, $handler2) {
+        handler2.Call(w2, v.GetString())
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(w.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn Attempt(w MontageWindow, actionValue Risky) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        actionValue.Call()
+        break
+    }
+    match failure {
+        Some(e): {
+            w.Say(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn WindowActionsInstall(w MontageWindow) void {
+    const ctl = w.Ctl()
+    WindowActionsAdd(w, "new-project", NewHandler(fn(w2 MontageWindow) void {
+        if w2.Session().Modified() {
+            const other = NewMontageWindow(unported("ui_window_actions:35", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp"))
+            other.base().Present()
+            other.NewProject()
+        } else {
+            w2.NewProject()
+        }
+    }))
+    WindowActionsAdd(w, "open", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        fibers.Start(fn() void capture($w22) {
+            const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+            items.Add(Filter(i18n.TrIn("singularity-montage", "All Supported Projects and Timelines"), cells.TextsOf(["montage", "otio", "otioz", "edl", "xml", "fcpxml", "prproj", "aaf", "kdenlive", "mlt"])))
+            items.Add(Filter(i18n.TrIn("singularity-montage", "Montage Projects"), cells.TextsOf(["montage"])))
+            const outcome = OpenDialog(w22, items)
+            const f = outcome.Clone()
+            if f.IsNull() return
+            if w22.Session().Modified() || w22.Ctl().Seq().Clips().Size() > 0 {
+                const other = NewMontageWindow(unported("ui_window_actions:50", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp"))
+                other.base().Present()
+                other.OpenFile(f)
+            } else {
+                w22.OpenFile(f)
+            }
+        })
+    }))
+    WindowActionsAdd(w, "save", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        fibers.Start(fn() void capture($w22) {
+            discard Save(w22, false)
+        })
+    }))
+    WindowActionsAdd(w, "save-as", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        fibers.Start(fn() void capture($w22) {
+            discard Save(w22, true)
+        })
+    }))
+    WindowActionsAdd(w, "close-project", NewHandler(fn(w2 MontageWindow) void {
+        if w2.Session().Modified() {
+            const dialog = sinty.NewConfirmDialog(values.Must(w2.base().Window.GetApplication()), i18n.TrIn("singularity-montage", "Close Without Saving?"), "dialog-warning", i18n.TrIn("singularity-montage", "The project has unsaved changes."), i18n.TrIn("singularity-montage", "Close Project"), sinty.ConfirmActionStyle.Destructive)
+            dialog.Dialog.Window.SetTransientFor(w2.Clone())
+            const w22 = w2.Clone()
+            discard dialog.OnResponse(fn(resp sinty.ConfirmResponse) void capture($w22) {
+                if !resp.Same(sinty.ConfirmResponse.Primary) return
+                w22.Session().DiscardRecovery()
+                w22.Project().ReplaceWith(montage.NewProject())
+                w22.Session().Opened(platform.NoFile())
+                w22.ShowWelcome()
+            })
+            dialog.Present()
+            return
+        }
+        w2.Ctl().Program().Pause()
+        w2.Project().ReplaceWith(montage.NewProject())
+        w2.Session().Opened(platform.NoFile())
+        w2.ShowWelcome()
+    }))
+    WindowActionsAdd(w, "import", NewHandler(fn(w2 MontageWindow) void {
+        const dialog = sit.NewFileDialog()
+        const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+        items.Add(Filter(i18n.TrIn("singularity-montage", "Video, Audio and Pictures"), montage.MediaExtensions()))
+        const items2 = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+        items2.Add(Filter(i18n.TrIn("singularity-montage", "Video, Audio and Pictures"), montage.MediaExtensions()))
+        dialog.SetFilters(Filters(items2))
+        const w23 = w2.Clone()
+        fibers.Start(fn() void capture(dialog, $w23) {
+            const outcome = dialog.OpenMultiple(.Some(w23.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const list Option<sit.ListModel> = .Some(outcome)
+                const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+                var i u32 = 0
+                while i < values.Must(list).GetNItems() {
+                    files.Add(unported("ui_window_actions:89", "cast from #sit.ModelItem? to GLib.File"))
+                    i = values.AddU32(i, 1)
+                }
+                if w23.Pages().GetVisibleChildName() != "workspace" {
+                    w23.NewProject()
+                }
+                const w22 = w23.Clone()
+                const files2 = files.Clone()
+                fibers.Start(fn() void capture($w22, $files2) {
+                    discard ImportFiles(w22, files2, .None)
+                })
+                break
+            }
+            match failure {
+                Some(e): {
+                    if !e.Matches("Sit.DialogError.DISMISSED") {
+                        w23.Say(e.Message)
+                    }
+                }
+                None: {}
+            }
+        })
+    }))
+    WindowActionsAdd(w, "import-folder", NewHandler(fn(w2 MontageWindow) void {
+        const dialog = sit.NewFileDialog()
+        const w23 = w2.Clone()
+        fibers.Start(fn() void capture(dialog, $w23) {
+            const outcome = dialog.SelectFolder(.Some(w23.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const folder = outcome
+                const files = montage.ScanFolder(folder, 6)
+                if files.Size() == 0 {
+                    w23.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "No media files found in %s."), cells.OrEmpty(folder.GetBasename())))
+                    return
+                }
+                w23.Project().Checkpoint(i18n.TrIn("singularity-montage", "New Bin"))
+                const bin = montage.NewBin(cells.Or(folder.GetBasename(), i18n.TrIn("singularity-montage", "Folder")))
+                w23.Project().Bins().Add(bin.Clone())
+                w23.Project().Commit()
+                const w22 = w23.Clone()
+                const files2 = files.Clone()
+                const bin2 = bin.Clone()
+                fibers.Start(fn() void capture($w22, $files2, $bin2) {
+                    discard ImportFiles(w22, files2, .Some(bin2.IdValue()))
+                })
+                break
+            }
+        })
+    }))
+    WindowActionsAdd(w, "import-card", NewHandler(fn(w2 MontageWindow) void {
+        const folders = montage.CameraFolders()
+        if folders.Size() == 0 {
+            w2.Say(i18n.TrIn("singularity-montage", "No camera card or phone storage is mounted. Connect it and try again."))
+            return
+        }
+        for folder in folders.Items() {
+            const files = montage.ScanFolder(folder, 6)
+            if files.Size() == 0 continue
+            w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "New Bin"))
+            const bin = montage.NewBin(i18n.Fill1(i18n.TrIn("singularity-montage", "Card %s"), platform.DateTimeNowLocal().Format("%x")))
+            w2.Project().Bins().Add(bin.Clone())
+            w2.Project().Commit()
+            const w22 = w2.Clone()
+            const files2 = files.Clone()
+            const bin2 = bin.Clone()
+            fibers.Start(fn() void capture($w22, $files2, $bin2) {
+                discard ImportFiles(w22, files2, .Some(bin2.IdValue()))
+            })
+        }
+    }))
+    WindowActionsAdd(w, "import-nearby", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        fibers.Start(fn() void capture($w22) {
+            NearbyImportRun(w22)
+        })
+    }))
+    WindowActionsAdd(w, "import-subtitles", NewHandler(fn(w2 MontageWindow) void {
+        const w23 = w2.Clone()
+        fibers.Start(fn() void capture($w23) {
+            const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+            items.Add(Filter(i18n.TrIn("singularity-montage", "Subtitles"), cells.TextsOf(["srt", "vtt"])))
+            const outcome = OpenDialog(w23, items)
+            const f = outcome.Clone()
+            if f.IsNull() return
+            const f2 = f.Clone()
+            const w22 = w23.Clone()
+            Attempt(w23, NewRisky(fn() void capture($f2, $w22) {
+                var data = values.NoOctets()
+                const got = f2.LoadContents() else fault { panic(fault.Message) }
+                data = got
+                const got2 = montage.SubtitlesParse(data.Text()) else fault { panic(fault.Message) }
+                const cues = got2.Clone()
+                const done = montage.AddCues(w22.Project(), cues, i18n.TrIn("singularity-montage", "Import Subtitles")) else fault { panic(fault.Message) }
+                discard done
+                w22.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Imported %d caption.", "Imported %d captions.", cues.Size()), format.I32(cues.Size())))
+            }))
+        })
+    }))
+    WindowActionsAdd(w, "import-timeline", NewHandler(fn(w2 MontageWindow) void {
+        const w23 = w2.Clone()
+        fibers.Start(fn() void capture($w23) {
+            const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+            items.Add(Filter(i18n.TrIn("singularity-montage", "Timelines"), cells.TextsOf(["otio", "otioz", "edl", "xml", "fcpxml", "prproj", "aaf", "kdenlive", "mlt"])))
+            const outcome = OpenDialog(w23, items)
+            const f = outcome.Clone()
+            if f.IsNull() return
+            const f2 = f.Clone()
+            const w22 = w23.Clone()
+            Attempt(w23, NewRisky(fn() void capture($f2, $w22) {
+                const got = montage.ImportersRead(f2) else fault { panic(fault.Message) }
+                const imported = got.Clone()
+                if w22.Pages().GetVisibleChildName() != "workspace" {
+                    w22.NewProject()
+                }
+                montage.InterchangeMerge(w22.Project(), imported)
+                w22.Timeline().ZoomFit()
+                w22.Say(imported.Notes() if imported.Notes() != "" else i18n.Fill1(i18n.TrIn("singularity-montage", "Imported %s as a new sequence."), cells.OrEmpty(f2.GetBasename())))
+            }))
+        })
+    }))
+    WindowActionsAdd(w, "import-composition", NewHandler(fn(w2 MontageWindow) void {
+        const w24 = w2.Clone()
+        fibers.Start(fn() void capture($w24) {
+            const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+            items.Add(Filter(i18n.TrIn("singularity-montage", "Keyframe Compositions"), cells.TextsOf(["keyframe", "json"])))
+            const outcome = OpenDialog(w24, items)
+            const f = outcome.Clone()
+            if f.IsNull() return
+            const f3 = f.Clone()
+            const w23 = w24.Clone()
+            Attempt(w24, NewRisky(fn() void capture($f3, $w23) {
+                if strings.EndsWith(cells.Or(f3.GetBasename(), ""), ".keyframe") {
+                    const got = montage.ZipArchiveRead(f3) else fault { panic(fault.Message) }
+                    const zip = got.Clone()
+                    const got2 = zip.Text("project.json") else fault { panic(fault.Message) }
+                    if !got2.IsNone() {
+                        const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+                        files.Add(f3.Clone())
+                        const w22 = w23.Clone()
+                        const files2 = files.Clone()
+                        const f2 = f3.Clone()
+                        fibers.Start(fn() void capture($w22, $files2, $f2) {
+                            const outcome2 = ImportFiles(w22, files2, .None)
+                            discard outcome2
+                            const m = w22.Project().MediaByUri(f2.GetUri())
+                            if !m.IsNull() {
+                                AppendToTimeline(w22, m)
+                            }
+                            CompositionWatchWatch(w22, f2)
+                        })
+                        return
+                    }
+                }
+                const got = montage.CompositionLoad(f3) else fault { panic(fault.Message) }
+                const comp = got.Clone()
+                const c = montage.NewClip()
+                c.SetKind(montage.ClipKind.Composition)
+                c.SetComposition(f3.GetUri())
+                c.SetDuration(comp.Duration())
+                c.SetTrack(cells.OrEmpty(w23.Ctl().TargetTrack(montage.TrackKind.Video)))
+                const list = cells.Handles<montage.Clip>()
+                list.Add(c.Clone())
+                const done = w23.Ctl().Edits().Place(list, w23.Ctl().Playhead(), false) else fault { panic(fault.Message) }
+                discard done
+                CompositionWatchWatch(w23, f3)
+                w23.Ctl().Select(c, false)
+            }))
+        })
+    }))
+    WindowActionsAdd(w, "undo", NewHandler(fn(w2 MontageWindow) void {
+        if !w2.Project().CanUndo() return
+        const label = w2.Project().UndoLabel()
+        w2.Project().Undo()
+        w2.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Undid %s"), label))
+    }))
+    WindowActionsAdd(w, "redo", NewHandler(fn(w2 MontageWindow) void {
+        w2.Project().Redo()
+    }))
+    WindowActionsAdd(w, "split", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const done = w22.Ctl().Edits().Split(w22.Ctl().Playhead(), w22.Ctl().Selection()) else fault { panic(fault.Message) }
+            discard done
+        }))
+    }))
+    WindowActionsAdd(w, "lift", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const done = w22.Ctl().Edits().Lift(w22.Ctl().Selection()) else fault { panic(fault.Message) }
+            discard done
+        }))
+    }))
+    WindowActionsAdd(w, "ripple-delete", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const done = w22.Ctl().Edits().RippleDelete(w22.Ctl().Selection()) else fault { panic(fault.Message) }
+            discard done
+        }))
+    }))
+    WindowActionsAdd(w, "lift-range", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const done = w22.Ctl().Edits().DeleteRange(w22.Ctl().Seq().InPoint(), w22.Ctl().Seq().OutPoint(), false) else fault { panic(fault.Message) }
+            discard done
+        }))
+    }))
+    WindowActionsAdd(w, "extract-range", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const done = w22.Ctl().Edits().DeleteRange(w22.Ctl().Seq().InPoint(), w22.Ctl().Seq().OutPoint(), true) else fault { panic(fault.Message) }
+            discard done
+        }))
+    }))
+    WindowActionsAdd(w, "close-gaps", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const done = w22.Ctl().Edits().CloseGaps(w22.Ctl().SelectedTrack() if w22.Ctl().SelectedTrack() != "" else w22.Ctl().Seq().Tracks().At(0).IdValue()) else fault { panic(fault.Message) }
+            discard done
+        }))
+    }))
+    WindowActionsAdd(w, "link", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection(), true) else fault { panic(fault.Message) }
+            discard done
+        }))
+    }))
+    WindowActionsAdd(w, "unlink", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const done = w22.Ctl().Edits().Link(w22.Ctl().Selection(), false) else fault { panic(fault.Message) }
+            discard done
+        }))
+    }))
+    WindowActionsAdd(w, "nest", NewHandler(fn(w2 MontageWindow) void {
+        const w22 = w2.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22) {
+            const got = w22.Ctl().Edits().Nest(w22.Ctl().Selection(), i18n.Fill1(i18n.TrIn("singularity-montage", "Nested Sequence %d"), format.I32(w22.Project().Sequences().Size()))) else fault { panic(fault.Message) }
+            const n = got.Clone()
+            w22.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Created %s. Open it from the project panel to edit inside."), n.Name()))
+        }))
+    }))
+    WindowActionsAdd(w, "toggle-clip", NewHandler(fn(w2 MontageWindow) void {
+        const clips = w2.Ctl().SelectedClips()
+        if clips.Size() == 0 return
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "Enable or Disable"))
+        const target = !clips.At(0).Enabled()
+        for c in clips.Items() {
+            c.SetEnabled(target)
+        }
+        w2.Project().Commit()
+    }))
+    WindowActionsAdd(w, "resync", NewHandler(fn(w2 MontageWindow) void {
+        const c = w2.Ctl().Primary()
+        if !c.IsNull() {
+            const w22 = w2.Clone()
+            const c2 = c.Clone()
+            Attempt(w2, NewRisky(fn() void capture($w22, $c2) {
+                const done = w22.Ctl().Edits().Resync(c2.IdValue()) else fault { panic(fault.Message) }
+                discard done
+            }))
+        }
+    }))
+    WindowActionsAdd(w, "speed", NewHandler(fn(w2 MontageWindow) void {
+        w2.InspectorStack().SetVisibleChildName("edit")
+        w2.WorkspaceSwitch().Switcher.SetActive("edit")
+        w2.InspectorRevealer().SetRevealChild(true)
+        w2.Say(i18n.TrIn("singularity-montage", "Set the speed in the Speed group of the inspector."))
+    }))
+    WindowActionsAdd(w, "insert", NewHandler(fn(w2 MontageWindow) void {
+        PlaceSource(w2, true)
+    }))
+    WindowActionsAdd(w, "overwrite", NewHandler(fn(w2 MontageWindow) void {
+        PlaceSource(w2, false)
+    }))
+    WindowActionsAdd(w, "append", NewHandler(fn(w2 MontageWindow) void {
+        const m = w2.Ctl().SourceMedia()
+        if !m.IsNull() {
+            AppendToTimeline(w2, m)
+        }
+    }))
+    WindowActionsAdd(w, "add-title", NewHandler(fn(w2 MontageWindow) void {
+        AddGenerated(w2, montage.ClipKind.Title)
+    }))
+    WindowActionsAdd(w, "add-color", NewHandler(fn(w2 MontageWindow) void {
+        AddGenerated(w2, montage.ClipKind.Color)
+    }))
+    WindowActionsAdd(w, "add-adjustment", NewHandler(fn(w2 MontageWindow) void {
+        AddGenerated(w2, montage.ClipKind.Adjustment)
+    }))
+    WindowActionsAdd(w, "add-transition", NewHandler(fn(w2 MontageWindow) void {
+        const c = w2.Ctl().Primary()
+        if c.IsNull() {
+            w2.Say(i18n.TrIn("singularity-montage", "Select a clip first."))
+            return
+        }
+        const w22 = w2.Clone()
+        const c2 = c.Clone()
+        Attempt(w2, NewRisky(fn() void capture($w22, $c2) {
+            const app = unported("ui_window_actions:247", "cast from Sit.Application? to Singularity.Apps.Montage.MontageApp")
+            const frames = app.GetInt("transition-frames", 25)
+            const atEnd = w22.Ctl().Playhead() >= c2.Position() + c2.Duration() / 2
+            const got = w22.Ctl().Edits().AddTransition(c2.IdValue(), atEnd, "dissolve", montage.FromFrames(i64.From(frames), w22.Ctl().Seq().FpsN(), w22.Ctl().Seq().FpsD()), 0) else fault { panic(fault.Message) }
+        }))
+    }))
+    AddParam(w, "add-track", NewParamHandler(fn(w2 MontageWindow, kind String) void {
+        const t = w2.Ctl().Edits().AddTrack(montage.TrackKindFromKey(kind))
+        w2.Ctl().SetSelectedTrack(t.IdValue())
+    }))
+    WindowActionsAdd(w, "add-bus", NewHandler(fn(w2 MontageWindow) void {
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "Add Bus"))
+        w2.Ctl().Seq().Buses().Add(montage.NewBus(i18n.Fill1(i18n.TrIn("singularity-montage", "Bus %d"), format.I32(w2.Ctl().Seq().Buses().Size() + 1))))
+        w2.Project().Commit()
+    }))
+    WindowActionsAdd(w, "play-pause", NewHandler(fn(w2 MontageWindow) void {
+        if w2.Pages().GetVisibleChildName() != "workspace" return
+        w2.Ctl().Program().Toggle()
+    }))
+    WindowActionsAdd(w, "shuttle-forward", NewHandler(fn(w2 MontageWindow) void {
+        Shuttle(w2, 1)
+    }))
+    WindowActionsAdd(w, "shuttle-back", NewHandler(fn(w2 MontageWindow) void {
+        Shuttle(w2, -1)
+    }))
+    WindowActionsAdd(w, "shuttle-stop", NewHandler(fn(w2 MontageWindow) void {
+        w2.Ctl().Program().Pause()
+        w2.Say(i18n.TrIn("singularity-montage", "Paused"))
+    }))
+    WindowActionsAdd(w, "frame-back", NewHandler(fn(w2 MontageWindow) void {
+        w2.Ctl().Program().Pause()
+        w2.Ctl().Seek(w2.Ctl().Playhead() - w2.Ctl().Seq().Frame())
+    }))
+    WindowActionsAdd(w, "frame-forward", NewHandler(fn(w2 MontageWindow) void {
+        w2.Ctl().Program().Pause()
+        w2.Ctl().Seek(w2.Ctl().Playhead() + w2.Ctl().Seq().Frame())
+    }))
+    WindowActionsAdd(w, "go-start", NewHandler(fn(w2 MontageWindow) void {
+        w2.Ctl().Seek(0)
+    }))
+    WindowActionsAdd(w, "go-end", NewHandler(fn(w2 MontageWindow) void {
+        w2.Ctl().Seek(w2.Ctl().Seq().Duration() - w2.Ctl().Seq().Frame())
+    }))
+    WindowActionsAdd(w, "next-edit", NewHandler(fn(w2 MontageWindow) void {
+        for p in w2.Ctl().Seq().EditPoints().Items() {
+            if p > w2.Ctl().Playhead() {
+                w2.Ctl().Seek(p)
+                return
+            }
+        }
+    }))
+    WindowActionsAdd(w, "previous-edit", NewHandler(fn(w2 MontageWindow) void {
+        var best i64 = 0
+        for p in w2.Ctl().Seq().EditPoints().Items() {
+            if p < w2.Ctl().Playhead() {
+                best = p
+            }
+        }
+        w2.Ctl().Seek(best)
+    }))
+    WindowActionsAdd(w, "mark-in", NewHandler(fn(w2 MontageWindow) void {
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "Mark In"))
+        w2.Ctl().Seq().SetInPoint(w2.Ctl().Playhead())
+        if w2.Ctl().Seq().OutPoint() >= 0 && w2.Ctl().Seq().OutPoint() <= w2.Ctl().Seq().InPoint() {
+            w2.Ctl().Seq().SetOutPoint(-1)
+        }
+        w2.Project().Commit()
+    }))
+    WindowActionsAdd(w, "mark-out", NewHandler(fn(w2 MontageWindow) void {
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "Mark Out"))
+        w2.Ctl().Seq().SetOutPoint(w2.Ctl().Playhead() + w2.Ctl().Seq().Frame())
+        if w2.Ctl().Seq().InPoint() >= w2.Ctl().Seq().OutPoint() {
+            w2.Ctl().Seq().SetInPoint(-1)
+        }
+        w2.Project().Commit()
+    }))
+    WindowActionsAdd(w, "clear-marks", NewHandler(fn(w2 MontageWindow) void {
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "Clear In and Out"))
+        w2.Ctl().Seq().SetOutPoint(-1)
+        w2.Ctl().Seq().SetInPoint(w2.Ctl().Seq().OutPoint())
+        w2.Project().Commit()
+    }))
+    WindowActionsAdd(w, "add-marker", NewHandler(fn(w2 MontageWindow) void {
+        discard w2.Ctl().Edits().AddMarker(w2.Ctl().Playhead(), i18n.Fill1(i18n.TrIn("singularity-montage", "Marker %d"), format.I32(w2.Ctl().Seq().Markers().Size() + 1)), "comment")
+    }))
+    WindowActionsAdd(w, "add-chapter", NewHandler(fn(w2 MontageWindow) void {
+        discard w2.Ctl().Edits().AddMarker(w2.Ctl().Playhead(), i18n.Fill1(i18n.TrIn("singularity-montage", "Chapter %d"), format.I32(w2.Ctl().Seq().Markers().Size() + 1)), "chapter")
+    }))
+    WindowActionsAdd(w, "ripple-trim-previous", NewHandler(fn(w2 MontageWindow) void {
+        RippleToPlayhead(w2, true)
+    }))
+    WindowActionsAdd(w, "ripple-trim-next", NewHandler(fn(w2 MontageWindow) void {
+        RippleToPlayhead(w2, false)
+    }))
+    AddParam(w, "tool", NewParamHandler(fn(w2 MontageWindow, tool String) void {
+        const b = values.ValueOr<sit.ToggleButton>(w2.ToolButtons().Get(tool), unported("", "no empty value for Sit.ToggleButton"))
+        if !b.IsNull() {
+            b.SetActive(true)
+        }
+    }))
+    AddParam(w, "workspace", NewParamHandler(fn(w2 MontageWindow, name String) void {
+        if w2.Simple() {
+            w2.ApplySimple(false)
+        }
+        w2.WorkspaceSwitch().Switcher.SetActive(name)
+        w2.InspectorStack().SetVisibleChildName(name)
+        w2.InspectorRevealer().SetRevealChild(true)
+    }))
+    WindowActionsAdd(w, "toggle-sidebar", NewHandler(fn(w2 MontageWindow) void {
+        w2.base().SetSidebarVisible(!w2.base().SidebarVisible())
+    }))
+    WindowActionsAdd(w, "toggle-inspector", NewHandler(fn(w2 MontageWindow) void {
+        w2.InspectorRevealer().SetRevealChild(!w2.InspectorRevealer().GetRevealChild())
+    }))
+    WindowActionsAdd(w, "simple-mode", NewHandler(fn(w2 MontageWindow) void {
+        w2.ApplySimple(!w2.Simple())
+    }))
+    WindowActionsAdd(w, "zoom-in", NewHandler(fn(w2 MontageWindow) void {
+        w2.Timeline().Zoom(1.4)
+    }))
+    WindowActionsAdd(w, "zoom-out", NewHandler(fn(w2 MontageWindow) void {
+        w2.Timeline().Zoom(0.7)
+    }))
+    WindowActionsAdd(w, "zoom-fit", NewHandler(fn(w2 MontageWindow) void {
+        w2.Timeline().ZoomFit()
+    }))
+    WindowActionsAdd(w, "snapping", NewHandler(fn(w2 MontageWindow) void {
+        w2.Ctl().SetSnapping(!w2.Ctl().Snapping())
+        w2.Ribbon().Sync()
+        w2.Say(i18n.TrIn("singularity-montage", "Snapping on") if w2.Ctl().Snapping() else i18n.TrIn("singularity-montage", "Snapping off"))
+    }))
+    WindowActionsAdd(w, "linked", NewHandler(fn(w2 MontageWindow) void {
+        w2.Ctl().SetLinked(!w2.Ctl().Linked())
+        w2.Ribbon().Sync()
+        w2.Say(i18n.TrIn("singularity-montage", "Linked selection on") if w2.Ctl().Linked() else i18n.TrIn("singularity-montage", "Linked selection off"))
+    }))
+    WindowActionsAdd(w, "use-proxies", NewHandler(fn(w2 MontageWindow) void {
+        w2.Project().SetUseProxies(!w2.Project().UseProxies())
+        w2.Project().Commit()
+        w2.Ribbon().Sync()
+        w2.Say(i18n.TrIn("singularity-montage", "Playing proxies where available. Export always uses the originals.") if w2.Project().UseProxies() else i18n.TrIn("singularity-montage", "Playing the original media."))
+    }))
+    WindowActionsAdd(w, "make-proxies", NewHandler(fn(w2 MontageWindow) void {
+        var n = 0
+        for m in w2.Project().Media().Items() {
+            if m.HasVideo() && !m.Still() {
+                w2.Ctl().Proxies().Request(m)
+                n += 1
+            }
+        }
+        w2.Say(i18n.Fill1(i18n.TrNIn("singularity-montage", "Making %d proxy in the background.", "Making %d proxies in the background.", n), format.I32(n)))
+    }))
+    WindowActionsAdd(w, "new-sequence", NewHandler(fn(w2 MontageWindow) void {
+        w2.Project().Checkpoint(i18n.TrIn("singularity-montage", "New Sequence"))
+        const s = montage.NewSequence(i18n.Fill1(i18n.TrIn("singularity-montage", "Sequence %d"), format.I32(w2.Project().Sequences().Size() + 1)))
+        const cur = w2.Ctl().Seq()
+        s.SetWidth(cur.Width())
+        s.SetHeight(cur.Height())
+        s.SetFpsN(cur.FpsN())
+        s.SetFpsD(cur.FpsD())
+        s.AddDefaultTracks()
+        w2.Project().Sequences().Add(s.Clone())
+        w2.Project().SetActive(s.IdValue())
+        w2.Project().Commit()
+        if w2.Pages().GetVisibleChildName() != "workspace" {
+            w2.ShowWorkspace()
+        }
+    }))
+    WindowActionsAdd(w, "shortcuts", NewHandler(fn(w2 MontageWindow) void {
+        ShortcutsShow(w2)
+    }))
+    FeaturesInstall(w)
+}
+
+fn Shuttle(w MontageWindow, direction i32) void {
+    const pb = w.Ctl().Program()
+    var rate = pb.Rate()
+    if direction > 0 {
+        rate = 1.0 if rate <= 0.0 else numeric.Min(8.0, rate * 2.0)
+    } else {
+        rate = -1.0 if rate >= 0.0 else numeric.Max(-8.0, rate * 2.0)
+    }
+    pb.Play(rate)
+    w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Playing at %gx"), values.General(rate, 6)))
+}
+
+fn RippleToPlayhead(w MontageWindow, previous bool) void {
+    const seq = w.Ctl().Seq()
+    const t = w.Ctl().Playhead()
+    const track Option<String> = .Some(w.Ctl().SelectedTrack()) if w.Ctl().SelectedTrack() != "" else .None
+    for c in seq.Clips().Items() {
+        if !track.IsNone() && !cells.IsText(track, c.Track()) continue
+        if t <= c.Position() || t >= c.End() continue
+        const w2 = w.Clone()
+        const c2 = c.Clone()
+        Attempt(w, NewRisky(fn() void capture(previous, $w2, $c2, t) {
+            if previous {
+                const got = w2.Ctl().Edits().Trim(c2.IdValue(), true, t - c2.Position(), montage.TrimMode.Ripple, true) else fault { panic(fault.Message) }
+            } else {
+                const got = w2.Ctl().Edits().Trim(c2.IdValue(), false, t - c2.End(), montage.TrimMode.Ripple, true) else fault { panic(fault.Message) }
+            }
+        }))
+        if previous {
+            w.Ctl().Seek(c.Position())
+        }
+        return
+    }
+}
+
+fn PlaceSource(w MontageWindow, insert bool) void {
+    const m = w.Ctl().SourceMedia()
+    if m.IsNull() {
+        w.Say(i18n.TrIn("singularity-montage", "Choose a clip in the project panel first."))
+        return
+    }
+    const inP i64 = m.MarkIn() if m.MarkIn() >= 0 else 0
+    const outP i64 = m.MarkOut() if m.MarkOut() > inP else (inP + i64.From(5) * montage.Second() if m.Still() else m.Duration())
+    const v = w.Ctl().TargetTrack(montage.TrackKind.Video) if m.HasVideo() else .None
+    const a = w.Ctl().TargetTrack(montage.TrackKind.Audio) if m.HasAudio() else .None
+    const clips = w.Ctl().Edits().MakeMediaClips(m, inP, outP, v, a)
+    if clips.Size() == 0 {
+        w.Say(i18n.TrIn("singularity-montage", "The marked range is empty."))
+        return
+    }
+    const w2 = w.Clone()
+    const clips2 = clips.Clone()
+    Attempt(w, NewRisky(fn() void capture($w2, $clips2, insert) {
+        const at i64 = w2.Ctl().Seq().InPoint() if w2.Ctl().Seq().InPoint() >= 0 else w2.Ctl().Playhead()
+        const done = w2.Ctl().Edits().Place(clips2, at, insert) else fault { panic(fault.Message) }
+        discard done
+        w2.Ctl().Select(clips2.At(0), false)
+        w2.Ctl().Seek(at + clips2.At(0).Duration())
+    }))
+}
+
+fn AddGenerated(w MontageWindow, kind montage.ClipKind) void {
+    const c = montage.NewClip()
+    c.SetKind(kind)
+    c.SetDuration(i64.From(5) * montage.Second())
+    if kind == montage.ClipKind.Title {
+        c.SetTitle(montage.Builtin().At(0).Data().Copy())
+        c.Title().SetTemplateId("title")
+    }
+    if kind == montage.ClipKind.Color {
+        c.SetColor("#1c71d8ff")
+    }
+    const seq = w.Ctl().Seq()
+    const videos = seq.TracksOf(montage.TrackKind.Video)
+    var target Option<String> = .None
+    const at = w.Ctl().Playhead()
+    for i in range(videos.Size() - 1, 0 - 1, -1) {
+        if videos.At(i).Locked() continue
+        var free = true
+        for o in seq.OnTrack(videos.At(i).IdValue()).Items() {
+            if o.Position() < at + c.Duration() && o.End() > at {
+                free = false
+            }
+        }
+        if free {
+            target = .Some(videos.At(i).IdValue())
+            break
+        }
+    }
+    if target.IsNone() {
+        target = .Some(w.Ctl().Edits().AddTrack(montage.TrackKind.Video).IdValue())
+    }
+    c.SetTrack(cells.OrEmpty(target))
+    const list = cells.Handles<montage.Clip>()
+    list.Add(c.Clone())
+    const w2 = w.Clone()
+    const list2 = list.Clone()
+    const c2 = c.Clone()
+    Attempt(w, NewRisky(fn() void capture($w2, $list2, at, $c2) {
+        const done = w2.Ctl().Edits().Place(list2, at, false) else fault { panic(fault.Message) }
+        discard done
+        w2.Ctl().Select(c2, false)
+        w2.InspectorStack().SetVisibleChildName("edit")
+        w2.WorkspaceSwitch().Switcher.SetActive("edit")
+        w2.InspectorRevealer().SetRevealChild(true)
+    }))
+}

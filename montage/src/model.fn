@@ -1,0 +1,2763 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.keyframes
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+enum TrackKind {
+    Video
+    Audio
+    Subtitle
+}
+
+methods TrackKind {
+    fn Value(self) i32 {
+        match self {
+            Video: 0
+            Audio: 1
+            Subtitle: 2
+        }
+    }
+
+    fn Key(self) String {
+        match self {
+            Audio: {
+                return "audio"
+            }
+            Subtitle: {
+                return "subtitle"
+            }
+            _: {
+                return "video"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn TrackKindOf(value i32) TrackKind {
+    if value == 1 return TrackKind.Audio
+    if value == 2 return TrackKind.Subtitle
+    TrackKind.Video
+}
+
+fn TrackKindFromKey(key String) TrackKind {
+    if key == "audio" return TrackKind.Audio
+    if key == "subtitle" return TrackKind.Subtitle
+    return TrackKind.Video
+}
+
+enum ClipKind {
+    Media
+    Title
+    Color
+    Adjustment
+    Sequence
+    Multicam
+    Composition
+    Subtitle
+}
+
+methods ClipKind {
+    fn Value(self) i32 {
+        match self {
+            Media: 0
+            Title: 1
+            Color: 2
+            Adjustment: 3
+            Sequence: 4
+            Multicam: 5
+            Composition: 6
+            Subtitle: 7
+        }
+    }
+
+    fn Key(self) String {
+        match self {
+            Title: {
+                return "title"
+            }
+            Color: {
+                return "color"
+            }
+            Adjustment: {
+                return "adjustment"
+            }
+            Sequence: {
+                return "sequence"
+            }
+            Multicam: {
+                return "multicam"
+            }
+            Composition: {
+                return "composition"
+            }
+            Subtitle: {
+                return "subtitle"
+            }
+            _: {
+                return "media"
+            }
+        }
+    }
+
+    fn Generated(self) bool {
+        return self != ClipKind.Media && self != ClipKind.Multicam && self != ClipKind.Sequence
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ClipKindOf(value i32) ClipKind {
+    if value == 1 return ClipKind.Title
+    if value == 2 return ClipKind.Color
+    if value == 3 return ClipKind.Adjustment
+    if value == 4 return ClipKind.Sequence
+    if value == 5 return ClipKind.Multicam
+    if value == 6 return ClipKind.Composition
+    if value == 7 return ClipKind.Subtitle
+    ClipKind.Media
+}
+
+fn ClipKindFromKey(key String) ClipKind {
+    if key == "title" return ClipKind.Title
+    if key == "color" return ClipKind.Color
+    if key == "adjustment" return ClipKind.Adjustment
+    if key == "sequence" return ClipKind.Sequence
+    if key == "multicam" return ClipKind.Multicam
+    if key == "composition" return ClipKind.Composition
+    if key == "subtitle" return ClipKind.Subtitle
+    return ClipKind.Media
+}
+
+struct paramSetData {
+    values cells.Map<String, keyframes.AnimatedValue>
+    texts cells.Map<String, String>
+}
+
+struct ParamSet implements cells.Handle<ParamSet> {
+    cell cells.Cell<paramSetData>
+
+    fn Clone(self) ParamSet { ParamSet { cell = self.cell.Clone() } }
+
+    fn Same(self, other ParamSet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Values(self) cells.Map<String, keyframes.AnimatedValue> { cells.Read(self.cell, fn(data paramSetData) cells.Map<String, keyframes.AnimatedValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.Map<String, keyframes.AnimatedValue>) void { self.cell.Edit(fn(&data paramSetData) void capture(value) { data.values = value.Clone() }) }
+
+    fn Texts(self) cells.Map<String, String> { cells.Read(self.cell, fn(data paramSetData) cells.Map<String, String> { data.texts.Clone() }) }
+
+    fn SetTexts(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data paramSetData) void capture(value) { data.texts = value.Clone() }) }
+
+    fn GetValue(self, name String, t i64, fallback f64) f64 {
+        const v = values.ValueOr<keyframes.AnimatedValue>(self.Values().Get(name), keyframes.NoAnimatedValue())
+        return v.At(t) if !v.IsNull() else fallback
+    }
+
+    fn Ensure(self, name String, fallback f64) keyframes.AnimatedValue {
+        var v = values.ValueOr<keyframes.AnimatedValue>(self.Values().Get(name), keyframes.NoAnimatedValue())
+        if v.IsNull() {
+            v = keyframes.NewAnimatedValue(fallback)
+            self.Values().Set(strings.Copy(name), v.Clone())
+        }
+        return v
+    }
+
+    fn Text(self, name String, fallback String) String {
+        return cells.OrEmpty(self.Texts().Get(name) if self.Texts().Has(name) else .Some(strings.Copy(fallback)))
+    }
+
+    fn Animated(self) bool {
+        for v in self.Values().Values().Items() {
+            if v.Animated() return true
+        }
+        return false
+    }
+
+    fn Copy(self) ParamSet {
+        const p = NewParamSet()
+        const table = self.Values()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            p.Values().Set(strings.Copy(key), entry.Copy())
+        }
+        const table2 = self.Texts()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            p.Texts().Set(strings.Copy(key2), strings.Copy(entry2))
+        }
+        return p
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.SetMemberName("values")
+        b.BeginObject()
+        const table = self.Values()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            b.SetMemberName(key)
+            b.AddValue(entry.ToJson())
+        }
+        b.EndObject()
+        b.SetMemberName("texts")
+        b.BeginObject()
+        const table2 = self.Texts()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            S(b, key2, entry2)
+        }
+        b.EndObject()
+    }
+
+    fn Read(self, o jsondoc.Object) void {
+        const v = Obj(o, "values")
+        if !v.IsNull() {
+            for name in v.GetMembers().Items() {
+                self.Values().Set(strings.Copy(name), keyframes.AnimatedValueFromJson(v.GetMember(name), 0.0))
+            }
+        }
+        const t = Obj(o, "texts")
+        if !t.IsNull() {
+            for name in t.GetMembers().Items() {
+                self.Texts().Set(strings.Copy(name), Str(t, name, ""))
+            }
+        }
+    }
+
+    fn Shift(self, delta i64) void {
+        for v in self.Values().Values().Items() {
+            v.Shift(delta)
+        }
+    }
+}
+
+fn NoParamSet() ParamSet { ParamSet { cell = cells.NullCell<paramSetData>() } }
+
+fn paramSetFields() paramSetData {
+
+    paramSetData {
+        values = cells.TextMap<keyframes.AnimatedValue>(fn(value keyframes.AnimatedValue) keyframes.AnimatedValue { value.Clone() }).Ordered(cells.CompareTexts)
+        texts = cells.TextTable().Ordered(cells.CompareTexts)
+    }
+}
+
+fn freshParamSet() ParamSet {
+
+    ParamSet { cell = cells.NewCell(paramSetFields()) }
+}
+
+fn NewParamSet() ParamSet {
+    const made = freshParamSet()
+    made
+}
+
+struct effectData {
+    id String
+    typeValue String
+    enabled bool
+    params ParamSet
+}
+
+struct Effect implements cells.Handle<Effect> {
+    cell cells.Cell<effectData>
+
+    fn Clone(self) Effect { Effect { cell = self.cell.Clone() } }
+
+    fn Same(self, other Effect) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data effectData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data effectData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Type(self) String { cells.Read(self.cell, fn(data effectData) String { strings.Copy(data.typeValue) }) }
+
+    fn SetType(self, value String) void { self.cell.Edit(fn(&data effectData) void capture(value) { data.typeValue = strings.Copy(value) }) }
+
+    fn Enabled(self) bool { cells.Read(self.cell, fn(data effectData) bool { data.enabled }) }
+
+    fn SetEnabled(self, value bool) void { self.cell.Edit(fn(&data effectData) void capture(value) { data.enabled = value }) }
+
+    fn Params(self) ParamSet { cells.Read(self.cell, fn(data effectData) ParamSet { data.params.Clone() }) }
+
+    fn SetParams(self, value ParamSet) void { self.cell.Edit(fn(&data effectData) void capture(value) { data.params = value.Clone() }) }
+
+    fn Copy(self) Effect {
+        const e = NewEffect(self.Type())
+        e.SetIdValue(self.IdValue())
+        e.SetEnabled(self.Enabled())
+        e.SetParams(self.Params().Copy())
+        return e
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        S(b, "type", self.Type())
+        F(b, "enabled", self.Enabled())
+        self.Params().Write(b)
+        b.EndObject()
+    }
+}
+
+fn NoEffect() Effect { Effect { cell = cells.NullCell<effectData>() } }
+
+fn effectFields() effectData {
+
+    effectData {
+        id = NewId()
+        typeValue = ""
+        enabled = true
+        params = NewParamSet()
+    }
+}
+
+fn freshEffect() Effect {
+
+    Effect { cell = cells.NewCell(effectFields()) }
+}
+
+fn NewEffect(typeValue String) Effect {
+    const made = freshEffect()
+    made.SetType(strings.Copy(typeValue))
+    made
+}
+
+fn EffectRead(o jsondoc.Object) Effect {
+    const e = NewEffect(Str(o, "type", "unknown"))
+    e.SetIdValue(Str(o, "id", NewId()))
+    e.SetEnabled(Flag(o, "enabled", true))
+    e.Params().Read(o)
+    return e
+}
+
+struct binData {
+    id String
+    name String
+    parent String
+    label i32
+}
+
+struct Bin implements cells.Handle<Bin> {
+    cell cells.Cell<binData>
+
+    fn Clone(self) Bin { Bin { cell = self.cell.Clone() } }
+
+    fn Same(self, other Bin) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data binData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data binData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data binData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data binData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Parent(self) String { cells.Read(self.cell, fn(data binData) String { strings.Copy(data.parent) }) }
+
+    fn SetParent(self, value String) void { self.cell.Edit(fn(&data binData) void capture(value) { data.parent = strings.Copy(value) }) }
+
+    fn Label(self) i32 { cells.Read(self.cell, fn(data binData) i32 { data.label }) }
+
+    fn SetLabel(self, value i32) void { self.cell.Edit(fn(&data binData) void capture(value) { data.label = value }) }
+}
+
+fn NoBin() Bin { Bin { cell = cells.NullCell<binData>() } }
+
+fn binFields() binData {
+
+    binData {
+        id = NewId()
+        name = ""
+        parent = ""
+        label = 0
+    }
+}
+
+fn freshBin() Bin {
+
+    Bin { cell = cells.NewCell(binFields()) }
+}
+
+fn NewBin(name String) Bin {
+    const made = freshBin()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct multicamAngleData {
+    mediaId String
+    name String
+    offset i64
+}
+
+struct MulticamAngle implements cells.Handle<MulticamAngle> {
+    cell cells.Cell<multicamAngleData>
+
+    fn Clone(self) MulticamAngle { MulticamAngle { cell = self.cell.Clone() } }
+
+    fn Same(self, other MulticamAngle) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn MediaId(self) String { cells.Read(self.cell, fn(data multicamAngleData) String { strings.Copy(data.mediaId) }) }
+
+    fn SetMediaId(self, value String) void { self.cell.Edit(fn(&data multicamAngleData) void capture(value) { data.mediaId = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data multicamAngleData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data multicamAngleData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Offset(self) i64 { cells.Read(self.cell, fn(data multicamAngleData) i64 { data.offset }) }
+
+    fn SetOffset(self, value i64) void { self.cell.Edit(fn(&data multicamAngleData) void capture(value) { data.offset = value }) }
+}
+
+fn NoMulticamAngle() MulticamAngle { MulticamAngle { cell = cells.NullCell<multicamAngleData>() } }
+
+fn multicamAngleFields() multicamAngleData {
+
+    multicamAngleData {
+        mediaId = ""
+        name = ""
+        offset = 0
+    }
+}
+
+fn freshMulticamAngle() MulticamAngle {
+
+    MulticamAngle { cell = cells.NewCell(multicamAngleFields()) }
+}
+
+fn NewMulticamAngle(mediaId String, name String, offset i64) MulticamAngle {
+    const made = freshMulticamAngle()
+    made.SetMediaId(strings.Copy(mediaId))
+    made.SetName(strings.Copy(name))
+    made.SetOffset(offset)
+    made
+}
+
+struct mediaItemData {
+    id String
+    kind String
+    uri String
+    name String
+    bin String
+    label i32
+    rating i32
+    notes String
+    tags cells.List<String>
+    metadata cells.Map<String, String>
+    duration i64
+    width i32
+    height i32
+    fpsN i32
+    fpsD i32
+    hasVideo bool
+    hasAudio bool
+    still bool
+    channels i32
+    sampleRate i32
+    colorimetry String
+    transfer String
+    depth i32
+    variableRate bool
+    proxyUri String
+    proxyState String
+    imported i64
+    angles cells.List<MulticamAngle>
+    audioAngle i32
+    markIn i64
+    markOut i64
+    transcript String
+}
+
+struct MediaItem implements cells.Handle<MediaItem> {
+    cell cells.Cell<mediaItemData>
+
+    fn Clone(self) MediaItem { MediaItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other MediaItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Uri(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.uri) }) }
+
+    fn SetUri(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.uri = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Bin(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.bin) }) }
+
+    fn SetBin(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.bin = strings.Copy(value) }) }
+
+    fn Label(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.label }) }
+
+    fn SetLabel(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.label = value }) }
+
+    fn Rating(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.rating }) }
+
+    fn SetRating(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.rating = value }) }
+
+    fn Notes(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.notes) }) }
+
+    fn SetNotes(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.notes = strings.Copy(value) }) }
+
+    fn Tags(self) cells.List<String> { cells.Read(self.cell, fn(data mediaItemData) cells.List<String> { data.tags.Clone() }) }
+
+    fn SetTags(self, value cells.List<String>) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.tags = value.Clone() }) }
+
+    fn Metadata(self) cells.Map<String, String> { cells.Read(self.cell, fn(data mediaItemData) cells.Map<String, String> { data.metadata.Clone() }) }
+
+    fn SetMetadata(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.metadata = value.Clone() }) }
+
+    fn Duration(self) i64 { cells.Read(self.cell, fn(data mediaItemData) i64 { data.duration }) }
+
+    fn SetDuration(self, value i64) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.duration = value }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.height = value }) }
+
+    fn FpsN(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.fpsN }) }
+
+    fn SetFpsN(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.fpsN = value }) }
+
+    fn FpsD(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.fpsD }) }
+
+    fn SetFpsD(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.fpsD = value }) }
+
+    fn HasVideo(self) bool { cells.Read(self.cell, fn(data mediaItemData) bool { data.hasVideo }) }
+
+    fn SetHasVideo(self, value bool) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.hasVideo = value }) }
+
+    fn HasAudio(self) bool { cells.Read(self.cell, fn(data mediaItemData) bool { data.hasAudio }) }
+
+    fn SetHasAudio(self, value bool) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.hasAudio = value }) }
+
+    fn Still(self) bool { cells.Read(self.cell, fn(data mediaItemData) bool { data.still }) }
+
+    fn SetStill(self, value bool) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.still = value }) }
+
+    fn Channels(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.channels }) }
+
+    fn SetChannels(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.channels = value }) }
+
+    fn SampleRate(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.sampleRate }) }
+
+    fn SetSampleRate(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.sampleRate = value }) }
+
+    fn Colorimetry(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.colorimetry) }) }
+
+    fn SetColorimetry(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.colorimetry = strings.Copy(value) }) }
+
+    fn Transfer(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.transfer) }) }
+
+    fn SetTransfer(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.transfer = strings.Copy(value) }) }
+
+    fn Depth(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.depth }) }
+
+    fn SetDepth(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.depth = value }) }
+
+    fn VariableRate(self) bool { cells.Read(self.cell, fn(data mediaItemData) bool { data.variableRate }) }
+
+    fn SetVariableRate(self, value bool) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.variableRate = value }) }
+
+    fn ProxyUri(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.proxyUri) }) }
+
+    fn SetProxyUri(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.proxyUri = strings.Copy(value) }) }
+
+    fn ProxyState(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.proxyState) }) }
+
+    fn SetProxyState(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.proxyState = strings.Copy(value) }) }
+
+    fn Imported(self) i64 { cells.Read(self.cell, fn(data mediaItemData) i64 { data.imported }) }
+
+    fn SetImported(self, value i64) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.imported = value }) }
+
+    fn Angles(self) cells.List<MulticamAngle> { cells.Read(self.cell, fn(data mediaItemData) cells.List<MulticamAngle> { data.angles.Clone() }) }
+
+    fn SetAngles(self, value cells.List<MulticamAngle>) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.angles = value.Clone() }) }
+
+    fn AudioAngle(self) i32 { cells.Read(self.cell, fn(data mediaItemData) i32 { data.audioAngle }) }
+
+    fn SetAudioAngle(self, value i32) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.audioAngle = value }) }
+
+    fn MarkIn(self) i64 { cells.Read(self.cell, fn(data mediaItemData) i64 { data.markIn }) }
+
+    fn SetMarkIn(self, value i64) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.markIn = value }) }
+
+    fn MarkOut(self) i64 { cells.Read(self.cell, fn(data mediaItemData) i64 { data.markOut }) }
+
+    fn SetMarkOut(self, value i64) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.markOut = value }) }
+
+    fn Transcript(self) String { cells.Read(self.cell, fn(data mediaItemData) String { strings.Copy(data.transcript) }) }
+
+    fn SetTranscript(self, value String) void { self.cell.Edit(fn(&data mediaItemData) void capture(value) { data.transcript = strings.Copy(value) }) }
+
+    fn Offline(self) bool {
+        if self.Kind() != "file" return false
+        return !platform.FileForUri(self.Uri()).QueryExists()
+    }
+
+    fn PlaybackUri(self, useProxy bool) String {
+        if useProxy && self.ProxyState() == "ready" && self.ProxyUri() != "" && platform.FileForUri(self.ProxyUri()).QueryExists() return self.ProxyUri()
+        return self.Uri()
+    }
+
+    fn Matches(self, query String) bool {
+        const q = platform.CaseFold(query)
+        if q == "" return true
+        if strings.Contains(platform.CaseFold(self.Name()), q) || strings.Contains(platform.CaseFold(self.Notes()), q) return true
+        for t in self.Tags().Items() {
+            if strings.Contains(platform.CaseFold(t), q) return true
+        }
+        const table = self.Metadata()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if strings.Contains(platform.CaseFold(entry), q) || strings.Contains(platform.CaseFold(key), q) return true
+        }
+        return false
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        S(b, "kind", self.Kind())
+        S(b, "uri", self.Uri())
+        S(b, "name", self.Name())
+        S(b, "bin", self.Bin())
+        I(b, "label", i64.From(self.Label()))
+        I(b, "rating", i64.From(self.Rating()))
+        S(b, "notes", self.Notes())
+        b.SetMemberName("tags")
+        b.BeginArray()
+        for t in self.Tags().Items() {
+            b.AddStringValue(t)
+        }
+        b.EndArray()
+        b.SetMemberName("metadata")
+        b.BeginObject()
+        const table = self.Metadata()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            S(b, key, entry)
+        }
+        b.EndObject()
+        I(b, "duration", self.Duration())
+        I(b, "width", i64.From(self.Width()))
+        I(b, "height", i64.From(self.Height()))
+        I(b, "fps-n", i64.From(self.FpsN()))
+        I(b, "fps-d", i64.From(self.FpsD()))
+        F(b, "video", self.HasVideo())
+        F(b, "audio", self.HasAudio())
+        F(b, "still", self.Still())
+        I(b, "channels", i64.From(self.Channels()))
+        I(b, "rate", i64.From(self.SampleRate()))
+        S(b, "colorimetry", self.Colorimetry())
+        S(b, "transfer", self.Transfer())
+        I(b, "depth", i64.From(self.Depth()))
+        F(b, "variable-rate", self.VariableRate())
+        S(b, "proxy", self.ProxyUri())
+        S(b, "proxy-state", self.ProxyState())
+        I(b, "imported", self.Imported())
+        I(b, "mark-in", self.MarkIn())
+        I(b, "mark-out", self.MarkOut())
+        if self.Transcript() != "" {
+            S(b, "transcript", self.Transcript())
+        }
+        if self.Angles().Size() > 0 {
+            b.SetMemberName("angles")
+            b.BeginArray()
+            for a in self.Angles().Items() {
+                b.BeginObject()
+                S(b, "media", a.MediaId())
+                S(b, "name", a.Name())
+                I(b, "offset", a.Offset())
+                b.EndObject()
+            }
+            b.EndArray()
+            I(b, "audio-angle", i64.From(self.AudioAngle()))
+        }
+        b.EndObject()
+    }
+}
+
+fn NoMediaItem() MediaItem { MediaItem { cell = cells.NullCell<mediaItemData>() } }
+
+fn mediaItemFields() mediaItemData {
+
+    mediaItemData {
+        id = NewId()
+        kind = "file"
+        uri = ""
+        name = ""
+        bin = ""
+        label = 0
+        rating = 0
+        notes = ""
+        tags = cells.Texts()
+        metadata = cells.TextTable().Ordered(cells.CompareTexts)
+        duration = 0
+        width = 0
+        height = 0
+        fpsN = 30
+        fpsD = 1
+        hasVideo = false
+        hasAudio = false
+        still = false
+        channels = 2
+        sampleRate = 48000
+        colorimetry = ""
+        transfer = "sdr"
+        depth = 8
+        variableRate = false
+        proxyUri = ""
+        proxyState = "none"
+        imported = 0
+        angles = cells.Handles<MulticamAngle>()
+        audioAngle = 0
+        markIn = -1
+        markOut = -1
+        transcript = ""
+    }
+}
+
+fn freshMediaItem() MediaItem {
+
+    MediaItem { cell = cells.NewCell(mediaItemFields()) }
+}
+
+fn NewMediaItem() MediaItem {
+    const made = freshMediaItem()
+    made
+}
+
+fn MediaItemRead(o jsondoc.Object) MediaItem {
+    const m = NewMediaItem()
+    m.SetIdValue(Str(o, "id", NewId()))
+    m.SetKind(Str(o, "kind", "file"))
+    m.SetUri(Str(o, "uri", ""))
+    m.SetName(Str(o, "name", ""))
+    m.SetBin(Str(o, "bin", ""))
+    m.SetLabel(values.IntOfI64(Integer(o, "label", 0)))
+    m.SetRating(values.IntOfI64(Integer(o, "rating", 0)))
+    m.SetNotes(Str(o, "notes", ""))
+    const tags = Arr(o, "tags")
+    if !tags.IsNull() {
+        for n in tags.GetElements().Items() {
+            if n.GetValueKind() == jsondoc.ValueKind.Text {
+                m.Tags().Add(cells.OrEmpty(n.GetString()))
+            }
+        }
+    }
+    const meta = Obj(o, "metadata")
+    if !meta.IsNull() {
+        for k in meta.GetMembers().Items() {
+            m.Metadata().Set(strings.Copy(k), Str(meta, k, ""))
+        }
+    }
+    m.SetDuration(Integer(o, "duration", 0))
+    m.SetWidth(values.IntOfI64(Integer(o, "width", 0)))
+    m.SetHeight(values.IntOfI64(Integer(o, "height", 0)))
+    m.SetFpsN(values.IntOfI64(Integer(o, "fps-n", 30)))
+    m.SetFpsD(values.IntOfI64(Integer(o, "fps-d", 1)))
+    m.SetHasVideo(Flag(o, "video", false))
+    m.SetHasAudio(Flag(o, "audio", false))
+    m.SetStill(Flag(o, "still", false))
+    m.SetChannels(values.IntOfI64(Integer(o, "channels", 2)))
+    m.SetSampleRate(values.IntOfI64(Integer(o, "rate", 48000)))
+    m.SetColorimetry(Str(o, "colorimetry", ""))
+    m.SetTransfer(Str(o, "transfer", "sdr"))
+    m.SetDepth(values.IntOfI64(Integer(o, "depth", 8)))
+    m.SetVariableRate(Flag(o, "variable-rate", false))
+    m.SetProxyUri(Str(o, "proxy", ""))
+    m.SetProxyState(Str(o, "proxy-state", "none"))
+    m.SetImported(Integer(o, "imported", 0))
+    for a in Objects(o, "angles").Items() {
+        m.Angles().Add(NewMulticamAngle(Str(a, "media", ""), Str(a, "name", ""), Integer(a, "offset", 0)))
+    }
+    m.SetAudioAngle(values.IntOfI64(Integer(o, "audio-angle", 0)))
+    m.SetMarkIn(Integer(o, "mark-in", -1))
+    m.SetMarkOut(Integer(o, "mark-out", -1))
+    m.SetTranscript(Str(o, "transcript", ""))
+    return m
+}
+
+struct markerData {
+    id String
+    time i64
+    duration i64
+    name String
+    comment String
+    kind String
+    color i32
+}
+
+struct Marker implements cells.Handle<Marker> {
+    cell cells.Cell<markerData>
+
+    fn Clone(self) Marker { Marker { cell = self.cell.Clone() } }
+
+    fn Same(self, other Marker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data markerData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data markerData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data markerData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data markerData) void capture(value) { data.time = value }) }
+
+    fn Duration(self) i64 { cells.Read(self.cell, fn(data markerData) i64 { data.duration }) }
+
+    fn SetDuration(self, value i64) void { self.cell.Edit(fn(&data markerData) void capture(value) { data.duration = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data markerData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data markerData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Comment(self) String { cells.Read(self.cell, fn(data markerData) String { strings.Copy(data.comment) }) }
+
+    fn SetComment(self, value String) void { self.cell.Edit(fn(&data markerData) void capture(value) { data.comment = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data markerData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data markerData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Color(self) i32 { cells.Read(self.cell, fn(data markerData) i32 { data.color }) }
+
+    fn SetColor(self, value i32) void { self.cell.Edit(fn(&data markerData) void capture(value) { data.color = value }) }
+
+    fn Copy(self) Marker {
+        const m = NewMarker(self.Time(), self.Name())
+        m.SetIdValue(self.IdValue())
+        m.SetDuration(self.Duration())
+        m.SetComment(self.Comment())
+        m.SetKind(self.Kind())
+        m.SetColor(self.Color())
+        return m
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        I(b, "time", self.Time())
+        I(b, "duration", self.Duration())
+        S(b, "name", self.Name())
+        S(b, "comment", self.Comment())
+        S(b, "kind", self.Kind())
+        I(b, "color", i64.From(self.Color()))
+        b.EndObject()
+    }
+}
+
+fn NoMarker() Marker { Marker { cell = cells.NullCell<markerData>() } }
+
+fn markerFields() markerData {
+
+    markerData {
+        id = NewId()
+        time = 0
+        duration = 0
+        name = ""
+        comment = ""
+        kind = "comment"
+        color = 0
+    }
+}
+
+fn freshMarker() Marker {
+
+    Marker { cell = cells.NewCell(markerFields()) }
+}
+
+fn NewMarker(time i64, name String) Marker {
+    const made = freshMarker()
+    made.SetTime(time)
+    made.SetName(strings.Copy(name))
+    made
+}
+
+fn MarkerRead(o jsondoc.Object) Marker {
+    const m = NewMarker(Integer(o, "time", 0), Str(o, "name", ""))
+    m.SetIdValue(Str(o, "id", NewId()))
+    m.SetDuration(Integer(o, "duration", 0))
+    m.SetComment(Str(o, "comment", ""))
+    m.SetKind(Str(o, "kind", "comment"))
+    m.SetColor(values.IntOfI64(Integer(o, "color", 0)))
+    return m
+}
+
+struct reviewReplyData {
+    author String
+    text String
+    created i64
+}
+
+struct ReviewReply implements cells.Handle<ReviewReply> {
+    cell cells.Cell<reviewReplyData>
+
+    fn Clone(self) ReviewReply { ReviewReply { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReviewReply) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Author(self) String { cells.Read(self.cell, fn(data reviewReplyData) String { strings.Copy(data.author) }) }
+
+    fn SetAuthor(self, value String) void { self.cell.Edit(fn(&data reviewReplyData) void capture(value) { data.author = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data reviewReplyData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data reviewReplyData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Created(self) i64 { cells.Read(self.cell, fn(data reviewReplyData) i64 { data.created }) }
+
+    fn SetCreated(self, value i64) void { self.cell.Edit(fn(&data reviewReplyData) void capture(value) { data.created = value }) }
+}
+
+fn NoReviewReply() ReviewReply { ReviewReply { cell = cells.NullCell<reviewReplyData>() } }
+
+fn reviewReplyFields() reviewReplyData {
+
+    reviewReplyData {
+        author = ""
+        text = ""
+        created = 0
+    }
+}
+
+fn freshReviewReply() ReviewReply {
+
+    ReviewReply { cell = cells.NewCell(reviewReplyFields()) }
+}
+
+fn NewReviewReply(author String, text String, created i64) ReviewReply {
+    const made = freshReviewReply()
+    made.SetAuthor(strings.Copy(author))
+    made.SetText(strings.Copy(text))
+    made.SetCreated(created)
+    made
+}
+
+struct reviewCommentData {
+    id String
+    time i64
+    duration i64
+    author String
+    text String
+    resolved bool
+    created i64
+    replies cells.List<ReviewReply>
+}
+
+struct ReviewComment implements cells.Handle<ReviewComment> {
+    cell cells.Cell<reviewCommentData>
+
+    fn Clone(self) ReviewComment { ReviewComment { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReviewComment) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data reviewCommentData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data reviewCommentData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data reviewCommentData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data reviewCommentData) void capture(value) { data.time = value }) }
+
+    fn Duration(self) i64 { cells.Read(self.cell, fn(data reviewCommentData) i64 { data.duration }) }
+
+    fn SetDuration(self, value i64) void { self.cell.Edit(fn(&data reviewCommentData) void capture(value) { data.duration = value }) }
+
+    fn Author(self) String { cells.Read(self.cell, fn(data reviewCommentData) String { strings.Copy(data.author) }) }
+
+    fn SetAuthor(self, value String) void { self.cell.Edit(fn(&data reviewCommentData) void capture(value) { data.author = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data reviewCommentData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data reviewCommentData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Resolved(self) bool { cells.Read(self.cell, fn(data reviewCommentData) bool { data.resolved }) }
+
+    fn SetResolved(self, value bool) void { self.cell.Edit(fn(&data reviewCommentData) void capture(value) { data.resolved = value }) }
+
+    fn Created(self) i64 { cells.Read(self.cell, fn(data reviewCommentData) i64 { data.created }) }
+
+    fn SetCreated(self, value i64) void { self.cell.Edit(fn(&data reviewCommentData) void capture(value) { data.created = value }) }
+
+    fn Replies(self) cells.List<ReviewReply> { cells.Read(self.cell, fn(data reviewCommentData) cells.List<ReviewReply> { data.replies.Clone() }) }
+
+    fn SetReplies(self, value cells.List<ReviewReply>) void { self.cell.Edit(fn(&data reviewCommentData) void capture(value) { data.replies = value.Clone() }) }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        I(b, "time", self.Time())
+        I(b, "duration", self.Duration())
+        S(b, "author", self.Author())
+        S(b, "text", self.Text())
+        F(b, "resolved", self.Resolved())
+        I(b, "created", self.Created())
+        b.SetMemberName("replies")
+        b.BeginArray()
+        for r in self.Replies().Items() {
+            b.BeginObject()
+            S(b, "author", r.Author())
+            S(b, "text", r.Text())
+            I(b, "created", r.Created())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+}
+
+fn NoReviewComment() ReviewComment { ReviewComment { cell = cells.NullCell<reviewCommentData>() } }
+
+fn reviewCommentFields() reviewCommentData {
+
+    reviewCommentData {
+        id = NewId()
+        time = 0
+        duration = 0
+        author = ""
+        text = ""
+        resolved = false
+        created = 0
+        replies = cells.Handles<ReviewReply>()
+    }
+}
+
+fn freshReviewComment() ReviewComment {
+
+    ReviewComment { cell = cells.NewCell(reviewCommentFields()) }
+}
+
+fn NewReviewComment() ReviewComment {
+    const made = freshReviewComment()
+    made
+}
+
+fn ReviewCommentRead(o jsondoc.Object) ReviewComment {
+    const c = NewReviewComment()
+    c.SetIdValue(Str(o, "id", NewId()))
+    c.SetTime(Integer(o, "time", 0))
+    c.SetDuration(Integer(o, "duration", 0))
+    c.SetAuthor(Str(o, "author", ""))
+    c.SetText(Str(o, "text", ""))
+    c.SetResolved(Flag(o, "resolved", false))
+    c.SetCreated(Integer(o, "created", 0))
+    for r in Objects(o, "replies").Items() {
+        c.Replies().Add(NewReviewReply(Str(r, "author", ""), Str(r, "text", ""), Integer(r, "created", 0)))
+    }
+    return c
+}
+
+struct titleLayerData {
+    text String
+    font String
+    size f64
+    color String
+    outline f64
+    outlineColor String
+    shadow f64
+    shadowX f64
+    shadowY f64
+    shadowColor String
+    box bool
+    boxColor String
+    boxPadding f64
+    align String
+    x f64
+    y f64
+    width f64
+    spacing f64
+    tracking f64
+}
+
+struct TitleLayer implements cells.Handle<TitleLayer> {
+    cell cells.Cell<titleLayerData>
+
+    fn Clone(self) TitleLayer { TitleLayer { cell = self.cell.Clone() } }
+
+    fn Same(self, other TitleLayer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data titleLayerData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Font(self) String { cells.Read(self.cell, fn(data titleLayerData) String { strings.Copy(data.font) }) }
+
+    fn SetFont(self, value String) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.font = strings.Copy(value) }) }
+
+    fn Size(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.size }) }
+
+    fn SetSize(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.size = value }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data titleLayerData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Outline(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.outline }) }
+
+    fn SetOutline(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.outline = value }) }
+
+    fn OutlineColor(self) String { cells.Read(self.cell, fn(data titleLayerData) String { strings.Copy(data.outlineColor) }) }
+
+    fn SetOutlineColor(self, value String) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.outlineColor = strings.Copy(value) }) }
+
+    fn Shadow(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.shadow }) }
+
+    fn SetShadow(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.shadow = value }) }
+
+    fn ShadowX(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.shadowX }) }
+
+    fn SetShadowX(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.shadowX = value }) }
+
+    fn ShadowY(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.shadowY }) }
+
+    fn SetShadowY(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.shadowY = value }) }
+
+    fn ShadowColor(self) String { cells.Read(self.cell, fn(data titleLayerData) String { strings.Copy(data.shadowColor) }) }
+
+    fn SetShadowColor(self, value String) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.shadowColor = strings.Copy(value) }) }
+
+    fn Box(self) bool { cells.Read(self.cell, fn(data titleLayerData) bool { data.box }) }
+
+    fn SetBox(self, value bool) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.box = value }) }
+
+    fn BoxColor(self) String { cells.Read(self.cell, fn(data titleLayerData) String { strings.Copy(data.boxColor) }) }
+
+    fn SetBoxColor(self, value String) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.boxColor = strings.Copy(value) }) }
+
+    fn BoxPadding(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.boxPadding }) }
+
+    fn SetBoxPadding(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.boxPadding = value }) }
+
+    fn Align(self) String { cells.Read(self.cell, fn(data titleLayerData) String { strings.Copy(data.align) }) }
+
+    fn SetAlign(self, value String) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.align = strings.Copy(value) }) }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.y = value }) }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.width = value }) }
+
+    fn Spacing(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.spacing }) }
+
+    fn SetSpacing(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.spacing = value }) }
+
+    fn Tracking(self) f64 { cells.Read(self.cell, fn(data titleLayerData) f64 { data.tracking }) }
+
+    fn SetTracking(self, value f64) void { self.cell.Edit(fn(&data titleLayerData) void capture(value) { data.tracking = value }) }
+
+    fn Copy(self) TitleLayer {
+        const l = NewTitleLayer()
+        l.SetText(self.Text())
+        l.SetFont(self.Font())
+        l.SetSize(self.Size())
+        l.SetColor(self.Color())
+        l.SetOutline(self.Outline())
+        l.SetOutlineColor(self.OutlineColor())
+        l.SetShadow(self.Shadow())
+        l.SetShadowX(self.ShadowX())
+        l.SetShadowY(self.ShadowY())
+        l.SetShadowColor(self.ShadowColor())
+        l.SetBox(self.Box())
+        l.SetBoxColor(self.BoxColor())
+        l.SetBoxPadding(self.BoxPadding())
+        l.SetAlign(self.Align())
+        l.SetX(self.X())
+        l.SetY(self.Y())
+        l.SetWidth(self.Width())
+        l.SetSpacing(self.Spacing())
+        l.SetTracking(self.Tracking())
+        return l
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "text", self.Text())
+        S(b, "font", self.Font())
+        D(b, "size", self.Size())
+        S(b, "color", self.Color())
+        D(b, "outline", self.Outline())
+        S(b, "outline-color", self.OutlineColor())
+        D(b, "shadow", self.Shadow())
+        D(b, "shadow-x", self.ShadowX())
+        D(b, "shadow-y", self.ShadowY())
+        S(b, "shadow-color", self.ShadowColor())
+        F(b, "box", self.Box())
+        S(b, "box-color", self.BoxColor())
+        D(b, "box-padding", self.BoxPadding())
+        S(b, "align", self.Align())
+        D(b, "x", self.X())
+        D(b, "y", self.Y())
+        D(b, "width", self.Width())
+        D(b, "spacing", self.Spacing())
+        D(b, "tracking", self.Tracking())
+        b.EndObject()
+    }
+}
+
+fn NoTitleLayer() TitleLayer { TitleLayer { cell = cells.NullCell<titleLayerData>() } }
+
+fn titleLayerFields() titleLayerData {
+
+    titleLayerData {
+        text = ""
+        font = "Sans Bold"
+        size = 72.0
+        color = "#ffffffff"
+        outline = 0.0
+        outlineColor = "#000000ff"
+        shadow = 0.0
+        shadowX = 4.0
+        shadowY = 4.0
+        shadowColor = "#000000b0"
+        box = false
+        boxColor = "#000000a0"
+        boxPadding = 16.0
+        align = "center"
+        x = 50.0
+        y = 50.0
+        width = 90.0
+        spacing = 0.0
+        tracking = 0.0
+    }
+}
+
+fn freshTitleLayer() TitleLayer {
+
+    TitleLayer { cell = cells.NewCell(titleLayerFields()) }
+}
+
+fn NewTitleLayer() TitleLayer {
+    const made = freshTitleLayer()
+    made
+}
+
+fn TitleLayerRead(o jsondoc.Object) TitleLayer {
+    const l = NewTitleLayer()
+    l.SetText(Str(o, "text", ""))
+    l.SetFont(Str(o, "font", "Sans Bold"))
+    l.SetSize(Num(o, "size", 72.0))
+    l.SetColor(Str(o, "color", "#ffffffff"))
+    l.SetOutline(Num(o, "outline", 0.0))
+    l.SetOutlineColor(Str(o, "outline-color", "#000000ff"))
+    l.SetShadow(Num(o, "shadow", 0.0))
+    l.SetShadowX(Num(o, "shadow-x", 4.0))
+    l.SetShadowY(Num(o, "shadow-y", 4.0))
+    l.SetShadowColor(Str(o, "shadow-color", "#000000b0"))
+    l.SetBox(Flag(o, "box", false))
+    l.SetBoxColor(Str(o, "box-color", "#000000a0"))
+    l.SetBoxPadding(Num(o, "box-padding", 16.0))
+    l.SetAlign(Str(o, "align", "center"))
+    l.SetX(Num(o, "x", 50.0))
+    l.SetY(Num(o, "y", 50.0))
+    l.SetWidth(Num(o, "width", 90.0))
+    l.SetSpacing(Num(o, "spacing", 0.0))
+    l.SetTracking(Num(o, "tracking", 0.0))
+    return l
+}
+
+struct titleDataData {
+    layers cells.List<TitleLayer>
+    mode String
+    animIn String
+    animOut String
+    animDuration i64
+    templateId String
+    fields cells.Map<String, String>
+}
+
+struct TitleData implements cells.Handle<TitleData> {
+    cell cells.Cell<titleDataData>
+
+    fn Clone(self) TitleData { TitleData { cell = self.cell.Clone() } }
+
+    fn Same(self, other TitleData) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Layers(self) cells.List<TitleLayer> { cells.Read(self.cell, fn(data titleDataData) cells.List<TitleLayer> { data.layers.Clone() }) }
+
+    fn SetLayers(self, value cells.List<TitleLayer>) void { self.cell.Edit(fn(&data titleDataData) void capture(value) { data.layers = value.Clone() }) }
+
+    fn Mode(self) String { cells.Read(self.cell, fn(data titleDataData) String { strings.Copy(data.mode) }) }
+
+    fn SetMode(self, value String) void { self.cell.Edit(fn(&data titleDataData) void capture(value) { data.mode = strings.Copy(value) }) }
+
+    fn AnimIn(self) String { cells.Read(self.cell, fn(data titleDataData) String { strings.Copy(data.animIn) }) }
+
+    fn SetAnimIn(self, value String) void { self.cell.Edit(fn(&data titleDataData) void capture(value) { data.animIn = strings.Copy(value) }) }
+
+    fn AnimOut(self) String { cells.Read(self.cell, fn(data titleDataData) String { strings.Copy(data.animOut) }) }
+
+    fn SetAnimOut(self, value String) void { self.cell.Edit(fn(&data titleDataData) void capture(value) { data.animOut = strings.Copy(value) }) }
+
+    fn AnimDuration(self) i64 { cells.Read(self.cell, fn(data titleDataData) i64 { data.animDuration }) }
+
+    fn SetAnimDuration(self, value i64) void { self.cell.Edit(fn(&data titleDataData) void capture(value) { data.animDuration = value }) }
+
+    fn TemplateId(self) String { cells.Read(self.cell, fn(data titleDataData) String { strings.Copy(data.templateId) }) }
+
+    fn SetTemplateId(self, value String) void { self.cell.Edit(fn(&data titleDataData) void capture(value) { data.templateId = strings.Copy(value) }) }
+
+    fn Fields(self) cells.Map<String, String> { cells.Read(self.cell, fn(data titleDataData) cells.Map<String, String> { data.fields.Clone() }) }
+
+    fn SetFields(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data titleDataData) void capture(value) { data.fields = value.Clone() }) }
+
+    fn Copy(self) TitleData {
+        const t = NewTitleData()
+        for l in self.Layers().Items() {
+            t.Layers().Add(l.Copy())
+        }
+        t.SetMode(self.Mode())
+        t.SetAnimIn(self.AnimIn())
+        t.SetAnimOut(self.AnimOut())
+        t.SetAnimDuration(self.AnimDuration())
+        t.SetTemplateId(self.TemplateId())
+        const table = self.Fields()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            t.Fields().Set(strings.Copy(key), strings.Copy(entry))
+        }
+        return t
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "mode", self.Mode())
+        S(b, "in", self.AnimIn())
+        S(b, "out", self.AnimOut())
+        I(b, "anim", self.AnimDuration())
+        S(b, "template", self.TemplateId())
+        b.SetMemberName("fields")
+        b.BeginObject()
+        const table = self.Fields()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            S(b, key, entry)
+        }
+        b.EndObject()
+        b.SetMemberName("layers")
+        b.BeginArray()
+        for l in self.Layers().Items() {
+            l.Write(b)
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+}
+
+fn NoTitleData() TitleData { TitleData { cell = cells.NullCell<titleDataData>() } }
+
+fn titleDataFields() titleDataData {
+
+    titleDataData {
+        layers = cells.Handles<TitleLayer>()
+        mode = "still"
+        animIn = "none"
+        animOut = "none"
+        animDuration = 500000000
+        templateId = ""
+        fields = cells.TextTable().Ordered(cells.CompareTexts)
+    }
+}
+
+fn freshTitleData() TitleData {
+
+    TitleData { cell = cells.NewCell(titleDataFields()) }
+}
+
+fn NewTitleData() TitleData {
+    const made = freshTitleData()
+    made
+}
+
+fn TitleDataRead(o jsondoc.Object) TitleData {
+    const t = NewTitleData()
+    t.SetMode(Str(o, "mode", "still"))
+    t.SetAnimIn(Str(o, "in", "none"))
+    t.SetAnimOut(Str(o, "out", "none"))
+    t.SetAnimDuration(Integer(o, "anim", 500000000))
+    t.SetTemplateId(Str(o, "template", ""))
+    const f = Obj(o, "fields")
+    if !f.IsNull() {
+        for k in f.GetMembers().Items() {
+            t.Fields().Set(strings.Copy(k), Str(f, k, ""))
+        }
+    }
+    for l in Objects(o, "layers").Items() {
+        t.Layers().Add(TitleLayerRead(l))
+    }
+    return t
+}
+
+struct multicamCutData {
+    time i64
+    angle i32
+}
+
+struct MulticamCut implements cells.Handle<MulticamCut> {
+    cell cells.Cell<multicamCutData>
+
+    fn Clone(self) MulticamCut { MulticamCut { cell = self.cell.Clone() } }
+
+    fn Same(self, other MulticamCut) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data multicamCutData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data multicamCutData) void capture(value) { data.time = value }) }
+
+    fn Angle(self) i32 { cells.Read(self.cell, fn(data multicamCutData) i32 { data.angle }) }
+
+    fn SetAngle(self, value i32) void { self.cell.Edit(fn(&data multicamCutData) void capture(value) { data.angle = value }) }
+}
+
+fn NoMulticamCut() MulticamCut { MulticamCut { cell = cells.NullCell<multicamCutData>() } }
+
+fn multicamCutFields() multicamCutData {
+
+    multicamCutData {
+        time = 0
+        angle = 0
+    }
+}
+
+fn freshMulticamCut() MulticamCut {
+
+    MulticamCut { cell = cells.NewCell(multicamCutFields()) }
+}
+
+fn NewMulticamCut(time i64, angle i32) MulticamCut {
+    const made = freshMulticamCut()
+    made.SetTime(time)
+    made.SetAngle(angle)
+    made
+}
+
+struct clipData {
+    id String
+    kind ClipKind
+    name String
+    track String
+    position i64
+    duration i64
+    inPoint i64
+    media String
+    sequence String
+    link String
+    enabled bool
+    label i32
+    reverse bool
+    frameBlend bool
+    blend String
+    color String
+    text String
+    composition String
+    colorSpace String
+    role String
+    params ParamSet
+    effects cells.List<Effect>
+    title TitleData
+    cuts cells.List<MulticamCut>
+    markers cells.List<Marker>
+}
+
+struct Clip implements cells.Handle<Clip> {
+    cell cells.Cell<clipData>
+
+    fn Clone(self) Clip { Clip { cell = self.cell.Clone() } }
+
+    fn Same(self, other Clip) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Kind(self) ClipKind { cells.Read(self.cell, fn(data clipData) ClipKind { data.kind }) }
+
+    fn SetKind(self, value ClipKind) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.kind = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Track(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.track) }) }
+
+    fn SetTrack(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.track = strings.Copy(value) }) }
+
+    fn Position(self) i64 { cells.Read(self.cell, fn(data clipData) i64 { data.position }) }
+
+    fn SetPosition(self, value i64) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.position = value }) }
+
+    fn Duration(self) i64 { cells.Read(self.cell, fn(data clipData) i64 { data.duration }) }
+
+    fn SetDuration(self, value i64) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.duration = value }) }
+
+    fn InPoint(self) i64 { cells.Read(self.cell, fn(data clipData) i64 { data.inPoint }) }
+
+    fn SetInPoint(self, value i64) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.inPoint = value }) }
+
+    fn Media(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.media) }) }
+
+    fn SetMedia(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.media = strings.Copy(value) }) }
+
+    fn Sequence(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.sequence) }) }
+
+    fn SetSequence(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.sequence = strings.Copy(value) }) }
+
+    fn Link(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.link) }) }
+
+    fn SetLink(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.link = strings.Copy(value) }) }
+
+    fn Enabled(self) bool { cells.Read(self.cell, fn(data clipData) bool { data.enabled }) }
+
+    fn SetEnabled(self, value bool) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.enabled = value }) }
+
+    fn Label(self) i32 { cells.Read(self.cell, fn(data clipData) i32 { data.label }) }
+
+    fn SetLabel(self, value i32) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.label = value }) }
+
+    fn Reverse(self) bool { cells.Read(self.cell, fn(data clipData) bool { data.reverse }) }
+
+    fn SetReverse(self, value bool) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.reverse = value }) }
+
+    fn FrameBlend(self) bool { cells.Read(self.cell, fn(data clipData) bool { data.frameBlend }) }
+
+    fn SetFrameBlend(self, value bool) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.frameBlend = value }) }
+
+    fn Blend(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.blend) }) }
+
+    fn SetBlend(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.blend = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Composition(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.composition) }) }
+
+    fn SetComposition(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.composition = strings.Copy(value) }) }
+
+    fn ColorSpace(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.colorSpace) }) }
+
+    fn SetColorSpace(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.colorSpace = strings.Copy(value) }) }
+
+    fn Role(self) String { cells.Read(self.cell, fn(data clipData) String { strings.Copy(data.role) }) }
+
+    fn SetRole(self, value String) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.role = strings.Copy(value) }) }
+
+    fn Params(self) ParamSet { cells.Read(self.cell, fn(data clipData) ParamSet { data.params.Clone() }) }
+
+    fn SetParams(self, value ParamSet) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.params = value.Clone() }) }
+
+    fn Effects(self) cells.List<Effect> { cells.Read(self.cell, fn(data clipData) cells.List<Effect> { data.effects.Clone() }) }
+
+    fn SetEffects(self, value cells.List<Effect>) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.effects = value.Clone() }) }
+
+    fn Title(self) TitleData { cells.Read(self.cell, fn(data clipData) TitleData { data.title.Clone() }) }
+
+    fn SetTitle(self, value TitleData) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.title = value.Clone() }) }
+
+    fn Cuts(self) cells.List<MulticamCut> { cells.Read(self.cell, fn(data clipData) cells.List<MulticamCut> { data.cuts.Clone() }) }
+
+    fn SetCuts(self, value cells.List<MulticamCut>) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.cuts = value.Clone() }) }
+
+    fn Markers(self) cells.List<Marker> { cells.Read(self.cell, fn(data clipData) cells.List<Marker> { data.markers.Clone() }) }
+
+    fn SetMarkers(self, value cells.List<Marker>) void { self.cell.Edit(fn(&data clipData) void capture(value) { data.markers = value.Clone() }) }
+
+    fn End(self) i64 {
+        return self.Position() + self.Duration()
+    }
+
+    fn SpeedChanged(self) bool {
+        const s = values.ValueOr<keyframes.AnimatedValue>(self.Params().Values().Get("speed"), keyframes.NoAnimatedValue())
+        return self.Reverse() || !s.IsNull() && (s.Animated() || s.Value() != 100.0)
+    }
+
+    fn KeyTime(self, t i64) i64 {
+        return t - self.Position() + self.InPoint()
+    }
+
+    fn SpeedAt(self, key i64) f64 {
+        return self.Params().GetValue("speed", key, 100.0) / 100.0
+    }
+
+    fn SourceSpan(self) i64 {
+        const s = values.ValueOr<keyframes.AnimatedValue>(self.Params().Values().Get("speed"), keyframes.NoAnimatedValue())
+        if s.IsNull() || !s.Animated() && s.Value() == 100.0 return self.Duration()
+        return values.LongOfF64(s.Integral(self.InPoint(), self.InPoint() + self.Duration(), 0) / 100.0)
+    }
+
+    fn SourceTime(self, t i64) i64 {
+        const u = values.ClampI64(t - self.Position(), 0, self.Duration())
+        const s = values.ValueOr<keyframes.AnimatedValue>(self.Params().Values().Get("speed"), keyframes.NoAnimatedValue())
+        var offset i64 = 0
+        if s.IsNull() || !s.Animated() && s.Value() == 100.0 {
+            offset = u
+        } else {
+            offset = values.LongOfF64(s.Integral(self.InPoint(), self.InPoint() + u, 0) / 100.0)
+        }
+        if self.Reverse() return self.InPoint() + values.MaxLong(0, self.SourceSpan() - offset - 1)
+        return self.InPoint() + offset
+    }
+
+    fn Copy(self) Clip {
+        const c = NewClip()
+        c.SetIdValue(self.IdValue())
+        c.SetKind(self.Kind())
+        c.SetName(self.Name())
+        c.SetTrack(self.Track())
+        c.SetPosition(self.Position())
+        c.SetDuration(self.Duration())
+        c.SetInPoint(self.InPoint())
+        c.SetMedia(self.Media())
+        c.SetSequence(self.Sequence())
+        c.SetLink(self.Link())
+        c.SetEnabled(self.Enabled())
+        c.SetLabel(self.Label())
+        c.SetReverse(self.Reverse())
+        c.SetFrameBlend(self.FrameBlend())
+        c.SetBlend(self.Blend())
+        c.SetColor(self.Color())
+        c.SetText(self.Text())
+        c.SetComposition(self.Composition())
+        c.SetColorSpace(self.ColorSpace())
+        c.SetRole(self.Role())
+        c.SetParams(self.Params().Copy())
+        for e in self.Effects().Items() {
+            c.Effects().Add(e.Copy())
+        }
+        c.SetTitle(self.Title().Copy() if !self.Title().IsNull() else NoTitleData())
+        for cut in self.Cuts().Items() {
+            c.Cuts().Add(NewMulticamCut(cut.Time(), cut.Angle()))
+        }
+        for m in self.Markers().Items() {
+            c.Markers().Add(m.Copy())
+        }
+        return c
+    }
+
+    fn FindEffect(self, typeValue String) Effect {
+        for e in self.Effects().Items() {
+            if e.Type() == typeValue return e.Clone()
+        }
+        return NoEffect()
+    }
+
+    fn AngleAt(self, local i64) i32 {
+        var angle = 0
+        for cut in self.Cuts().Items() {
+            if cut.Time() <= local {
+                angle = cut.Angle()
+            }
+        }
+        return angle
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        S(b, "kind", self.Kind().Key())
+        S(b, "name", self.Name())
+        S(b, "track", self.Track())
+        I(b, "position", self.Position())
+        I(b, "duration", self.Duration())
+        I(b, "in", self.InPoint())
+        S(b, "media", self.Media())
+        S(b, "sequence", self.Sequence())
+        S(b, "link", self.Link())
+        F(b, "enabled", self.Enabled())
+        I(b, "label", i64.From(self.Label()))
+        F(b, "reverse", self.Reverse())
+        F(b, "frame-blend", self.FrameBlend())
+        S(b, "blend", self.Blend())
+        S(b, "color", self.Color())
+        S(b, "text", self.Text())
+        S(b, "composition", self.Composition())
+        S(b, "color-space", self.ColorSpace())
+        S(b, "role", self.Role())
+        b.SetMemberName("params")
+        b.BeginObject()
+        self.Params().Write(b)
+        b.EndObject()
+        b.SetMemberName("effects")
+        b.BeginArray()
+        for e in self.Effects().Items() {
+            e.Write(b)
+        }
+        b.EndArray()
+        if !self.Title().IsNull() {
+            b.SetMemberName("title")
+            self.Title().Write(b)
+        }
+        b.SetMemberName("cuts")
+        b.BeginArray()
+        for cut in self.Cuts().Items() {
+            b.BeginObject()
+            I(b, "time", cut.Time())
+            I(b, "angle", i64.From(cut.Angle()))
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("markers")
+        b.BeginArray()
+        for m in self.Markers().Items() {
+            m.Write(b)
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+}
+
+fn NoClip() Clip { Clip { cell = cells.NullCell<clipData>() } }
+
+fn clipFields() clipData {
+
+    clipData {
+        id = NewId()
+        kind = ClipKind.Media
+        name = ""
+        track = ""
+        position = 0
+        duration = 0
+        inPoint = 0
+        media = ""
+        sequence = ""
+        link = ""
+        enabled = true
+        label = 0
+        reverse = false
+        frameBlend = true
+        blend = "normal"
+        color = "#000000ff"
+        text = ""
+        composition = ""
+        colorSpace = "auto"
+        role = ""
+        params = NewParamSet()
+        effects = cells.Handles<Effect>()
+        title = NoTitleData()
+        cuts = cells.Handles<MulticamCut>()
+        markers = cells.Handles<Marker>()
+    }
+}
+
+fn freshClip() Clip {
+
+    Clip { cell = cells.NewCell(clipFields()) }
+}
+
+fn NewClip() Clip {
+    const made = freshClip()
+    made
+}
+
+fn ClipRead(o jsondoc.Object) Clip {
+    const c = NewClip()
+    c.SetIdValue(Str(o, "id", NewId()))
+    c.SetKind(ClipKindFromKey(Str(o, "kind", "media")))
+    c.SetName(Str(o, "name", ""))
+    c.SetTrack(Str(o, "track", ""))
+    c.SetPosition(Integer(o, "position", 0))
+    c.SetDuration(Integer(o, "duration", 0))
+    c.SetInPoint(Integer(o, "in", 0))
+    c.SetMedia(Str(o, "media", ""))
+    c.SetSequence(Str(o, "sequence", ""))
+    c.SetLink(Str(o, "link", ""))
+    c.SetEnabled(Flag(o, "enabled", true))
+    c.SetLabel(values.IntOfI64(Integer(o, "label", 0)))
+    c.SetReverse(Flag(o, "reverse", false))
+    c.SetFrameBlend(Flag(o, "frame-blend", true))
+    c.SetBlend(Str(o, "blend", "normal"))
+    c.SetColor(Str(o, "color", "#000000ff"))
+    c.SetText(Str(o, "text", ""))
+    c.SetComposition(Str(o, "composition", ""))
+    c.SetColorSpace(Str(o, "color-space", "auto"))
+    c.SetRole(Str(o, "role", ""))
+    const p = Obj(o, "params")
+    if !p.IsNull() {
+        c.Params().Read(p)
+    }
+    for e in Objects(o, "effects").Items() {
+        c.Effects().Add(EffectRead(e))
+    }
+    const t = Obj(o, "title")
+    if !t.IsNull() {
+        c.SetTitle(TitleDataRead(t))
+    }
+    for cut in Objects(o, "cuts").Items() {
+        c.Cuts().Add(NewMulticamCut(Integer(cut, "time", 0), values.IntOfI64(Integer(cut, "angle", 0))))
+    }
+    for m in Objects(o, "markers").Items() {
+        c.Markers().Add(MarkerRead(m))
+    }
+    return c
+}
+
+struct trackData {
+    id String
+    name String
+    kind TrackKind
+    locked bool
+    muted bool
+    solo bool
+    visible bool
+    syncLock bool
+    target bool
+    bus String
+    role String
+    volume keyframes.AnimatedValue
+    pan keyframes.AnimatedValue
+    effects cells.List<Effect>
+}
+
+struct Track implements cells.Handle<Track> {
+    cell cells.Cell<trackData>
+
+    fn Clone(self) Track { Track { cell = self.cell.Clone() } }
+
+    fn Same(self, other Track) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data trackData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data trackData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) TrackKind { cells.Read(self.cell, fn(data trackData) TrackKind { data.kind }) }
+
+    fn SetKind(self, value TrackKind) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.kind = value }) }
+
+    fn Locked(self) bool { cells.Read(self.cell, fn(data trackData) bool { data.locked }) }
+
+    fn SetLocked(self, value bool) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.locked = value }) }
+
+    fn Muted(self) bool { cells.Read(self.cell, fn(data trackData) bool { data.muted }) }
+
+    fn SetMuted(self, value bool) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.muted = value }) }
+
+    fn Solo(self) bool { cells.Read(self.cell, fn(data trackData) bool { data.solo }) }
+
+    fn SetSolo(self, value bool) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.solo = value }) }
+
+    fn Visible(self) bool { cells.Read(self.cell, fn(data trackData) bool { data.visible }) }
+
+    fn SetVisible(self, value bool) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.visible = value }) }
+
+    fn SyncLock(self) bool { cells.Read(self.cell, fn(data trackData) bool { data.syncLock }) }
+
+    fn SetSyncLock(self, value bool) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.syncLock = value }) }
+
+    fn Target(self) bool { cells.Read(self.cell, fn(data trackData) bool { data.target }) }
+
+    fn SetTarget(self, value bool) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.target = value }) }
+
+    fn Bus(self) String { cells.Read(self.cell, fn(data trackData) String { strings.Copy(data.bus) }) }
+
+    fn SetBus(self, value String) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.bus = strings.Copy(value) }) }
+
+    fn Role(self) String { cells.Read(self.cell, fn(data trackData) String { strings.Copy(data.role) }) }
+
+    fn SetRole(self, value String) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.role = strings.Copy(value) }) }
+
+    fn Volume(self) keyframes.AnimatedValue { cells.Read(self.cell, fn(data trackData) keyframes.AnimatedValue { data.volume.Clone() }) }
+
+    fn SetVolume(self, value keyframes.AnimatedValue) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.volume = value.Clone() }) }
+
+    fn Pan(self) keyframes.AnimatedValue { cells.Read(self.cell, fn(data trackData) keyframes.AnimatedValue { data.pan.Clone() }) }
+
+    fn SetPan(self, value keyframes.AnimatedValue) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.pan = value.Clone() }) }
+
+    fn Effects(self) cells.List<Effect> { cells.Read(self.cell, fn(data trackData) cells.List<Effect> { data.effects.Clone() }) }
+
+    fn SetEffects(self, value cells.List<Effect>) void { self.cell.Edit(fn(&data trackData) void capture(value) { data.effects = value.Clone() }) }
+
+    fn Copy(self) Track {
+        const t = NewTrack(self.Name(), self.Kind())
+        t.SetIdValue(self.IdValue())
+        t.SetLocked(self.Locked())
+        t.SetMuted(self.Muted())
+        t.SetSolo(self.Solo())
+        t.SetVisible(self.Visible())
+        t.SetSyncLock(self.SyncLock())
+        t.SetTarget(self.Target())
+        t.SetBus(self.Bus())
+        t.SetRole(self.Role())
+        t.SetVolume(self.Volume().Copy())
+        t.SetPan(self.Pan().Copy())
+        for e in self.Effects().Items() {
+            t.Effects().Add(e.Copy())
+        }
+        return t
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        S(b, "name", self.Name())
+        S(b, "kind", self.Kind().Key())
+        F(b, "locked", self.Locked())
+        F(b, "muted", self.Muted())
+        F(b, "solo", self.Solo())
+        F(b, "visible", self.Visible())
+        F(b, "sync-lock", self.SyncLock())
+        F(b, "target", self.Target())
+        S(b, "bus", self.Bus())
+        S(b, "role", self.Role())
+        b.SetMemberName("volume")
+        b.AddValue(self.Volume().ToJson())
+        b.SetMemberName("pan")
+        b.AddValue(self.Pan().ToJson())
+        b.SetMemberName("effects")
+        b.BeginArray()
+        for e in self.Effects().Items() {
+            e.Write(b)
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+}
+
+fn NoTrack() Track { Track { cell = cells.NullCell<trackData>() } }
+
+fn trackFields() trackData {
+
+    trackData {
+        id = NewId()
+        name = ""
+        kind = TrackKind.Video
+        locked = false
+        muted = false
+        solo = false
+        visible = true
+        syncLock = true
+        target = true
+        bus = "master"
+        role = ""
+        volume = keyframes.NewAnimatedValue(0.0)
+        pan = keyframes.NewAnimatedValue(0.0)
+        effects = cells.Handles<Effect>()
+    }
+}
+
+fn freshTrack() Track {
+
+    Track { cell = cells.NewCell(trackFields()) }
+}
+
+fn NewTrack(name String, kind TrackKind) Track {
+    const made = freshTrack()
+    made.SetName(strings.Copy(name))
+    made.SetKind(kind)
+    made
+}
+
+fn TrackRead(o jsondoc.Object) Track {
+    const t = NewTrack(Str(o, "name", "Track"), TrackKindFromKey(Str(o, "kind", "video")))
+    t.SetIdValue(Str(o, "id", NewId()))
+    t.SetLocked(Flag(o, "locked", false))
+    t.SetMuted(Flag(o, "muted", false))
+    t.SetSolo(Flag(o, "solo", false))
+    t.SetVisible(Flag(o, "visible", true))
+    t.SetSyncLock(Flag(o, "sync-lock", true))
+    t.SetTarget(Flag(o, "target", true))
+    t.SetBus(Str(o, "bus", "master"))
+    t.SetRole(Str(o, "role", ""))
+    t.SetVolume(keyframes.AnimatedValueFromJson(o.GetMember("volume") if o.HasMember("volume") else jsondoc.NoNode(), 0.0))
+    t.SetPan(keyframes.AnimatedValueFromJson(o.GetMember("pan") if o.HasMember("pan") else jsondoc.NoNode(), 0.0))
+    for e in Objects(o, "effects").Items() {
+        t.Effects().Add(EffectRead(e))
+    }
+    return t
+}
+
+struct busData {
+    id String
+    name String
+    muted bool
+    volume keyframes.AnimatedValue
+    pan keyframes.AnimatedValue
+    effects cells.List<Effect>
+}
+
+struct Bus implements cells.Handle<Bus> {
+    cell cells.Cell<busData>
+
+    fn Clone(self) Bus { Bus { cell = self.cell.Clone() } }
+
+    fn Same(self, other Bus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data busData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data busData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data busData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data busData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Muted(self) bool { cells.Read(self.cell, fn(data busData) bool { data.muted }) }
+
+    fn SetMuted(self, value bool) void { self.cell.Edit(fn(&data busData) void capture(value) { data.muted = value }) }
+
+    fn Volume(self) keyframes.AnimatedValue { cells.Read(self.cell, fn(data busData) keyframes.AnimatedValue { data.volume.Clone() }) }
+
+    fn SetVolume(self, value keyframes.AnimatedValue) void { self.cell.Edit(fn(&data busData) void capture(value) { data.volume = value.Clone() }) }
+
+    fn Pan(self) keyframes.AnimatedValue { cells.Read(self.cell, fn(data busData) keyframes.AnimatedValue { data.pan.Clone() }) }
+
+    fn SetPan(self, value keyframes.AnimatedValue) void { self.cell.Edit(fn(&data busData) void capture(value) { data.pan = value.Clone() }) }
+
+    fn Effects(self) cells.List<Effect> { cells.Read(self.cell, fn(data busData) cells.List<Effect> { data.effects.Clone() }) }
+
+    fn SetEffects(self, value cells.List<Effect>) void { self.cell.Edit(fn(&data busData) void capture(value) { data.effects = value.Clone() }) }
+
+    fn Copy(self) Bus {
+        const b = NewBus(self.Name())
+        b.SetIdValue(self.IdValue())
+        b.SetMuted(self.Muted())
+        b.SetVolume(self.Volume().Copy())
+        b.SetPan(self.Pan().Copy())
+        for e in self.Effects().Items() {
+            b.Effects().Add(e.Copy())
+        }
+        return b
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        S(b, "name", self.Name())
+        F(b, "muted", self.Muted())
+        b.SetMemberName("volume")
+        b.AddValue(self.Volume().ToJson())
+        b.SetMemberName("pan")
+        b.AddValue(self.Pan().ToJson())
+        b.SetMemberName("effects")
+        b.BeginArray()
+        for e in self.Effects().Items() {
+            e.Write(b)
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+}
+
+fn NoBus() Bus { Bus { cell = cells.NullCell<busData>() } }
+
+fn busFields() busData {
+
+    busData {
+        id = NewId()
+        name = ""
+        muted = false
+        volume = keyframes.NewAnimatedValue(0.0)
+        pan = keyframes.NewAnimatedValue(0.0)
+        effects = cells.Handles<Effect>()
+    }
+}
+
+fn freshBus() Bus {
+
+    Bus { cell = cells.NewCell(busFields()) }
+}
+
+fn NewBus(name String) Bus {
+    const made = freshBus()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+fn BusRead(o jsondoc.Object) Bus {
+    const b = NewBus(Str(o, "name", "Bus"))
+    b.SetIdValue(Str(o, "id", NewId()))
+    b.SetMuted(Flag(o, "muted", false))
+    b.SetVolume(keyframes.AnimatedValueFromJson(o.GetMember("volume") if o.HasMember("volume") else jsondoc.NoNode(), 0.0))
+    b.SetPan(keyframes.AnimatedValueFromJson(o.GetMember("pan") if o.HasMember("pan") else jsondoc.NoNode(), 0.0))
+    for e in Objects(o, "effects").Items() {
+        b.Effects().Add(EffectRead(e))
+    }
+    return b
+}
+
+struct transitionData {
+    id String
+    track String
+    fromClip String
+    toClip String
+    kind String
+    duration i64
+    align i32
+    direction String
+    color String
+    softness f64
+}
+
+struct Transition implements cells.Handle<Transition> {
+    cell cells.Cell<transitionData>
+
+    fn Clone(self) Transition { Transition { cell = self.cell.Clone() } }
+
+    fn Same(self, other Transition) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data transitionData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Track(self) String { cells.Read(self.cell, fn(data transitionData) String { strings.Copy(data.track) }) }
+
+    fn SetTrack(self, value String) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.track = strings.Copy(value) }) }
+
+    fn FromClip(self) String { cells.Read(self.cell, fn(data transitionData) String { strings.Copy(data.fromClip) }) }
+
+    fn SetFromClip(self, value String) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.fromClip = strings.Copy(value) }) }
+
+    fn ToClip(self) String { cells.Read(self.cell, fn(data transitionData) String { strings.Copy(data.toClip) }) }
+
+    fn SetToClip(self, value String) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.toClip = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data transitionData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Duration(self) i64 { cells.Read(self.cell, fn(data transitionData) i64 { data.duration }) }
+
+    fn SetDuration(self, value i64) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.duration = value }) }
+
+    fn Align(self) i32 { cells.Read(self.cell, fn(data transitionData) i32 { data.align }) }
+
+    fn SetAlign(self, value i32) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.align = value }) }
+
+    fn Direction(self) String { cells.Read(self.cell, fn(data transitionData) String { strings.Copy(data.direction) }) }
+
+    fn SetDirection(self, value String) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.direction = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data transitionData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Softness(self) f64 { cells.Read(self.cell, fn(data transitionData) f64 { data.softness }) }
+
+    fn SetSoftness(self, value f64) void { self.cell.Edit(fn(&data transitionData) void capture(value) { data.softness = value }) }
+
+    fn Copy(self) Transition {
+        const t = NewTransition()
+        t.SetIdValue(self.IdValue())
+        t.SetTrack(self.Track())
+        t.SetFromClip(self.FromClip())
+        t.SetToClip(self.ToClip())
+        t.SetKind(self.Kind())
+        t.SetDuration(self.Duration())
+        t.SetAlign(self.Align())
+        t.SetDirection(self.Direction())
+        t.SetColor(self.Color())
+        t.SetSoftness(self.Softness())
+        return t
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        S(b, "track", self.Track())
+        S(b, "from", self.FromClip())
+        S(b, "to", self.ToClip())
+        S(b, "kind", self.Kind())
+        I(b, "duration", self.Duration())
+        I(b, "align", i64.From(self.Align()))
+        S(b, "direction", self.Direction())
+        S(b, "color", self.Color())
+        D(b, "softness", self.Softness())
+        b.EndObject()
+    }
+
+    fn StartAt(self, cut i64) i64 {
+        if self.Align() < 0 return cut - self.Duration()
+        if self.Align() > 0 return cut
+        return cut - self.Duration() / 2
+    }
+}
+
+fn NoTransition() Transition { Transition { cell = cells.NullCell<transitionData>() } }
+
+fn transitionFields() transitionData {
+
+    transitionData {
+        id = NewId()
+        track = ""
+        fromClip = ""
+        toClip = ""
+        kind = "dissolve"
+        duration = 1000000000
+        align = 0
+        direction = "left"
+        color = "#000000ff"
+        softness = 0.05
+    }
+}
+
+fn freshTransition() Transition {
+
+    Transition { cell = cells.NewCell(transitionFields()) }
+}
+
+fn NewTransition() Transition {
+    const made = freshTransition()
+    made
+}
+
+fn TransitionRead(o jsondoc.Object) Transition {
+    const t = NewTransition()
+    t.SetIdValue(Str(o, "id", NewId()))
+    t.SetTrack(Str(o, "track", ""))
+    t.SetFromClip(Str(o, "from", ""))
+    t.SetToClip(Str(o, "to", ""))
+    t.SetKind(Str(o, "kind", "dissolve"))
+    t.SetDuration(Integer(o, "duration", 1000000000))
+    t.SetAlign(values.IntOfI64(Integer(o, "align", 0)))
+    t.SetDirection(Str(o, "direction", "left"))
+    t.SetColor(Str(o, "color", "#000000ff"))
+    t.SetSoftness(Num(o, "softness", 0.05))
+    return t
+}
+
+struct sequenceData {
+    id String
+    name String
+    width i32
+    height i32
+    fpsN i32
+    fpsD i32
+    sampleRate i32
+    colorSpace String
+    loudnessTarget f64
+    normalize bool
+    inPoint i64
+    outPoint i64
+    playhead i64
+    tracks cells.List<Track>
+    buses cells.List<Bus>
+    clips cells.List<Clip>
+    transitions cells.List<Transition>
+    markers cells.List<Marker>
+    comments cells.List<ReviewComment>
+    masterVolume keyframes.AnimatedValue
+    masterEffects cells.List<Effect>
+}
+
+struct Sequence implements cells.Handle<Sequence> {
+    cell cells.Cell<sequenceData>
+
+    fn Clone(self) Sequence { Sequence { cell = self.cell.Clone() } }
+
+    fn Same(self, other Sequence) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data sequenceData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sequenceData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data sequenceData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data sequenceData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.height = value }) }
+
+    fn FpsN(self) i32 { cells.Read(self.cell, fn(data sequenceData) i32 { data.fpsN }) }
+
+    fn SetFpsN(self, value i32) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.fpsN = value }) }
+
+    fn FpsD(self) i32 { cells.Read(self.cell, fn(data sequenceData) i32 { data.fpsD }) }
+
+    fn SetFpsD(self, value i32) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.fpsD = value }) }
+
+    fn SampleRate(self) i32 { cells.Read(self.cell, fn(data sequenceData) i32 { data.sampleRate }) }
+
+    fn SetSampleRate(self, value i32) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.sampleRate = value }) }
+
+    fn ColorSpace(self) String { cells.Read(self.cell, fn(data sequenceData) String { strings.Copy(data.colorSpace) }) }
+
+    fn SetColorSpace(self, value String) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.colorSpace = strings.Copy(value) }) }
+
+    fn LoudnessTarget(self) f64 { cells.Read(self.cell, fn(data sequenceData) f64 { data.loudnessTarget }) }
+
+    fn SetLoudnessTarget(self, value f64) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.loudnessTarget = value }) }
+
+    fn Normalize(self) bool { cells.Read(self.cell, fn(data sequenceData) bool { data.normalize }) }
+
+    fn SetNormalize(self, value bool) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.normalize = value }) }
+
+    fn InPoint(self) i64 { cells.Read(self.cell, fn(data sequenceData) i64 { data.inPoint }) }
+
+    fn SetInPoint(self, value i64) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.inPoint = value }) }
+
+    fn OutPoint(self) i64 { cells.Read(self.cell, fn(data sequenceData) i64 { data.outPoint }) }
+
+    fn SetOutPoint(self, value i64) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.outPoint = value }) }
+
+    fn Playhead(self) i64 { cells.Read(self.cell, fn(data sequenceData) i64 { data.playhead }) }
+
+    fn SetPlayhead(self, value i64) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.playhead = value }) }
+
+    fn Tracks(self) cells.List<Track> { cells.Read(self.cell, fn(data sequenceData) cells.List<Track> { data.tracks.Clone() }) }
+
+    fn SetTracks(self, value cells.List<Track>) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.tracks = value.Clone() }) }
+
+    fn Buses(self) cells.List<Bus> { cells.Read(self.cell, fn(data sequenceData) cells.List<Bus> { data.buses.Clone() }) }
+
+    fn SetBuses(self, value cells.List<Bus>) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.buses = value.Clone() }) }
+
+    fn Clips(self) cells.List<Clip> { cells.Read(self.cell, fn(data sequenceData) cells.List<Clip> { data.clips.Clone() }) }
+
+    fn SetClips(self, value cells.List<Clip>) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.clips = value.Clone() }) }
+
+    fn Transitions(self) cells.List<Transition> { cells.Read(self.cell, fn(data sequenceData) cells.List<Transition> { data.transitions.Clone() }) }
+
+    fn SetTransitions(self, value cells.List<Transition>) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.transitions = value.Clone() }) }
+
+    fn Markers(self) cells.List<Marker> { cells.Read(self.cell, fn(data sequenceData) cells.List<Marker> { data.markers.Clone() }) }
+
+    fn SetMarkers(self, value cells.List<Marker>) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.markers = value.Clone() }) }
+
+    fn Comments(self) cells.List<ReviewComment> { cells.Read(self.cell, fn(data sequenceData) cells.List<ReviewComment> { data.comments.Clone() }) }
+
+    fn SetComments(self, value cells.List<ReviewComment>) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.comments = value.Clone() }) }
+
+    fn MasterVolume(self) keyframes.AnimatedValue { cells.Read(self.cell, fn(data sequenceData) keyframes.AnimatedValue { data.masterVolume.Clone() }) }
+
+    fn SetMasterVolume(self, value keyframes.AnimatedValue) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.masterVolume = value.Clone() }) }
+
+    fn MasterEffects(self) cells.List<Effect> { cells.Read(self.cell, fn(data sequenceData) cells.List<Effect> { data.masterEffects.Clone() }) }
+
+    fn SetMasterEffects(self, value cells.List<Effect>) void { self.cell.Edit(fn(&data sequenceData) void capture(value) { data.masterEffects = value.Clone() }) }
+
+    fn Frame(self) i64 {
+        return FrameDuration(self.FpsN(), self.FpsD())
+    }
+
+    fn Duration(self) i64 {
+        var d i64 = 0
+        for c in self.Clips().Items() {
+            d = values.MaxLong(d, c.End())
+        }
+        return d
+    }
+
+    fn AddDefaultTracks(self) void {
+        self.Tracks().Add(NewTrack("V1", TrackKind.Video))
+        self.Tracks().Add(NewTrack("V2", TrackKind.Video))
+        self.Tracks().Add(NewTrack("A1", TrackKind.Audio))
+        self.Tracks().Add(NewTrack("A2", TrackKind.Audio))
+    }
+
+    fn Snap(self, t i64) i64 {
+        return Snap(t, self.FpsN(), self.FpsD())
+    }
+
+    fn Track(self, id String) Track {
+        for t in self.Tracks().Items() {
+            if t.IdValue() == id return t.Clone()
+        }
+        return NoTrack()
+    }
+
+    fn TrackIndex(self, id String) i32 {
+        for i in range(0, self.Tracks().Size(), 1) {
+            if self.Tracks().At(i).IdValue() == id return i
+        }
+        return -1
+    }
+
+    fn Clip(self, id String) Clip {
+        for c in self.Clips().Items() {
+            if c.IdValue() == id return c.Clone()
+        }
+        return NoClip()
+    }
+
+    fn Bus(self, id String) Bus {
+        for b in self.Buses().Items() {
+            if b.IdValue() == id return b.Clone()
+        }
+        return NoBus()
+    }
+
+    fn Transition(self, id String) Transition {
+        for t in self.Transitions().Items() {
+            if t.IdValue() == id return t.Clone()
+        }
+        return NoTransition()
+    }
+
+    fn TracksOf(self, kind TrackKind) cells.List<Track> {
+        const r = cells.Handles<Track>()
+        for t in self.Tracks().Items() {
+            if t.Kind() == kind {
+                r.Add(t.Clone())
+            }
+        }
+        return r
+    }
+
+    fn OnTrack(self, trackId String) cells.List<Clip> {
+        const r = cells.Handles<Clip>()
+        for c in self.Clips().Items() {
+            if c.Track() == trackId {
+                r.Add(c.Clone())
+            }
+        }
+        r.Sort(fn(a Clip, b Clip) i32 {
+            -1 if a.Position() < b.Position() else (1 if a.Position() > b.Position() else 0)
+        })
+        return r
+    }
+
+    fn ClipAt(self, trackId String, t i64) Clip {
+        var found = NoClip()
+        for c in self.Clips().Items() {
+            if c.Track() == trackId && t >= c.Position() && t < c.End() {
+                found = c.Clone()
+            }
+        }
+        return found
+    }
+
+    fn Linked(self, c Clip) cells.List<Clip> {
+        const r = cells.Handles<Clip>()
+        if c.Link() == "" {
+            r.Add(c.Clone())
+            return r
+        }
+        for other in self.Clips().Items() {
+            if other.Link() == c.Link() {
+                r.Add(other.Clone())
+            }
+        }
+        return r
+    }
+
+    fn TransitionBetween(self, from String, to String) Transition {
+        for t in self.Transitions().Items() {
+            if t.FromClip() == from && t.ToClip() == to return t.Clone()
+        }
+        return NoTransition()
+    }
+
+    fn TransitionsOf(self, clipId String) cells.List<Transition> {
+        const r = cells.Handles<Transition>()
+        for t in self.Transitions().Items() {
+            if t.FromClip() == clipId || t.ToClip() == clipId {
+                r.Add(t.Clone())
+            }
+        }
+        return r
+    }
+
+    fn EditPoints(self) cells.List<i64> {
+        const set = cells.LongSet().Ordered(fn(a i64, b i64) i32 {
+            -1 if a < b else (1 if a > b else 0)
+        })
+        discard set.Add(0)
+        for c in self.Clips().Items() {
+            discard set.Add(c.Position())
+            discard set.Add(c.End())
+        }
+        for m in self.Markers().Items() {
+            discard set.Add(m.Time())
+        }
+        const r = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        for v in set.Keys().Items() {
+            r.Add(v)
+        }
+        return r
+    }
+
+    fn Copy(self) Sequence {
+        const s = NewSequence(self.Name())
+        s.SetIdValue(self.IdValue())
+        s.SetWidth(self.Width())
+        s.SetHeight(self.Height())
+        s.SetFpsN(self.FpsN())
+        s.SetFpsD(self.FpsD())
+        s.SetSampleRate(self.SampleRate())
+        s.SetColorSpace(self.ColorSpace())
+        s.SetLoudnessTarget(self.LoudnessTarget())
+        s.SetNormalize(self.Normalize())
+        s.SetInPoint(self.InPoint())
+        s.SetOutPoint(self.OutPoint())
+        s.SetPlayhead(self.Playhead())
+        for t in self.Tracks().Items() {
+            s.Tracks().Add(t.Copy())
+        }
+        for b in self.Buses().Items() {
+            s.Buses().Add(b.Copy())
+        }
+        for c in self.Clips().Items() {
+            s.Clips().Add(c.Copy())
+        }
+        for t2 in self.Transitions().Items() {
+            s.Transitions().Add(t2.Copy())
+        }
+        for m in self.Markers().Items() {
+            s.Markers().Add(m.Copy())
+        }
+        for c2 in self.Comments().Items() {
+            s.Comments().Add(c2.Clone())
+        }
+        s.SetMasterVolume(self.MasterVolume().Copy())
+        for e in self.MasterEffects().Items() {
+            s.MasterEffects().Add(e.Copy())
+        }
+        return s
+    }
+
+    fn Write(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        S(b, "id", self.IdValue())
+        S(b, "name", self.Name())
+        I(b, "width", i64.From(self.Width()))
+        I(b, "height", i64.From(self.Height()))
+        I(b, "fps-n", i64.From(self.FpsN()))
+        I(b, "fps-d", i64.From(self.FpsD()))
+        I(b, "rate", i64.From(self.SampleRate()))
+        S(b, "color-space", self.ColorSpace())
+        D(b, "loudness-target", self.LoudnessTarget())
+        F(b, "normalize", self.Normalize())
+        I(b, "in", self.InPoint())
+        I(b, "out", self.OutPoint())
+        I(b, "playhead", self.Playhead())
+        b.SetMemberName("master-volume")
+        b.AddValue(self.MasterVolume().ToJson())
+        b.SetMemberName("master-effects")
+        b.BeginArray()
+        for e in self.MasterEffects().Items() {
+            e.Write(b)
+        }
+        b.EndArray()
+        b.SetMemberName("tracks")
+        b.BeginArray()
+        for t in self.Tracks().Items() {
+            t.Write(b)
+        }
+        b.EndArray()
+        b.SetMemberName("buses")
+        b.BeginArray()
+        for bus in self.Buses().Items() {
+            bus.Write(b)
+        }
+        b.EndArray()
+        b.SetMemberName("clips")
+        b.BeginArray()
+        for c in self.Clips().Items() {
+            c.Write(b)
+        }
+        b.EndArray()
+        b.SetMemberName("transitions")
+        b.BeginArray()
+        for t2 in self.Transitions().Items() {
+            t2.Write(b)
+        }
+        b.EndArray()
+        b.SetMemberName("markers")
+        b.BeginArray()
+        for m in self.Markers().Items() {
+            m.Write(b)
+        }
+        b.EndArray()
+        b.SetMemberName("comments")
+        b.BeginArray()
+        for c2 in self.Comments().Items() {
+            c2.Write(b)
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+}
+
+fn NoSequence() Sequence { Sequence { cell = cells.NullCell<sequenceData>() } }
+
+fn sequenceFields() sequenceData {
+
+    sequenceData {
+        id = NewId()
+        name = ""
+        width = 1920
+        height = 1080
+        fpsN = 30
+        fpsD = 1
+        sampleRate = 48000
+        colorSpace = "rec709"
+        loudnessTarget = -14.0
+        normalize = false
+        inPoint = -1
+        outPoint = -1
+        playhead = 0
+        tracks = cells.Handles<Track>()
+        buses = cells.Handles<Bus>()
+        clips = cells.Handles<Clip>()
+        transitions = cells.Handles<Transition>()
+        markers = cells.Handles<Marker>()
+        comments = cells.Handles<ReviewComment>()
+        masterVolume = keyframes.NewAnimatedValue(0.0)
+        masterEffects = cells.Handles<Effect>()
+    }
+}
+
+fn freshSequence() Sequence {
+
+    Sequence { cell = cells.NewCell(sequenceFields()) }
+}
+
+fn NewSequence(name String) Sequence {
+    const made = freshSequence()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+fn SequenceRead(o jsondoc.Object) Result<Sequence, values.Fault> {
+    const s = NewSequence(Str(o, "name", i18n.TrIn("singularity-montage", "Sequence")))
+    s.SetIdValue(Str(o, "id", NewId()))
+    s.SetWidth(values.IntOfI64(values.ClampI64(Integer(o, "width", 1920), 16, 16384)))
+    s.SetHeight(values.IntOfI64(values.ClampI64(Integer(o, "height", 1080), 16, 16384)))
+    s.SetFpsN(values.IntOfI64(values.ClampI64(Integer(o, "fps-n", 30), 1, 240000)))
+    s.SetFpsD(values.IntOfI64(values.ClampI64(Integer(o, "fps-d", 1), 1, 100000)))
+    s.SetSampleRate(values.IntOfI64(values.ClampI64(Integer(o, "rate", 48000), 8000, 192000)))
+    s.SetColorSpace(Str(o, "color-space", "rec709"))
+    s.SetLoudnessTarget(Num(o, "loudness-target", -14.0))
+    s.SetNormalize(Flag(o, "normalize", false))
+    s.SetInPoint(Integer(o, "in", -1))
+    s.SetOutPoint(Integer(o, "out", -1))
+    s.SetPlayhead(Integer(o, "playhead", 0))
+    s.SetMasterVolume(keyframes.AnimatedValueFromJson(o.GetMember("master-volume") if o.HasMember("master-volume") else jsondoc.NoNode(), 0.0))
+    for e in Objects(o, "master-effects").Items() {
+        s.MasterEffects().Add(EffectRead(e))
+    }
+    const ids = cells.TextSet()
+    for t in Objects(o, "tracks").Items() {
+        const track = TrackRead(t)
+        if !ids.Add(track.IdValue()) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The project has a duplicated track.")))
+        }
+        s.Tracks().Add(track.Clone())
+    }
+    for bus in Objects(o, "buses").Items() {
+        s.Buses().Add(BusRead(bus))
+    }
+    const clipIds = cells.TextSet()
+    for c in Objects(o, "clips").Items() {
+        const clip = ClipRead(c)
+        if !ids.Has(clip.Track()) || !clipIds.Add(clip.IdValue()) || clip.Duration() <= 0 || clip.Position() < 0 || clip.InPoint() < 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The project has an invalid clip.")))
+        }
+        s.Clips().Add(clip.Clone())
+    }
+    for t2 in Objects(o, "transitions").Items() {
+        s.Transitions().Add(TransitionRead(t2))
+    }
+    for m in Objects(o, "markers").Items() {
+        s.Markers().Add(MarkerRead(m))
+    }
+    for c2 in Objects(o, "comments").Items() {
+        s.Comments().Add(ReviewCommentRead(c2))
+    }
+    return .Ok(s)
+}
+
+fn NewId() String {
+    return values.Replaced(cells.Substring(values.NewUuid(), 0, 13), "-", "")
+}

@@ -1,0 +1,818 @@
+package montage
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.keyframes
+import sinty.media
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+/// What an effect computed for one state of its parameters.
+struct fxCached {
+    key String
+    curves CurveSet
+    table Lut3D
+    motion StabilizeData
+    filter GstFilter
+
+    fn clone(self) fxCached {
+        fxCached { key = strings.Copy(self.key) curves = self.curves.Clone() table = self.table.Clone() motion = self.motion.Clone() filter = self.filter.Clone() }
+    }
+}
+
+struct fxStateData {
+    objects cells.Map<String, fxCached>
+}
+
+/// What the effects of a renderer keep between frames, by effect.
+struct FxState implements cells.Handle<FxState> {
+    cell cells.Cell<fxStateData>
+
+    fn Clone(self) FxState { FxState { cell = self.cell.Clone() } }
+
+    fn Same(self, other FxState) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn objects(self) cells.Map<String, fxCached> { cells.Read(self.cell, fn(data fxStateData) cells.Map<String, fxCached> { data.objects.Clone() }) }
+
+    fn cached(self, id String, key String) fxCached {
+        match self.objects().Get(id) {
+            Some(found): if found.key == key { return found.clone() }
+            None: {}
+        }
+        nothingCached(key)
+    }
+
+    fn store(self, id String, value fxCached) void { self.objects().Set(strings.Copy(id), value.clone()) }
+}
+
+fn nothingCached(key String) fxCached {
+    fxCached { key = strings.Copy(key) curves = NoCurveSet() table = NoLut3D() motion = NoStabilizeData() filter = NoGstFilter() }
+}
+
+fn NoFxState() FxState { FxState { cell = cells.NullCell<fxStateData>() } }
+
+fn NewFxState() FxState {
+    FxState { cell = cells.NewCell(fxStateData { objects = cells.TextMap<fxCached>(fn(value fxCached) fxCached { value.clone() }) }) }
+}
+
+struct fxContextData {
+    keyTime i64
+    sourceTime i64
+    scale f64
+    stateValue FxState
+    lutRoot Option<String>
+}
+
+struct FxContext implements cells.Handle<FxContext> {
+    cell cells.Cell<fxContextData>
+
+    fn Clone(self) FxContext { FxContext { cell = self.cell.Clone() } }
+
+    fn Same(self, other FxContext) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn KeyTime(self) i64 { cells.Read(self.cell, fn(data fxContextData) i64 { data.keyTime }) }
+
+    fn SetKeyTime(self, value i64) void { self.cell.Edit(fn(&data fxContextData) void capture(value) { data.keyTime = value }) }
+
+    fn SourceTime(self) i64 { cells.Read(self.cell, fn(data fxContextData) i64 { data.sourceTime }) }
+
+    fn SetSourceTime(self, value i64) void { self.cell.Edit(fn(&data fxContextData) void capture(value) { data.sourceTime = value }) }
+
+    fn Scale(self) f64 { cells.Read(self.cell, fn(data fxContextData) f64 { data.scale }) }
+
+    fn SetScale(self, value f64) void { self.cell.Edit(fn(&data fxContextData) void capture(value) { data.scale = value }) }
+
+    fn State(self) FxState { cells.Read(self.cell, fn(data fxContextData) FxState { data.stateValue.Clone() }) }
+
+    fn SetState(self, value FxState) void { self.cell.Edit(fn(&data fxContextData) void capture(value) { data.stateValue = value.Clone() }) }
+
+    fn LutRoot(self) Option<String> { cells.Read(self.cell, fn(data fxContextData) Option<String> { cells.CopyOption(data.lutRoot) }) }
+
+    fn SetLutRoot(self, value Option<String>) void { self.cell.Edit(fn(&data fxContextData) void capture(value) { data.lutRoot = cells.CopyOption(value) }) }
+}
+
+fn NoFxContext() FxContext { FxContext { cell = cells.NullCell<fxContextData>() } }
+
+fn fxContextFields() fxContextData {
+
+    fxContextData {
+        keyTime = 0
+        sourceTime = 0
+        scale = 1.0
+        stateValue = NoFxState()
+        lutRoot = .None
+    }
+}
+
+fn freshFxContext() FxContext {
+
+    FxContext { cell = cells.NewCell(fxContextFields()) }
+}
+
+fn NewFxContext(stateValue FxState) FxContext {
+    const made = freshFxContext()
+    made.SetState(stateValue.Clone())
+    made
+}
+
+struct curveSetData {
+    master CurveLut
+    red CurveLut
+    green CurveLut
+    blue CurveLut
+    hueSat CurveLut
+    hueHue CurveLut
+    lumaSat CurveLut
+}
+
+struct CurveSet implements cells.Handle<CurveSet> {
+    cell cells.Cell<curveSetData>
+
+    fn Clone(self) CurveSet { CurveSet { cell = self.cell.Clone() } }
+
+    fn Same(self, other CurveSet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Master(self) CurveLut { cells.Read(self.cell, fn(data curveSetData) CurveLut { data.master.Clone() }) }
+
+    fn SetMaster(self, value CurveLut) void { self.cell.Edit(fn(&data curveSetData) void capture(value) { data.master = value.Clone() }) }
+
+    fn Red(self) CurveLut { cells.Read(self.cell, fn(data curveSetData) CurveLut { data.red.Clone() }) }
+
+    fn SetRed(self, value CurveLut) void { self.cell.Edit(fn(&data curveSetData) void capture(value) { data.red = value.Clone() }) }
+
+    fn Green(self) CurveLut { cells.Read(self.cell, fn(data curveSetData) CurveLut { data.green.Clone() }) }
+
+    fn SetGreen(self, value CurveLut) void { self.cell.Edit(fn(&data curveSetData) void capture(value) { data.green = value.Clone() }) }
+
+    fn Blue(self) CurveLut { cells.Read(self.cell, fn(data curveSetData) CurveLut { data.blue.Clone() }) }
+
+    fn SetBlue(self, value CurveLut) void { self.cell.Edit(fn(&data curveSetData) void capture(value) { data.blue = value.Clone() }) }
+
+    fn HueSat(self) CurveLut { cells.Read(self.cell, fn(data curveSetData) CurveLut { data.hueSat.Clone() }) }
+
+    fn SetHueSat(self, value CurveLut) void { self.cell.Edit(fn(&data curveSetData) void capture(value) { data.hueSat = value.Clone() }) }
+
+    fn HueHue(self) CurveLut { cells.Read(self.cell, fn(data curveSetData) CurveLut { data.hueHue.Clone() }) }
+
+    fn SetHueHue(self, value CurveLut) void { self.cell.Edit(fn(&data curveSetData) void capture(value) { data.hueHue = value.Clone() }) }
+
+    fn LumaSat(self) CurveLut { cells.Read(self.cell, fn(data curveSetData) CurveLut { data.lumaSat.Clone() }) }
+
+    fn SetLumaSat(self, value CurveLut) void { self.cell.Edit(fn(&data curveSetData) void capture(value) { data.lumaSat = value.Clone() }) }
+}
+
+fn NoCurveSet() CurveSet { CurveSet { cell = cells.NullCell<curveSetData>() } }
+
+fn curveSetFields() curveSetData {
+
+    curveSetData {
+        master = NoCurveLut()
+        red = NoCurveLut()
+        green = NoCurveLut()
+        blue = NoCurveLut()
+        hueSat = NoCurveLut()
+        hueHue = NoCurveLut()
+        lumaSat = NoCurveLut()
+    }
+}
+
+fn freshCurveSet() CurveSet {
+
+    CurveSet { cell = cells.NewCell(curveSetFields()) }
+}
+
+fn NewCurveSet() CurveSet {
+    const made = freshCurveSet()
+    made
+}
+
+struct stabilizeDataData {
+    times cells.List<i64>
+    xs samples.Doubles
+    ys samples.Doubles
+    angles samples.Doubles
+    zoom f64
+    width i32
+}
+
+struct StabilizeData implements cells.Handle<StabilizeData> {
+    cell cells.Cell<stabilizeDataData>
+
+    fn Clone(self) StabilizeData { StabilizeData { cell = self.cell.Clone() } }
+
+    fn Same(self, other StabilizeData) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Times(self) cells.List<i64> { cells.Read(self.cell, fn(data stabilizeDataData) cells.List<i64> { data.times.Clone() }) }
+
+    fn SetTimes(self, value cells.List<i64>) void { self.cell.Edit(fn(&data stabilizeDataData) void capture(value) { data.times = value.Clone() }) }
+
+    fn Xs(self) samples.Doubles { cells.Read(self.cell, fn(data stabilizeDataData) samples.Doubles { data.xs.Clone() }) }
+
+    fn SetXs(self, value samples.Doubles) void { self.cell.Edit(fn(&data stabilizeDataData) void capture(value) { data.xs = value.Clone() }) }
+
+    fn Ys(self) samples.Doubles { cells.Read(self.cell, fn(data stabilizeDataData) samples.Doubles { data.ys.Clone() }) }
+
+    fn SetYs(self, value samples.Doubles) void { self.cell.Edit(fn(&data stabilizeDataData) void capture(value) { data.ys = value.Clone() }) }
+
+    fn Angles(self) samples.Doubles { cells.Read(self.cell, fn(data stabilizeDataData) samples.Doubles { data.angles.Clone() }) }
+
+    fn SetAngles(self, value samples.Doubles) void { self.cell.Edit(fn(&data stabilizeDataData) void capture(value) { data.angles = value.Clone() }) }
+
+    fn Zoom(self) f64 { cells.Read(self.cell, fn(data stabilizeDataData) f64 { data.zoom }) }
+
+    fn SetZoom(self, value f64) void { self.cell.Edit(fn(&data stabilizeDataData) void capture(value) { data.zoom = value }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data stabilizeDataData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data stabilizeDataData) void capture(value) { data.width = value }) }
+
+    fn Size(self) i32 {
+        return self.Times().Size()
+    }
+
+    fn Lookup(self, t i64, &x f64, &y f64, &a f64) bool {
+        a = 0.0
+        y = (a * 1.0)
+        x = (y * 1.0)
+        if self.Times().Size() == 0 return false
+        var lo = 0
+        var hi = self.Times().Size() - 1
+        while lo < hi {
+            const mid = (lo + hi + 1) / 2
+            if self.Times().At(mid) <= t {
+                lo = mid
+            } else {
+                hi = mid - 1
+            }
+        }
+        x = self.Xs().At(lo)
+        y = self.Ys().At(lo)
+        a = self.Angles().At(lo)
+        return true
+    }
+}
+
+fn NoStabilizeData() StabilizeData { StabilizeData { cell = cells.NullCell<stabilizeDataData>() } }
+
+fn stabilizeDataFields() stabilizeDataData {
+
+    stabilizeDataData {
+        times = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        xs = samples.NewDoubles(0)
+        ys = samples.NewDoubles(0)
+        angles = samples.NewDoubles(0)
+        zoom = 1.0
+        width = 1
+    }
+}
+
+fn freshStabilizeData() StabilizeData {
+
+    StabilizeData { cell = cells.NewCell(stabilizeDataFields()) }
+}
+
+fn NewStabilizeData() StabilizeData {
+    const made = freshStabilizeData()
+    made
+}
+
+fn StabilizeDataParse(text String) StabilizeData {
+    const d = NewStabilizeData()
+    for entry in cells.Split(text, ";", 0).Items() {
+        if strings.StartsWith(entry, "w=") {
+            d.SetWidth(numeric.MaxInt(1, numeric.ParseInt(cells.Substring(entry, 2, -1))))
+            continue
+        }
+        if strings.StartsWith(entry, "z=") {
+            d.SetZoom(values.ParseReal(cells.Substring(entry, 2, -1)))
+            continue
+        }
+        const p = cells.Split(entry, ":", 0)
+        if p.Size() != 2 continue
+        const v = cells.Split(p.At(1), ",", 0)
+        if v.Size() != 3 continue
+        d.Times().Add(numeric.ParseInt64(p.At(0)))
+        d.Xs().Add(values.ParseReal(v.At(0)))
+        d.Ys().Add(values.ParseReal(v.At(1)))
+        d.Angles().Add(values.ParseReal(v.At(2)))
+    }
+    return d
+}
+
+struct gstFilterData {
+    run runningPipeline
+    source media.Element
+    sink media.Element
+    width i32
+    height i32
+}
+
+/// A GStreamer video filter that pictures go through one by one.
+struct GstFilter implements cells.Handle<GstFilter> {
+    cell cells.Cell<gstFilterData>
+
+    fn Clone(self) GstFilter { GstFilter { cell = self.cell.Clone() } }
+
+    fn Same(self, other GstFilter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Process(self, img rasters.FloatImage, pts i64) Result<bool, values.Fault> {
+        const encoded = ColorPipelineEncodeRgba8(img, false)
+        const pixels = img.Data()
+        const answered = cells.Read(self.cell, fn(data gstFilterData) bool capture(encoded, pixels, pts) {
+            // SAFETY: encoded lives through the call, which copies its bytes.
+            unsafe { discard data.source.PushMemory(u64.From(pointerAddress(encoded.Data())), values.UlongOfI32(encoded.Size()), values.UlongOfI64(pts), 33333333) }
+            const sample = data.sink.Pull(5 * media.MediaSecond()) else { return false }
+            const count = data.width * data.height
+            sample.WithData(fn(address u64, size u64) bool capture(pixels, count) {
+                const held = values.IntOfU64(size / 4)
+                // SAFETY: the sample lends size bytes and the picture has count pixels.
+                unsafe { nativeFromBytes(pixels.Data(0), pointerFromAddress<*const u8>(usize.From(address)), numeric.MinInt(count, held)) }
+                true
+            })
+            true
+        })
+        if !answered return .Err(values.NewFault("GLib.IOError.TIMED_OUT", i18n.TrIn("singularity-montage", "The filter did not return a frame.")))
+        .Ok(true)
+    }
+}
+
+fn NoGstFilter() GstFilter { GstFilter { cell = cells.NullCell<gstFilterData>() } }
+
+fn NewGstFilter(element String, props String, width i32, height i32) Result<GstFilter, values.Fault> {
+    const size = "width=" + format.I32(width) + ",height=" + format.I32(height)
+    const made = pipelineFrom("appsrc name=src format=time is-live=false do-timestamp=false ! videoconvert ! " + element + " " + GstFilterSanitize(props) + " ! videoconvert ! video/x-raw,format=RGBA," + size + " ! appsink name=sink sync=false") else fault { return .Err(fault) }
+    const run = runPipeline($made)
+    const source = partOf(run.Pipeline, "src") else fault { return .Err(fault) }
+    const sink = partOf(run.Pipeline, "sink") else fault { return .Err(fault) }
+    discard source.Set("caps", "video/x-raw,format=RGBA," + size + ",framerate=0/1,pixel-aspect-ratio=1/1")
+    if !run.Pipeline.SetState(.Playing) {
+        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.TrIn("singularity-montage", "The filter %s could not start."), element)))
+    }
+    .Ok(GstFilter { cell = cells.NewCell(gstFilterData { run = run source = source sink = sink width = width height = height }) })
+}
+
+fn GstFilterSanitize(props String) String {
+    const sb = cells.NewWriter()
+    for p in cells.Split(props, ";", 0).Items() {
+        const kv = cells.Split(p, "=", 2)
+        if kv.Size() != 2 continue
+        const k = cells.Strip(kv.At(0))
+        const val = cells.Strip(kv.At(1))
+        var ok = cells.Length(k) > 0
+        for i in range(0, cells.Length(k), 1) {
+            if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(k, i)))) || cells.ByteAt(k, i) == 45 || cells.ByteAt(k, i) == 95) {
+                ok = false
+            }
+        }
+        for i in range(0, cells.Length(val), 1) {
+            if cells.ByteAt(val, i) == 33 || cells.ByteAt(val, i) == 32 || cells.ByteAt(val, i) == 34 || cells.ByteAt(val, i) == 39 {
+                ok = false
+            }
+        }
+        if ok {
+            sb.Append(" " + k + "=" + val)
+        }
+    }
+    return sb.Text()
+}
+
+fn GstFilterApply(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const element = cells.Substring(e.Type(), 4, -1)
+    const key = element + "|" + e.Params().Text("props", "") + "|" + format.I32(img.Width()) + "x" + format.I32(img.Height())
+    var kept = ctx.State().cached(e.IdValue(), key)
+    if kept.filter.IsNull() {
+        const made = NewGstFilter(element, e.Params().Text("props", ""), img.Width(), img.Height()) else fault {
+            values.Warn("filter " + element + ": " + fault.Message)
+            return
+        }
+        kept.filter = made.Clone()
+        ctx.State().store(e.IdValue(), kept)
+    }
+    match kept.filter.Process(img, ctx.SourceTime()) {
+        Ok(_): {}
+        Err(fault): values.Warn("filter " + element + ": " + fault.Message)
+    }
+}
+
+fn Apply(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    if !e.Enabled() return
+    const subject = e.Type()
+    if subject == "color.primary" {
+        Primary(e, img, ctx)
+    }
+    if subject == "color.wheels" {
+        Wheels(e, img, ctx)
+    }
+    if subject == "color.curves" {
+        Curves(e, img, ctx)
+    }
+    if subject == "color.lut" {
+        Lut(e, img, ctx)
+    }
+    if subject == "color.match" {
+        Match(e, img, ctx)
+    }
+    if subject == "color.bw" {
+        Bw(e, img, ctx)
+    }
+    if subject == "key.chroma" {
+        Chroma(e, img, ctx)
+    }
+    if subject == "key.luma" {
+        LumaKey(e, img, ctx)
+    }
+    if subject == "mask" {
+        Mask(e, img, ctx)
+    }
+    if subject == "stabilize" {
+        VideoFxStabilize(e, img, ctx)
+    }
+    if subject == "blur" {
+        Blur(e, img, ctx)
+    }
+    if subject == "sharpen" {
+        Sharpen(e, img, ctx)
+    }
+    if subject == "vignette" {
+        Vignette(e, img, ctx)
+    }
+    if subject == "mosaic" {
+        Mosaic(e, img, ctx)
+    }
+    if subject == "invert" {
+        Invert(e, img, ctx)
+    }
+    if subject == "glow" {
+        Glow(e, img, ctx)
+    }
+    if subject != "color.primary" && subject != "color.wheels" && subject != "color.curves" && subject != "color.lut" && subject != "color.match" && subject != "color.bw" && subject != "key.chroma" && subject != "key.luma" && subject != "mask" && subject != "stabilize" && subject != "blur" && subject != "sharpen" && subject != "vignette" && subject != "mosaic" && subject != "invert" && subject != "glow" {
+        if strings.StartsWith(e.Type(), "gst:") {
+            GstFilterApply(e, img, ctx)
+        }
+    }
+}
+
+fn V(e Effect, name String, ctx FxContext) f64 {
+    const a = values.ValueOr<keyframes.AnimatedValue>(e.Params().Values().Get(name), keyframes.NoAnimatedValue())
+    return a.At(ctx.KeyTime()) if !a.IsNull() else CatalogDefaultOf(e, name)
+}
+
+fn Primary(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    var gr = 0.0
+    var gg = 0.0
+    var gb = 0.0
+    WhiteBalanceGains(V(e, "temperature", ctx), V(e, "tint", ctx), &gr, &gg, &gb)
+    const settings = samples.SinglesOf([
+        numeric.Pow(2.0, V(e, "exposure", ctx)), V(e, "contrast", ctx), V(e, "saturation", ctx) / 100.0, V(e, "vibrance", ctx) / 100.0,
+        V(e, "highlights", ctx) / 100.0, V(e, "shadows", ctx) / 100.0, V(e, "whites", ctx) / 100.0, V(e, "blacks", ctx) / 100.0, gr, gg, gb
+    ])
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativePrimary(pixels.Data(0), pixelsOf(img), floatsOf(settings)) }
+}
+
+fn Wheels(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const settings = samples.NewSingles(12)
+    const names = ["r", "g", "b"]
+    const lift = values.Single(V(e, "lift-l", ctx))
+    const gamma = values.Single(V(e, "gamma-l", ctx))
+    const gain = values.Single(V(e, "gain-l", ctx))
+    const offset = values.Single(V(e, "offset-l", ctx))
+    var at = 0
+    for name in names {
+        settings.Set(at, V(e, "lift-" + name, ctx) * 0.5 + lift * 0.5)
+        settings.Set(3 + at, numeric.Pow(2.0, -(V(e, "gamma-" + name, ctx) + gamma)))
+        settings.Set(6 + at, 1.0 + V(e, "gain-" + name, ctx) + gain)
+        settings.Set(9 + at, (V(e, "offset-" + name, ctx) + offset) * 0.25)
+        at += 1
+    }
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeWheels(pixels.Data(0), pixelsOf(img), floatsOf(settings)) }
+}
+
+fn curveSetOf(e Effect, ctx FxContext) CurveSet {
+    const key = e.Params().Text("master", "") + "|" + e.Params().Text("red", "") + "|" + e.Params().Text("green", "") + "|" + e.Params().Text("blue", "") + "|" + e.Params().Text("hue-sat", "") + "|" + e.Params().Text("hue-hue", "") + "|" + e.Params().Text("luma-sat", "")
+    var kept = ctx.State().cached(e.IdValue(), key)
+    if !kept.curves.IsNull() return kept.curves.Clone()
+    const set = NewCurveSet()
+    set.SetMaster(CurveLutParse(e.Params().Text("master", "0,0;1,1"), false))
+    set.SetRed(CurveLutParse(e.Params().Text("red", "0,0;1,1"), false))
+    set.SetGreen(CurveLutParse(e.Params().Text("green", "0,0;1,1"), false))
+    set.SetBlue(CurveLutParse(e.Params().Text("blue", "0,0;1,1"), false))
+    if e.Params().Text("hue-sat", "") != "" {
+        set.SetHueSat(CurveLutParse(e.Params().Text("hue-sat", ""), true))
+    }
+    if e.Params().Text("hue-hue", "") != "" {
+        set.SetHueHue(CurveLutParse(e.Params().Text("hue-hue", ""), true))
+    }
+    if e.Params().Text("luma-sat", "") != "" {
+        set.SetLumaSat(CurveLutParse(e.Params().Text("luma-sat", ""), false))
+    }
+    kept.curves = set.Clone()
+    ctx.State().store(e.IdValue(), kept)
+    return set
+}
+
+fn Curves(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const set = curveSetOf(e, ctx)
+    const rgb = !set.Master().IsIdentity() || !set.Red().IsIdentity() || !set.Green().IsIdentity() || !set.Blue().IsIdentity()
+    const pixels = img.Data()
+    const master = set.Master()
+    const red = set.Red()
+    const green = set.Green()
+    const blue = set.Blue()
+    const hueSat = set.HueSat()
+    const hueHue = set.HueHue()
+    const lumaSat = set.LumaSat()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeCurves(pixels.Data(0), pixelsOf(img), curveTable(master), curveTable(red), curveTable(green), curveTable(blue), curveTable(hueSat), curveTable(hueHue), curveTable(lumaSat), whole(rgb)) }
+}
+
+fn LoadLut(path String, ctx FxContext, id String) Lut3D {
+    if path == "" return NoLut3D()
+    var kept = ctx.State().cached(id, path)
+    if !kept.table.IsNull() return kept.table.Clone()
+    var resolved = strings.Copy(path)
+    if !strings.StartsWith(path, "/") && !ctx.LutRoot().IsNone() {
+        resolved = values.JoinPath([cells.OrEmpty(ctx.LutRoot()), path])
+    }
+    const lut = Lut3DLoad(resolved) else fault {
+        values.Warn("LUT " + path + ": " + fault.Message)
+        return NoLut3D()
+    }
+    kept.table = lut.Clone()
+    ctx.State().store(id, kept)
+    lut
+}
+
+fn Lut(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const table = LoadLut(e.Params().Text("file", ""), ctx, e.IdValue())
+    if table.IsNull() return
+    const pixels = img.Data()
+    const cube = table.Data()
+    const shaper = table.Shaper()
+    const length = 0 if shaper.IsNull() else shaper.Size()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeLut(pixels.Data(0), pixelsOf(img), floatsOf(cube), table.Size(), floatsOf(shaper), length, table.DomainMin(), table.DomainMax(), V(e, "intensity", ctx) / 100.0) }
+}
+
+fn Match(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const settings = samples.SinglesOf([V(e, "gain-r", ctx), V(e, "gain-g", ctx), V(e, "gain-b", ctx), V(e, "offset-r", ctx), V(e, "offset-g", ctx), V(e, "offset-b", ctx)])
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeMatch(pixels.Data(0), pixelsOf(img), floatsOf(settings)) }
+}
+
+fn Bw(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeDesaturate(pixels.Data(0), pixelsOf(img), V(e, "amount", ctx) / 100.0) }
+}
+
+fn ParseColor(text String, &r f64, &g f64, &b f64, &a f64) void {
+    b = 0.0
+    g = (b * 1.0)
+    r = (g * 1.0)
+    a = 1.0
+    const t = cells.Strip(text)
+    if !strings.StartsWith(t, "#") || cells.Length(t) != 7 && cells.Length(t) != 9 return
+    r = values.Single(f64.From(Hex(cells.Substring(t, 1, 2))) / 255.0)
+    g = values.Single(f64.From(Hex(cells.Substring(t, 3, 2))) / 255.0)
+    b = values.Single(f64.From(Hex(cells.Substring(t, 5, 2))) / 255.0)
+    if cells.Length(t) == 9 {
+        a = values.Single(f64.From(Hex(cells.Substring(t, 7, 2))) / 255.0)
+    }
+}
+
+fn Hex(s String) i32 {
+    var v = 0
+    for i in range(0, cells.Length(s), 1) {
+        const ch = values.ByteOfU32(values.LowerChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))))
+        v = values.MulI32(v, 16)
+        if i32.From(values.SmallOfU8(ch)) >= 48 && i32.From(values.SmallOfU8(ch)) <= 57 {
+            v = v + (i32.From(values.SmallOfU8(ch)) - 48)
+        } else {
+            if i32.From(values.SmallOfU8(ch)) >= 97 && i32.From(values.SmallOfU8(ch)) <= 102 {
+                v += i32.From(values.SmallOfU8(ch)) - 97 + 10
+            }
+        }
+    }
+    return v
+}
+
+fn Chroma(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    var kr = 0.0
+    var kg = 0.0
+    var kb = 0.0
+    var ka = 0.0
+    ParseColor(e.Params().Text("color", "#00ff00ff"), &kr, &kg, &kb, &ka)
+    const settings = samples.SinglesOf([
+        -0.1146 * kr - 0.3854 * kg + 0.5 * kb, 0.5 * kr - 0.4542 * kg - 0.0458 * kb,
+        V(e, "tolerance", ctx) / 100.0 * 0.6, numeric.Max(0.001, V(e, "softness", ctx) / 100.0 * 0.5), V(e, "spill", ctx) / 100.0
+    ])
+    const choke = V(e, "choke", ctx) * ctx.Scale()
+    const feather = V(e, "feather", ctx) * ctx.Scale()
+    const matte = V(e, "matte", ctx) >= 0.5
+    const keyChannel = 1 if kg >= kr && kg >= kb else (2 if kb >= kr else 0)
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeChroma(pixels.Data(0), pixelsOf(img), floatsOf(settings), keyChannel) }
+    if numeric.Abs(choke) >= 0.5 { MorphAlpha(img, values.IntOfF64(numeric.Round(choke))) }
+    if feather >= 0.3 { BlurAlpha(img, feather) }
+    if matte {
+        const shown = img.Data()
+        // SAFETY: every address belongs to a list that lives through the call and has the size given.
+        unsafe { nativeMatte(shown.Data(0), pixelsOf(img)) }
+    }
+}
+
+fn LumaKey(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const soft = numeric.Max(0.001, V(e, "softness", ctx) / 100.0)
+    const inverted = V(e, "invert", ctx) >= 0.5
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeLumaKey(pixels.Data(0), pixelsOf(img), V(e, "low", ctx) / 100.0, V(e, "high", ctx) / 100.0, soft, whole(inverted)) }
+}
+
+fn MorphAlpha(img rasters.FloatImage, radius i32) void {
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeMorphAlpha(pixels.Data(0), img.Width(), img.Height(), radius) }
+}
+
+fn BlurAlpha(img rasters.FloatImage, sigma f64) void {
+    const plane = img.Channel(3)
+    const blurred = rasters.GaussianPlane(plane, img.Width(), img.Height(), sigma)
+    img.SetChannel(3, blurred)
+}
+
+fn RasterizePath(path String, w i32, h i32, dx f64, dy f64, expansion f64) samples.Singles {
+    const surface = drawing.NewPicture(w, h)
+    const cr = surface.Canvas()
+    const pts = cells.Reals()
+    for pair in cells.Split(path, ";", 0).Items() {
+        const p = cells.Split(pair, ",", 0)
+        if p.Size() < 2 continue
+        pts.Add(values.ParseReal(p.At(0)) / 100.0 * f64.From(w) + dx)
+        pts.Add(values.ParseReal(p.At(1)) / 100.0 * f64.From(h) + dy)
+    }
+    const n = pts.Size() / 2
+    if n >= 3 {
+        for i in range(0, n, 1) {
+            const x0 = pts.At(i * 2)
+            const y0 = pts.At(i * 2 + 1)
+            const x1 = pts.At((i + 1) % n * 2)
+            const y1 = pts.At((i + 1) % n * 2 + 1)
+            const xp = pts.At((i + n - 1) % n * 2)
+            const yp = pts.At((i + n - 1) % n * 2 + 1)
+            const x2 = pts.At((i + 2) % n * 2)
+            const y2 = pts.At((i + 2) % n * 2 + 1)
+            if i == 0 {
+                cr.MoveTo(x0, y0)
+            }
+            const c1x = x0 + (x1 - xp) / 6.0
+            const c1y = y0 + (y1 - yp) / 6.0
+            const c2x = x1 - (x2 - x0) / 6.0
+            const c2y = y1 - (y2 - y0) / 6.0
+            if strings.Contains(path, "|smooth") {
+                cr.CurveTo(c1x, c1y, c2x, c2y, x1, y1)
+            } else {
+                cr.LineTo(x1, y1)
+            }
+        }
+        cr.ClosePath()
+        cr.SetSourceRgba(0.0, 0.0, 0.0, 1.0)
+        if expansion > 0.0 {
+            cr.SetLineWidth(expansion * 2.0)
+            cr.SetLineJoin(sit.LineJoin.Round)
+            cr.FillPreserve()
+            cr.Stroke()
+        } else {
+            if expansion < 0.0 {
+                cr.FillPreserve()
+                cr.SetOperator(sit.CanvasOperator.Clear)
+                cr.SetLineWidth(-expansion * 2.0)
+                cr.SetLineJoin(sit.LineJoin.Round)
+                cr.Stroke()
+            } else {
+                cr.Fill()
+            }
+        }
+    }
+    const result = samples.NewSingles(w * h)
+    const drawn = surface.Load().Octets()
+    const from = drawn.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativePlane(result.Data(0), pointerCast<*const u8>(from), w * h) }
+    result
+}
+
+fn Mask(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const w = img.Width()
+    const h = img.Height()
+    const dx = V(e, "track-x", ctx) * ctx.Scale()
+    const dy = V(e, "track-y", ctx) * ctx.Scale()
+    var plane = RasterizePath(e.Params().Text("path", ""), w, h, dx, dy, V(e, "expansion", ctx) * ctx.Scale())
+    const feather = V(e, "feather", ctx) * ctx.Scale()
+    if feather >= 0.3 {
+        plane = rasters.GaussianPlane(plane, w, h, feather / 2.0)
+    }
+    const inverted = V(e, "invert", ctx) >= 0.5
+    const subtract = e.Params().Text("mode", "add") == "subtract"
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeMask(pixels.Data(0), floatsOf(plane), w, h, V(e, "opacity", ctx) / 100.0, whole(inverted), whole(subtract)) }
+}
+
+fn VideoFxStabilize(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const written = e.Params().Text("data", "")
+    if written == "" return
+    var kept = ctx.State().cached(e.IdValue(), written)
+    if kept.motion.IsNull() {
+        kept.motion = StabilizeDataParse(written)
+        ctx.State().store(e.IdValue(), kept)
+    }
+    const data = kept.motion.Clone()
+    var x = 0.0
+    var y = 0.0
+    var a = 0.0
+    if !data.Lookup(ctx.SourceTime(), &x, &y, &a) return
+    const k = f64.From(img.Width()) / f64.From(data.Width())
+    const smooth = numeric.Clamp(V(e, "smoothness", ctx) / 50.0, 0.0, 2.0)
+    const zoom = data.Zoom() if V(e, "crop", ctx) >= 0.5 else 1.0
+    const source = img.Copy().Data()
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeStabilize(pixels.Data(0), floatsOf(source), img.Width(), img.Height(), x * k * smooth, y * k * smooth, a * smooth, zoom) }
+}
+
+fn Blur(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const r = V(e, "radius", ctx) * ctx.Scale()
+    if r < 0.3 return
+    const blurred = rasters.Gaussian(img, r / 2.0, true).Data()
+    img.Data().Write(0, blurred, 0, blurred.Size())
+}
+
+fn Sharpen(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const blurred = rasters.Gaussian(img, numeric.Max(0.3, V(e, "radius", ctx) * ctx.Scale()), false).Data()
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeSharpen(pixels.Data(0), floatsOf(blurred), pixelsOf(img), V(e, "amount", ctx) / 100.0) }
+}
+
+fn Vignette(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeVignette(pixels.Data(0), img.Width(), img.Height(), V(e, "amount", ctx) / 100.0, V(e, "size", ctx) / 100.0, numeric.Max(0.01, V(e, "softness", ctx) / 100.0)) }
+}
+
+fn Mosaic(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const block = numeric.MaxInt(1, values.IntOfF64(numeric.Round(V(e, "size", ctx) * ctx.Scale())))
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeMosaic(pixels.Data(0), img.Width(), img.Height(), block) }
+}
+
+fn Invert(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeInvert(pixels.Data(0), pixelsOf(img), V(e, "amount", ctx) / 100.0) }
+}
+
+fn Glow(e Effect, img rasters.FloatImage, ctx FxContext) void {
+    const bright = img.Copy()
+    const lit = bright.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeBright(lit.Data(0), pixelsOf(bright), V(e, "threshold", ctx) / 100.0) }
+    const blurred = rasters.Gaussian(bright, numeric.Max(0.5, V(e, "radius", ctx) * ctx.Scale() / 2.0), false).Data()
+    const pixels = img.Data()
+    // SAFETY: every address belongs to a list that lives through the call and has the size given.
+    unsafe { nativeAddScaled(pixels.Data(0), floatsOf(blurred), pixelsOf(img), V(e, "intensity", ctx) / 100.0) }
+}

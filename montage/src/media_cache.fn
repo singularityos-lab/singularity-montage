@@ -1,0 +1,387 @@
+package montage
+
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.samples
+import sinty.values
+import std.format
+import std.text as strings
+
+struct peaksData {
+    perSecond i32
+    values samples.Singles
+}
+
+struct Peaks implements cells.Handle<Peaks> {
+    cell cells.Cell<peaksData>
+
+    fn Clone(self) Peaks { Peaks { cell = self.cell.Clone() } }
+
+    fn Same(self, other Peaks) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn PerSecond(self) i32 { cells.Read(self.cell, fn(data peaksData) i32 { data.perSecond }) }
+
+    fn SetPerSecond(self, value i32) void { self.cell.Edit(fn(&data peaksData) void capture(value) { data.perSecond = value }) }
+
+    fn Values(self) samples.Singles { cells.Read(self.cell, fn(data peaksData) samples.Singles { data.values.Clone() }) }
+
+    fn SetValues(self, value samples.Singles) void { self.cell.Edit(fn(&data peaksData) void capture(value) { data.values = value.Clone() }) }
+
+    fn At(self, seconds f64) f64 {
+        const i = values.IntOfF64(seconds * f64.From(self.PerSecond()))
+        if i < 0 || i >= self.Values().Size() return 0.0
+        return self.Values().At(i)
+    }
+}
+
+fn NoPeaks() Peaks { Peaks { cell = cells.NullCell<peaksData>() } }
+
+fn peaksFields() peaksData {
+
+    peaksData {
+        perSecond = 100
+        values = samples.NoSingles()
+    }
+}
+
+fn freshPeaks() Peaks {
+
+    Peaks { cell = cells.NewCell(peaksFields()) }
+}
+
+fn NewPeaks() Peaks {
+    const made = freshPeaks()
+    made
+}
+
+struct cacheJobData {
+    kind String
+    uri String
+    time i64
+    key String
+}
+
+struct CacheJob implements cells.Handle<CacheJob> {
+    cell cells.Cell<cacheJobData>
+
+    fn Clone(self) CacheJob { CacheJob { cell = self.cell.Clone() } }
+
+    fn Same(self, other CacheJob) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data cacheJobData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data cacheJobData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Uri(self) String { cells.Read(self.cell, fn(data cacheJobData) String { strings.Copy(data.uri) }) }
+
+    fn SetUri(self, value String) void { self.cell.Edit(fn(&data cacheJobData) void capture(value) { data.uri = strings.Copy(value) }) }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data cacheJobData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data cacheJobData) void capture(value) { data.time = value }) }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data cacheJobData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data cacheJobData) void capture(value) { data.key = strings.Copy(value) }) }
+}
+
+fn NoCacheJob() CacheJob { CacheJob { cell = cells.NullCell<cacheJobData>() } }
+
+fn cacheJobFields() cacheJobData {
+
+    cacheJobData {
+        kind = ""
+        uri = ""
+        time = 0
+        key = ""
+    }
+}
+
+fn freshCacheJob() CacheJob {
+
+    CacheJob { cell = cells.NewCell(cacheJobFields()) }
+}
+
+fn NewCacheJob() CacheJob {
+    const made = freshCacheJob()
+    made
+}
+
+struct mediaCacheData {
+    peaks cells.Map<String, Peaks>
+    thumbs cells.Map<String, drawing.Picture>
+    pending cells.Set<String>
+    readyEvent cells.Signal<bool>
+}
+
+struct MediaCache implements cells.Handle<MediaCache> {
+    cell cells.Cell<mediaCacheData>
+
+    fn Clone(self) MediaCache { MediaCache { cell = self.cell.Clone() } }
+
+    fn Same(self, other MediaCache) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Peaks(self) cells.Map<String, Peaks> { cells.Read(self.cell, fn(data mediaCacheData) cells.Map<String, Peaks> { data.peaks.Clone() }) }
+
+    fn SetPeaks(self, value cells.Map<String, Peaks>) void { self.cell.Edit(fn(&data mediaCacheData) void capture(value) { data.peaks = value.Clone() }) }
+
+    fn Thumbs(self) cells.Map<String, drawing.Picture> { cells.Read(self.cell, fn(data mediaCacheData) cells.Map<String, drawing.Picture> { data.thumbs.Clone() }) }
+
+    fn SetThumbs(self, value cells.Map<String, drawing.Picture>) void { self.cell.Edit(fn(&data mediaCacheData) void capture(value) { data.thumbs = value.Clone() }) }
+
+    fn Pending(self) cells.Set<String> { cells.Read(self.cell, fn(data mediaCacheData) cells.Set<String> { data.pending.Clone() }) }
+
+    fn SetPending(self, value cells.Set<String>) void { self.cell.Edit(fn(&data mediaCacheData) void capture(value) { data.pending = value.Clone() }) }
+
+    fn OnReady(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data mediaCacheData) cells.Signal<bool> { data.readyEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitReady(self) void { cells.Read(self.cell, fn(data mediaCacheData) cells.Signal<bool> { data.readyEvent.Clone() }).Emit(true) }
+
+    fn ForgetReady(self, id u64) void { cells.Read(self.cell, fn(data mediaCacheData) cells.Signal<bool> { data.readyEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data mediaCacheData) cells.Signal<bool> { data.readyEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Submit(self, job CacheJob) void {
+        const owner = self.Clone()
+        const job2 = job.Clone()
+        fibers.Start(fn() void capture($owner, $job2) {
+            discard owner.Run(job2)
+        })
+    }
+
+    fn GetPeaks(self, uri String) Peaks {
+        if self.Peaks().Has(uri) return values.ValueOr<Peaks>(self.Peaks().Get(uri), NoPeaks())
+        const key = "peaks|" + uri
+        if self.Pending().Add(strings.Copy(key)) {
+            const job = NewCacheJob()
+            job.SetKind("peaks")
+            job.SetUri(strings.Copy(uri))
+            job.SetKey(strings.Copy(key))
+            self.Submit(job)
+        }
+        return NoPeaks()
+    }
+
+    fn GetThumb(self, uri String, time i64) drawing.Picture {
+        const bucket = time / 1000000000
+        const key = uri + "@" + format.I64(bucket)
+        if self.Thumbs().Has(key) return values.ValueOr<drawing.Picture>(self.Thumbs().Get(key), drawing.NoPicture())
+        if self.Pending().Add("thumb|" + key) {
+            const job = NewCacheJob()
+            job.SetKind("thumb")
+            job.SetUri(strings.Copy(uri))
+            job.SetTime(bucket * 1000000000)
+            job.SetKey(strings.Copy(key))
+            self.Submit(job)
+        }
+        return drawing.NoPicture()
+    }
+
+    fn Run(self, job CacheJob) Unported_Singularity_Async_Apply {
+        if job.Kind() == "peaks" {
+            const p = MediaCacheComputePeaks(job.Uri())
+            return unported("engine_media_cache:76", "lambda for Singularity.Async.Apply")
+        }
+        const t = MediaCacheComputeThumb(job.Uri(), job.Time())
+        return unported("engine_media_cache:82", "lambda for Singularity.Async.Apply")
+    }
+}
+
+fn NoMediaCache() MediaCache { MediaCache { cell = cells.NullCell<mediaCacheData>() } }
+
+fn mediaCacheFields() mediaCacheData {
+
+    mediaCacheData {
+        peaks = cells.TextMap<Peaks>(fn(value Peaks) Peaks { value.Clone() })
+        thumbs = cells.TextMap<drawing.Picture>(fn(value drawing.Picture) drawing.Picture { value.Clone() })
+        pending = cells.TextSet()
+        readyEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshMediaCache() MediaCache {
+
+    MediaCache { cell = cells.NewCell(mediaCacheFields()) }
+}
+
+fn NewMediaCache() MediaCache {
+    const made = freshMediaCache()
+    made
+}
+
+fn MediaCacheDir(kind String) String {
+    return values.JoinPath([values.UserCacheDirectory(), "singularity-montage", strings.Copy(kind)])
+}
+
+fn MediaCacheStamp(uri String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.QueryInfo(platform.FileForUri(uri), true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const info = got.Clone()
+        return platform.ComputeForText(platform.ChecksumType.Sha1, uri + "|" + format.I64(values.LongOfU64(info.GetAttributeUint64("time::modified"))) + "|" + format.I64(info.GetSize()))
+    }
+    match failure {
+        Some(e): {
+            return platform.ComputeForText(platform.ChecksumType.Sha1, uri)
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn MediaCacheComputePeaks(uri String) Peaks {
+    const file = values.JoinPath([MediaCacheDir("peaks"), MediaCacheStamp(uri) + ".peaks"])
+    const p = NewPeaks()
+    var failure Option<values.Fault> = .None
+    while true {
+        var data = values.NoOctets()
+        const got = values.ReadFile(file) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        if true && data.Size() % 4 == 0 {
+            p.SetValues(samples.NewSingles(data.Size() / 4))
+            unported("engine_media_cache:95", "function GLib.Memory.copy")
+            return p
+        }
+        break
+    }
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got = Probe(uri) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const probe = got.Clone()
+        if !probe.HasAudio() return NoPeaks()
+        const reader = NewAudioReader(uri, 48000)
+        const valuesValue = cells.Reals()
+        const block = 480 * 50
+        const buf = samples.NewSingles(block * 2)
+        var start i64 = 0
+        var silentBlocks = 0
+        const limit = values.MinLong(i64.From(48000 * 60 * 60 * 4), probe.Duration() * 48000 / Second())
+        while start < limit {
+            const done = reader.Read(start, block, buf) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            var any = false
+            for k in range(0, 50, 1) {
+                var peak = 0.0
+                for i in range(k * 480, (k + 1) * 480, 1) {
+                    peak = values.Single(numeric.Max(peak, numeric.Max(numeric.Abs(buf.At(i * 2)), numeric.Abs(buf.At(i * 2 + 1)))))
+                }
+                valuesValue.Add(peak)
+                if peak > 0.0 {
+                    any = true
+                }
+            }
+            start = start + i64.From(block)
+            silentBlocks = 0 if any else silentBlocks + 1
+            if silentBlocks > 2 && MediaCacheReaderDone(reader) break
+        }
+        if !failure2.IsNone() break
+        reader.Close()
+        p.SetValues(samples.NewSingles(valuesValue.Size()))
+        for i in range(0, valuesValue.Size(), 1) {
+            p.Values().Set(i, valuesValue.At(i))
+        }
+        discard values.MakeDirectories(MediaCacheDir("peaks"))
+        const bytes = values.NewOctets(p.Values().Size() * 4)
+        unported("engine_media_cache:128", "function GLib.Memory.copy")
+        const done = values.WriteFile(file, bytes) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        return p
+    }
+    match failure2 {
+        Some(e): {
+            values.Warn("peaks " + uri + ": " + e.Message)
+            return NoPeaks()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn MediaCacheReaderDone(r AudioReader) bool {
+    return r.AtEnd()
+}
+
+fn MediaCacheComputeThumb(uri String, time i64) drawing.Picture {
+    const file = values.JoinPath([MediaCacheDir("thumbs"), MediaCacheStamp(uri) + "-" + format.I64(time / 1000000000) + ".png"])
+    var failure Option<values.Fault> = .None
+    while true {
+        if values.FileExists(file) {
+            const got = drawing.OpenPicture(file) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Clone()
+        }
+        const got = Probe(uri) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const m = got.Clone()
+        if !m.HasVideo() return drawing.NoPicture()
+        const h = 72
+        const w = numeric.MaxInt(2, values.IntOfF64(f64.From(h) * f64.From(m.Width()) / f64.From(numeric.MaxInt(1, m.Height())))) & (~1)
+        var img = rasters.NoFloatImage()
+        if m.Still() return unported("engine_media_cache:151", "new Gdk.Pixbuf (Gdk.Pixbuf.from_file_at_scale)")
+        const reader = NewVideoReader(uri, w, h, false)
+        const got2 = reader.FrameAt(values.MinLong(time, values.MaxLong(0, m.Duration() - 50000000))) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const f = got2.Clone()
+        reader.Close()
+        if f.IsNull() return drawing.NoPicture()
+        img = ColorPipelineToWorking(f, "sdr", "rec709", "rec709")
+        discard values.MakeDirectories(MediaCacheDir("thumbs"))
+        const done = Png(img, file, false, "sdr") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got3 = drawing.OpenPicture(file) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return got3.Clone()
+    }
+    match failure {
+        Some(e): {
+            values.Warn("thumb " + uri + ": " + e.Message)
+            return drawing.NoPicture()
+        }
+        None: {}
+    }
+    panic("not reached")
+}

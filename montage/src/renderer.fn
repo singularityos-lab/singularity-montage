@@ -1,0 +1,637 @@
+package montage
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.values
+import std.format
+import std.text as strings
+
+struct rendererData {
+    project Project
+    seq Sequence
+    scale f64
+    width i32
+    height i32
+    proxies bool
+    burnSubtitles bool
+    showDisabledOverlay bool
+    working String
+    fx FxState
+    cache FrameCache
+    readers cells.Map<String, VideoReader>
+    readerUsed cells.Map<String, i64>
+    nested cells.Map<String, Renderer>
+    compositions cells.Map<String, Composition>
+    compositionStamps cells.Map<String, String>
+    stills cells.Map<String, rasters.FloatImage>
+    counter i64
+    maxReaders i32
+    errors cells.List<String>
+}
+
+struct Renderer implements cells.Handle<Renderer> {
+    cell cells.Cell<rendererData>
+
+    fn Clone(self) Renderer { Renderer { cell = self.cell.Clone() } }
+
+    fn Same(self, other Renderer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Project(self) Project { cells.Read(self.cell, fn(data rendererData) Project { data.project.Clone() }) }
+
+    fn SetProject(self, value Project) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Seq(self) Sequence { cells.Read(self.cell, fn(data rendererData) Sequence { data.seq.Clone() }) }
+
+    fn SetSeq(self, value Sequence) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.seq = value.Clone() }) }
+
+    fn Scale(self) f64 { cells.Read(self.cell, fn(data rendererData) f64 { data.scale }) }
+
+    fn SetScale(self, value f64) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.scale = value }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data rendererData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data rendererData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.height = value }) }
+
+    fn Proxies(self) bool { cells.Read(self.cell, fn(data rendererData) bool { data.proxies }) }
+
+    fn SetProxies(self, value bool) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.proxies = value }) }
+
+    fn BurnSubtitles(self) bool { cells.Read(self.cell, fn(data rendererData) bool { data.burnSubtitles }) }
+
+    fn SetBurnSubtitles(self, value bool) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.burnSubtitles = value }) }
+
+    fn ShowDisabledOverlay(self) bool { cells.Read(self.cell, fn(data rendererData) bool { data.showDisabledOverlay }) }
+
+    fn SetShowDisabledOverlay(self, value bool) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.showDisabledOverlay = value }) }
+
+    fn Working(self) String { cells.Read(self.cell, fn(data rendererData) String { strings.Copy(data.working) }) }
+
+    fn SetWorking(self, value String) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.working = strings.Copy(value) }) }
+
+    fn Fx(self) FxState { cells.Read(self.cell, fn(data rendererData) FxState { data.fx.Clone() }) }
+
+    fn SetFx(self, value FxState) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.fx = value.Clone() }) }
+
+    fn Cache(self) FrameCache { cells.Read(self.cell, fn(data rendererData) FrameCache { data.cache.Clone() }) }
+
+    fn SetCache(self, value FrameCache) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.cache = value.Clone() }) }
+
+    fn Readers(self) cells.Map<String, VideoReader> { cells.Read(self.cell, fn(data rendererData) cells.Map<String, VideoReader> { data.readers.Clone() }) }
+
+    fn SetReaders(self, value cells.Map<String, VideoReader>) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.readers = value.Clone() }) }
+
+    fn ReaderUsed(self) cells.Map<String, i64> { cells.Read(self.cell, fn(data rendererData) cells.Map<String, i64> { data.readerUsed.Clone() }) }
+
+    fn SetReaderUsed(self, value cells.Map<String, i64>) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.readerUsed = value.Clone() }) }
+
+    fn Nested(self) cells.Map<String, Renderer> { cells.Read(self.cell, fn(data rendererData) cells.Map<String, Renderer> { data.nested.Clone() }) }
+
+    fn SetNested(self, value cells.Map<String, Renderer>) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.nested = value.Clone() }) }
+
+    fn Compositions(self) cells.Map<String, Composition> { cells.Read(self.cell, fn(data rendererData) cells.Map<String, Composition> { data.compositions.Clone() }) }
+
+    fn SetCompositions(self, value cells.Map<String, Composition>) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.compositions = value.Clone() }) }
+
+    fn CompositionStamps(self) cells.Map<String, String> { cells.Read(self.cell, fn(data rendererData) cells.Map<String, String> { data.compositionStamps.Clone() }) }
+
+    fn SetCompositionStamps(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.compositionStamps = value.Clone() }) }
+
+    fn Stills(self) cells.Map<String, rasters.FloatImage> { cells.Read(self.cell, fn(data rendererData) cells.Map<String, rasters.FloatImage> { data.stills.Clone() }) }
+
+    fn SetStills(self, value cells.Map<String, rasters.FloatImage>) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.stills = value.Clone() }) }
+
+    fn Counter(self) i64 { cells.Read(self.cell, fn(data rendererData) i64 { data.counter }) }
+
+    fn SetCounter(self, value i64) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.counter = value }) }
+
+    fn MaxReaders(self) i32 { cells.Read(self.cell, fn(data rendererData) i32 { data.maxReaders }) }
+
+    fn SetMaxReaders(self, value i32) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.maxReaders = value }) }
+
+    fn Errors(self) cells.List<String> { cells.Read(self.cell, fn(data rendererData) cells.List<String> { data.errors.Clone() }) }
+
+    fn SetErrors(self, value cells.List<String>) void { self.cell.Edit(fn(&data rendererData) void capture(value) { data.errors = value.Clone() }) }
+
+    fn Close(self) void {
+        for r in self.Readers().Values().Items() {
+            r.Close()
+        }
+        self.Readers().Clear()
+        for n in self.Nested().Values().Items() {
+            n.Close()
+        }
+        self.Nested().Clear()
+    }
+
+    fn Signature(self, t i64) String {
+        const b = jsondoc.NewBuilder()
+        b.BeginArray()
+        b.AddIntValue(t)
+        b.AddDoubleValue(self.Scale())
+        b.AddStringValue(self.Seq().ColorSpace())
+        b.AddBooleanValue(self.Proxies())
+        b.AddBooleanValue(self.BurnSubtitles())
+        for track in self.Seq().Tracks().Items() {
+            if track.Kind() == TrackKind.Audio continue
+            if !track.Visible() continue
+            for c in self.Seq().Clips().Items() {
+                if c.Track() != track.IdValue() continue
+                var active = t >= c.Position() && t < c.End()
+                for tr in self.Seq().Transitions().Items() {
+                    if tr.FromClip() != c.IdValue() && tr.ToClip() != c.IdValue() continue
+                    var start i64 = 0
+                    var end i64 = 0
+                    if self.TransitionSpan(tr, &start, &end) && t >= start && t < end {
+                        active = true
+                        tr.Write(b)
+                    }
+                }
+                if !active continue
+                c.Write(b)
+                if c.Kind() == ClipKind.Media || c.Kind() == ClipKind.Multicam {
+                    const m = self.Project().FindMedia(c.Media())
+                    if !m.IsNull() {
+                        m.Write(b)
+                        if strings.EndsWith(m.Uri(), ".keyframe") {
+                            b.AddStringValue(self.Stamp(m.Uri()))
+                        }
+                    }
+                }
+                if c.Kind() == ClipKind.Sequence {
+                    const n = self.Project().FindSequence(c.Sequence())
+                    if !n.IsNull() {
+                        b.AddStringValue(self.NestedRenderer(n).Signature(c.SourceTime(t)))
+                    }
+                }
+                if c.Kind() == ClipKind.Composition {
+                    b.AddStringValue(self.Stamp(c.Composition()))
+                }
+            }
+        }
+        b.EndArray()
+        return platform.ComputeForText(platform.ChecksumType.Sha1, JsWrite(b.GetRoot(), false))
+    }
+
+    fn Stamp(self, uri String) String {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.QueryInfo(platform.FileForUri(uri), true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const info = got.Clone()
+            return format.U64(info.GetAttributeUint64("time::modified")) + "." + format.U32(info.GetAttributeUint32("time::modified-usec")) + "." + format.I64(info.GetSize())
+        }
+        match failure {
+            Some(e): {
+                return "missing"
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn TransitionSpan(self, tr Transition, &start i64, &end i64) bool {
+        end = 0
+        start = (end + 0)
+        const a = self.Seq().Clip(tr.FromClip()) if tr.FromClip() != "" else NoClip()
+        const b = self.Seq().Clip(tr.ToClip()) if tr.ToClip() != "" else NoClip()
+        if a.IsNull() && b.IsNull() return false
+        const cut i64 = a.End() if !a.IsNull() else b.Position()
+        if !a.IsNull() && !b.IsNull() && a.End() != b.Position() return false
+        start = tr.StartAt(cut)
+        end = start + tr.Duration()
+        if a.IsNull() {
+            start = values.MaxLong(start, cut)
+        }
+        if b.IsNull() {
+            end = values.MinLong(end, cut)
+        }
+        return end > start
+    }
+
+    fn Render(self, t i64) rasters.FloatImage {
+        if !self.Cache().IsNull() {
+            const key = self.Signature(t)
+            const hit = self.Cache().Lookup(key, self.Width(), self.Height())
+            if !hit.IsNull() return hit
+            const img = self.RenderUncached(t)
+            self.Cache().Store(key, img, false)
+            return img
+        }
+        return self.RenderUncached(t)
+    }
+
+    fn RenderUncached(self, t i64) rasters.FloatImage {
+        self.SetCounter(self.Counter() + 1)
+        const canvas = rasters.NewFloatImage(self.Width(), self.Height())
+        for track in self.Seq().Tracks().Items() {
+            if track.Kind() != TrackKind.Video || !track.Visible() continue
+            self.RenderTrack(canvas, track, t)
+        }
+        if self.BurnSubtitles() {
+            for track2 in self.Seq().Tracks().Items() {
+                if track2.Kind() != TrackKind.Subtitle || !track2.Visible() continue
+                const c = self.Seq().ClipAt(track2.IdValue(), t)
+                if !c.IsNull() && c.Enabled() {
+                    const layer = SubtitlesRender(c, self.Width(), self.Height(), self.Scale())
+                    Over(canvas, layer, 1.0)
+                }
+            }
+        }
+        self.PruneReaders()
+        return canvas
+    }
+
+    fn RenderTrack(self, canvas rasters.FloatImage, track Track, t i64) void {
+        for tr in self.Seq().Transitions().Items() {
+            if tr.Track() != track.IdValue() continue
+            var start i64 = 0
+            var end i64 = 0
+            if !self.TransitionSpan(tr, &start, &end) || t < start || t >= end continue
+            const a = self.Seq().Clip(tr.FromClip()) if tr.FromClip() != "" else NoClip()
+            const b = self.Seq().Clip(tr.ToClip()) if tr.ToClip() != "" else NoClip()
+            const progress = values.Single(values.RealOfI64(t - start) / values.RealOfI64(end - start))
+            if !a.IsNull() && a.Kind() == ClipKind.Adjustment || !b.IsNull() && b.Kind() == ClipKind.Adjustment break
+            const la = self.PlacedLayer(a, t) if !a.IsNull() && a.Enabled() else rasters.NoFloatImage()
+            const lb = self.PlacedLayer(b, t) if !b.IsNull() && b.Enabled() else rasters.NoFloatImage()
+            if la.IsNull() && lb.IsNull() return
+            const mixed = TransitionPicture(la, lb, tr, progress)
+            Over(canvas, mixed, 1.0)
+            return
+        }
+        const c = self.Seq().ClipAt(track.IdValue(), t)
+        if c.IsNull() || !c.Enabled() return
+        if c.Kind() == ClipKind.Adjustment {
+            self.ApplyAdjustment(canvas, c, t)
+            return
+        }
+        const layer = self.ClipLayer(c, t)
+        if layer.IsNull() return
+        const p = PlacementOf(c, c.KeyTime(t), self.Scale())
+        Place(canvas, layer, p, rasters.BlendModeFromKey(c.Blend()))
+    }
+
+    fn PlacedLayer(self, c Clip, t i64) rasters.FloatImage {
+        const layer = self.ClipLayer(c, t)
+        if layer.IsNull() return rasters.NoFloatImage()
+        const full = rasters.NewFloatImage(self.Width(), self.Height())
+        const p = PlacementOf(c, c.KeyTime(t), self.Scale())
+        Place(full, layer, p, rasters.BlendMode.Normal)
+        return full
+    }
+
+    fn ApplyAdjustment(self, canvas rasters.FloatImage, c Clip, t i64) void {
+        const copy = canvas.Copy()
+        const ctx = self.Context(c, t)
+        for e in c.Effects().Items() {
+            Apply(e, copy, ctx)
+        }
+        const opacity = values.Single(c.Params().GetValue("opacity", c.KeyTime(t), 100.0) / 100.0)
+        const n = values.IntOfU64(canvas.PixelCount())
+        const canvas2 = canvas.Clone()
+        const copy2 = copy.Clone()
+        rasters.Range(n, rasters.NewRangeFunc(fn(a i32, b i32) void capture($canvas2, $copy2, opacity) {
+            for p in range(a, b, 1) {
+                const i = values.MulU64(values.UlongOfI32(p), 4)
+                const alpha = canvas2.Data().At(values.IntOfU64(values.AddU64(i, 3)))
+                for k in range(0, 3, 1) {
+                    canvas2.Data().Set(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k))), values.Single(canvas2.Data().At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k)))) + values.Single(values.Single(copy2.Data().At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k)))) - canvas2.Data().At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k))))) * opacity)))
+                }
+                canvas2.Data().Set(values.IntOfU64(values.AddU64(i, 3)), alpha)
+            }
+        }), 4096)
+    }
+
+    fn Context(self, c Clip, t i64) FxContext {
+        const ctx = NewFxContext(self.Fx())
+        ctx.SetKeyTime(c.KeyTime(t))
+        ctx.SetSourceTime(self.SourceTime(c, t))
+        ctx.SetScale(self.Scale())
+        return ctx
+    }
+
+    fn SourceTime(self, c Clip, t i64) i64 {
+        if t >= c.Position() && t < c.End() return c.SourceTime(t)
+        var speed = c.Params().GetValue("speed", c.InPoint(), 100.0) / 100.0
+        if c.Reverse() {
+            speed = -speed
+        }
+        const baseTime i64 = c.SourceTime(c.Position()) if t < c.Position() else c.SourceTime(c.End() - 1)
+        const off i64 = t - c.Position() if t < c.Position() else t - (c.End() - 1)
+        const src = baseTime + values.LongOfF64(values.RealOfI64(off) * speed)
+        const len = self.Project().MediaLength(c)
+        return values.ClampI64(src, 0, values.MaxLong(0, len - 1))
+    }
+
+    fn FitSize(self, mw i32, mh i32, &w i32, &h i32) void {
+        const s = numeric.Min(f64.From(self.Width()) / f64.From(numeric.MaxInt(1, mw)), f64.From(self.Height()) / f64.From(numeric.MaxInt(1, mh)))
+        w = numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(mw) * s)) & (~1))
+        h = numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(mh) * s)) & (~1))
+    }
+
+    fn LayerSize(self, c Clip, mw i32, mh i32, &w i32, &h i32) void {
+        const fit = c.Params().Text("fit", "fit")
+        if fit == "none" {
+            w = numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(mw) * self.Scale())) & (~1))
+            h = numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(mh) * self.Scale())) & (~1))
+        } else {
+            if fit == "fill" {
+                const s = numeric.Max(f64.From(self.Width()) / f64.From(numeric.MaxInt(1, mw)), f64.From(self.Height()) / f64.From(numeric.MaxInt(1, mh)))
+                w = numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(mw) * s)) & (~1))
+                h = numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(mh) * s)) & (~1))
+            } else {
+                self.FitSize(mw, mh, &w, &h)
+            }
+        }
+    }
+
+    fn ClipLayer(self, c Clip, t i64) rasters.FloatImage {
+        var img = rasters.NoFloatImage()
+        const src = self.SourceTime(c, t)
+        const local = t - c.Position()
+        const subject = c.Kind()
+        match subject {
+            Media: {
+                const m = self.Project().FindMedia(c.Media())
+                if m.IsNull() || !m.HasVideo() return rasters.NoFloatImage()
+                img = self.MediaFrame(c, m, src, "")
+            }
+            Multicam: {
+                const m = self.Project().FindMedia(c.Media())
+                if m.IsNull() || m.Angles().Size() == 0 return rasters.NoFloatImage()
+                const angle = numeric.ClampInt(c.AngleAt(t - c.Position()), 0, m.Angles().Size() - 1)
+                const a = m.Angles().At(angle)
+                const am = self.Project().FindMedia(a.MediaId())
+                if am.IsNull() || !am.HasVideo() return rasters.NoFloatImage()
+                const asrc = src - a.Offset()
+                if asrc < 0 || !am.Still() && asrc >= am.Duration() return rasters.NoFloatImage()
+                img = self.MediaFrame(c, am, asrc, "angle" + format.I32(angle))
+            }
+            Title: {
+                if c.Title().IsNull() return rasters.NoFloatImage()
+                img = TitlesRender(c.Title(), self.Width(), self.Height(), self.Scale(), local, c.Duration())
+            }
+            Color: {
+                var r = 0.0
+                var g = 0.0
+                var b = 0.0
+                var a = 0.0
+                ParseColor(c.Color(), &r, &g, &b, &a)
+                img = rasters.NewFloatImageFilled(self.Width(), self.Height(), Decode(r), Decode(g), Decode(b), a)
+            }
+            Sequence: {
+                const n = self.Project().FindSequence(c.Sequence())
+                if n.IsNull() || n.Same(self.Seq()) return rasters.NoFloatImage()
+                const r = self.NestedRenderer(n)
+                const inner = r.Render(src)
+                var w = 0
+                var h = 0
+                self.LayerSize(c, n.Width(), n.Height(), &w, &h)
+                img = inner.Copy() if w == inner.Width() && h == inner.Height() else inner.Resized(w, h)
+            }
+            Composition: {
+                const comp = self.Composition(c.Composition())
+                if comp.IsNull() return rasters.NoFloatImage()
+                var w = 0
+                var h = 0
+                self.LayerSize(c, comp.Width(), comp.Height(), &w, &h)
+                img = comp.Render(src, w, h)
+            }
+            _: {
+                return rasters.NoFloatImage()
+            }
+        }
+        if img.IsNull() return rasters.NoFloatImage()
+        const ctx = self.Context(c, t)
+        for e in c.Effects().Items() {
+            Apply(e, img, ctx)
+        }
+        return img
+    }
+
+    fn NestedRenderer(self, n Sequence) Renderer {
+        var r = values.ValueOr<Renderer>(self.Nested().Get(n.IdValue()), NoRenderer())
+        if r.IsNull() {
+            r = NewRenderer(self.Project(), n, self.Scale(), self.Proxies())
+            r.SetBurnSubtitles(self.BurnSubtitles())
+            r.SetFx(self.Fx())
+            self.Nested().Set(n.IdValue(), r.Clone())
+        }
+        return r
+    }
+
+    fn Composition(self, uri String) Composition {
+        const s = self.Stamp(uri)
+        if cells.IsText(self.CompositionStamps().Get(uri), s) && self.Compositions().Has(uri) return values.ValueOr<Composition>(self.Compositions().Get(uri), NoComposition())
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = CompositionLoad(platform.FileForUri(uri)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const c = got.Clone()
+            self.Compositions().Set(strings.Copy(uri), c.Clone())
+            self.CompositionStamps().Set(strings.Copy(uri), strings.Copy(s))
+            return c
+        }
+        match failure {
+            Some(e): {
+                self.NoteError(e.Message)
+                return NoComposition()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn NoteError(self, message String) void {
+        if !self.Errors().Contains(message) {
+            self.Errors().Add(strings.Copy(message))
+        }
+    }
+
+    fn MediaFrame(self, c Clip, m MediaItem, src i64, variant String) rasters.FloatImage {
+        var w = 0
+        var h = 0
+        self.LayerSize(c, m.Width(), m.Height(), &w, &h)
+        var primaries = ColorPipelinePrimariesOf(m.Colorimetry(), m.Transfer())
+        const transfer = m.Transfer() if c.ColorSpace() == "auto" else ("pq" if strings.Contains(c.ColorSpace(), "pq") else ("hlg" if strings.Contains(c.ColorSpace(), "hlg") else "sdr"))
+        if c.ColorSpace() != "auto" {
+            primaries = "rec2020" if strings.StartsWith(c.ColorSpace(), "rec2020") else "rec709"
+        }
+        if m.Still() return self.Still(m, w, h, primaries)
+        const uri = m.PlaybackUri(self.Proxies())
+        var wide = transfer != "sdr" || m.Depth() > 8
+        if uri != m.Uri() {
+            wide = false
+        }
+        const overrides = c.Params().Text("keyframe-overrides", "")
+        const key = c.IdValue() + "|" + variant + "|" + uri + "|" + format.I32(w) + "x" + format.I32(h) + "|" + overrides
+        var reader = values.ValueOr<VideoReader>(self.Readers().Get(key), NoVideoReader())
+        if reader.IsNull() {
+            reader = NewVideoReader(uri, w, h, wide)
+            if overrides != "" {
+                reader.SetOverrides(.Some(strings.Copy(overrides)))
+            }
+            self.Readers().Set(strings.Copy(key), reader.Clone())
+        }
+        self.ReaderUsed().Set(strings.Copy(key), self.Counter())
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = reader.FrameAt(src) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const frame = got.Clone()
+            if frame.IsNull() return rasters.NoFloatImage()
+            const img = ColorPipelineToWorking(frame, transfer, primaries, self.Working())
+            if c.FrameBlend() && c.SpeedChanged() && !c.Reverse() && frame.Duration() > 0 {
+                const weight = values.RealOfI64(src - frame.Pts()) / values.RealOfI64(frame.Duration())
+                if weight > 0.05 && weight < 0.95 {
+                    const got2 = reader.NextAfter(frame) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const next = got2.Clone()
+                    if !next.IsNull() {
+                        const other = ColorPipelineToWorking(next, transfer, primaries, self.Working())
+                        MixWith(img, other, values.Single(weight))
+                    }
+                }
+            }
+            if self.Working() == "rec709" && transfer != "sdr" {
+                ColorPipelineToneMapSdr(img)
+            }
+            return img
+        }
+        match failure {
+            Some(e): {
+                self.NoteError(m.Name() + ": " + e.Message)
+                return rasters.NoFloatImage()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Still(self, m MediaItem, w i32, h i32, primaries String) rasters.FloatImage {
+        const key = m.Uri() + "|" + format.I32(w) + "x" + format.I32(h)
+        if self.Stills().Has(key) return values.ValueOr<rasters.FloatImage>(self.Stills().Get(key), rasters.NoFloatImage()).Copy()
+        var failure Option<values.Fault> = .None
+        while true {
+            const file = platform.FileForUri(m.Uri())
+            var pixbuf = unported("engine_renderer:368", "new Gdk.Pixbuf (Gdk.Pixbuf.from_file_at_scale)")
+            if !true {
+                pixbuf = unported("engine_renderer:369", "call Gdk.Pixbuf.add_alpha on Gdk.Pixbuf")
+            }
+            const f = NewFrame()
+            f.SetWidth(pixbuf.Width())
+            f.SetHeight(pixbuf.Height())
+            f.SetBytes(values.NewOctets(f.Width() * f.Height() * 4))
+            const px = unported("engine_renderer:374", "call Gdk.Pixbuf.get_pixels_with_length on Gdk.Pixbuf")
+            var y = 0
+            while y < f.Height() {
+                f.Bytes().Write(y * f.Width() * 4, px, y * unported("engine_renderer:375", "member Gdk.Pixbuf.rowstride of Gdk.Pixbuf"), f.Width() * 4)
+                y += 1
+            }
+            const img = ColorPipelineToWorking(f, "sdr", primaries, self.Working())
+            self.Stills().Set(strings.Copy(key), img.Clone())
+            return img.Copy()
+        }
+        match failure {
+            Some(e): {
+                self.NoteError(m.Name() + ": " + e.Message)
+                return rasters.NoFloatImage()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn PruneReaders(self) void {
+        if self.Readers().Size() <= self.MaxReaders() return
+        const keys = cells.Texts()
+        keys.AddAll(self.Readers().Keys())
+        keys.Sort(fn(a String, b String) i32 capture(self) {
+            const found = values.ValueOr<i64>(self.ReaderUsed().Get(a), 0)
+            const ua = found if !values.IsGap(found) else 0
+            const found2 = values.ValueOr<i64>(self.ReaderUsed().Get(b), 0)
+            const ub = found2 if !values.IsGap(found2) else 0
+            return -1 if ua < ub else (1 if ua > ub else 0)
+        })
+        var i = 0
+        while i < keys.Size() - self.MaxReaders() {
+            const found = values.ValueOr<i64>(self.ReaderUsed().Get(keys.At(i)), 0)
+            if (found if !values.IsGap(found) else 0) >= self.Counter() {
+                i += 1
+                continue
+            }
+            values.ValueOr<VideoReader>(self.Readers().Get(keys.At(i)), NoVideoReader()).Close()
+            discard self.Readers().Unset(keys.At(i))
+            discard self.ReaderUsed().Unset(keys.At(i))
+            i += 1
+        }
+    }
+
+    fn RenderRgba8(self, t i64) values.Octets {
+        const img = self.Render(t)
+        return ColorPipelineEncodeRgba8(img, true)
+    }
+}
+
+fn NoRenderer() Renderer { Renderer { cell = cells.NullCell<rendererData>() } }
+
+fn rendererFields() rendererData {
+
+    rendererData {
+        project = NoProject()
+        seq = NoSequence()
+        scale = 0.0
+        width = 0
+        height = 0
+        proxies = false
+        burnSubtitles = true
+        showDisabledOverlay = false
+        working = ""
+        fx = NewFxState()
+        cache = NoFrameCache()
+        readers = cells.TextMap<VideoReader>(fn(value VideoReader) VideoReader { value.Clone() })
+        readerUsed = cells.TextMap<i64>(fn(value i64) i64 { value })
+        nested = cells.TextMap<Renderer>(fn(value Renderer) Renderer { value.Clone() })
+        compositions = cells.TextMap<Composition>(fn(value Composition) Composition { value.Clone() })
+        compositionStamps = cells.TextTable()
+        stills = cells.TextMap<rasters.FloatImage>(fn(value rasters.FloatImage) rasters.FloatImage { value.Clone() })
+        counter = 0
+        maxReaders = 10
+        errors = cells.Texts()
+    }
+}
+
+fn freshRenderer() Renderer {
+
+    Renderer { cell = cells.NewCell(rendererFields()) }
+}
+
+fn NewRenderer(project Project, seq Sequence, scale f64, proxies bool) Renderer {
+    const made = freshRenderer()
+    made.SetProject(project.Clone())
+    made.SetSeq(seq.Clone())
+    made.SetScale(scale)
+    made.SetProxies(proxies)
+    made.SetWidth(numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(seq.Width()) * scale)) & (~1)))
+    made.SetHeight(numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(seq.Height()) * scale)) & (~1)))
+    made.SetWorking(ColorPipelineWorkingOf(seq.ColorSpace()))
+    made
+}

@@ -1,0 +1,556 @@
+package main
+
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.keyframes
+import montage
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct testScriptData {
+    win MontageWindow
+    lines cells.List<String>
+    index i32
+}
+
+struct TestScript implements cells.Handle<TestScript> {
+    cell cells.Cell<testScriptData>
+
+    fn Clone(self) TestScript { TestScript { cell = self.cell.Clone() } }
+
+    fn Same(self, other TestScript) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Win(self) MontageWindow { cells.Read(self.cell, fn(data testScriptData) MontageWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value MontageWindow) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Lines(self) cells.List<String> { cells.Read(self.cell, fn(data testScriptData) cells.List<String> { data.lines.Clone() }) }
+
+    fn SetLines(self, value cells.List<String>) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.lines = value.Clone() }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data testScriptData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.index = value }) }
+
+    fn Step(self) void {
+        while self.Index() < self.Lines().Size() {
+            const before = self.Index()
+            self.SetIndex(self.Index() + 1)
+            const line = cells.Strip(self.Lines().At(before))
+            if line == "" || strings.StartsWith(line, "#") continue
+            var wait u32 = 300
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Run(line) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                wait = got
+                values.PrintError("script: ok " + line + "\n")
+                break
+            }
+            match failure {
+                Some(e): {
+                    values.PrintError("script: FAILED " + line + ": " + e.Message + "\n")
+                }
+                None: {}
+            }
+            const owner = self.Clone()
+            discard sit.AddTimeout(0, wait, fn() bool capture($owner) {
+                owner.Step()
+                return false
+            })
+            return
+        }
+        values.PrintError("script: finished\n")
+        unported("ui_test_script:49", "function GLib.Object.unref")
+    }
+
+    fn ClipBy(self, spec String) montage.Clip {
+        if spec == "sel" return self.Win().Ctl().Primary()
+        const seq = self.Win().Ctl().Seq()
+        const list = cells.Handles<montage.Clip>()
+        list.AddAll(seq.Clips())
+        list.Sort(fn(a montage.Clip, b montage.Clip) i32 capture(seq) {
+            const ta = seq.TrackIndex(a.Track())
+            const tb = seq.TrackIndex(b.Track())
+            if ta != tb return ta - tb
+            return -1 if a.Position() < b.Position() else (1 if a.Position() > b.Position() else 0)
+        })
+        const i = numeric.ParseInt(spec)
+        return list.At(i) if i >= 0 && i < list.Size() else montage.NoClip()
+    }
+
+    fn Shot(self, name String) Result<bool, values.Fault> {
+        const dir = cells.Or(values.EnvironmentText("MONTAGE_SHOTS"), values.TemporaryDirectory())
+        const paintable = sit.NewWidgetPaintable(self.Win().base().Window)
+        const w = self.Win().base().Window.GetWidth()
+        const h = self.Win().base().Window.GetHeight()
+        const snapshot = sit.NewSnapshot()
+        unported("ui_test_script:93", "call Sit.Paintable.snapshot on Sit.WidgetPaintable")
+        const node = unported("ui_test_script:94", "call Sit.Snapshot.free_to_node on Sit.Snapshot")
+        if node.IsNone() {
+            unported("ui_test_script:96", "function GLib.Process.spawn_command_line_sync")
+            return .Ok(true)
+        }
+        const renderer = values.Must(self.Win().base().Window.GetNative()).GetRenderer()
+        const texture = values.Must(values.Must(renderer).RenderTexture(values.Must(node), .Some(sit.WidgetBounds { X = 0.0 Y = 0.0 Width = f64.From(w) Height = f64.From(h) })))
+        discard texture.SaveToPng(values.JoinPath([strings.Copy(dir), name + ".png"]))
+        .Ok(true)
+    }
+
+    fn Run(self, line String) Result<u32, values.Fault> {
+        const p = cells.Split(line, " ", 2)
+        const cmd = p.At(0)
+        const arg = cells.Strip(p.At(1)) if p.Size() > 1 else ""
+        const ctl = self.Win().Ctl()
+        if cmd == "wait" return .Ok(values.UintOfI32(numeric.ParseInt(arg)))
+        if cmd == "action" {
+            const parts = cells.Split(arg, " ", 2)
+            const group = values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction(parts.At(0))
+            if group.IsNone() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no action " + parts.At(0)))
+            }
+            values.Must(group).Activate(appcore.PlainVariant(appcore.VariantString(parts.At(1)) if parts.Size() > 1 else appcore.NoVariant()))
+            return .Ok(500)
+        }
+        if cmd == "new" {
+            self.Win().NewProject()
+            return .Ok(400)
+        }
+        if cmd == "import" {
+            const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+            for f in cells.Split(arg, "|", 0).Items() {
+                if cells.Strip(f) != "" {
+                    files.Add(platform.FileForPath(cells.Strip(f)))
+                }
+            }
+            if self.Win().Pages().GetVisibleChildName() != "workspace" {
+                self.Win().NewProject()
+            }
+            const owner = self.Clone()
+            const files2 = files.Clone()
+            fibers.Start(fn() void capture($owner, $files2) {
+                discard ImportFiles(owner.Win(), files2, .None)
+            })
+            return .Ok(2500)
+        }
+        if cmd == "open" {
+            self.Win().OpenFile(platform.FileForPath(arg))
+            return .Ok(1500)
+        }
+        if cmd == "save" {
+            const done = self.Win().Session().Save(platform.FileForPath(arg)) else fault { return .Err(fault) }
+            discard done
+            self.Win().UpdateTitle()
+            return .Ok(500)
+        }
+        if cmd == "select" {
+            ctl.Select(self.ClipBy(arg), false)
+            return .Ok(400)
+        }
+        if cmd == "place" {
+            const parts = cells.Split(arg, "|", 0)
+            var m = montage.NoMediaItem()
+            for item in ctl.Project().Media().Items() {
+                if item.Name() == parts.At(0) {
+                    m = item.Clone()
+                }
+            }
+            if m.IsNull() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no media"))
+            }
+            var tracks = ctl.Seq().TracksOf(montage.TrackKind.Video)
+            const ti = numeric.ParseInt(parts.At(1))
+            while tracks.Size() <= ti {
+                tracks = ctl.Seq().TracksOf(montage.TrackKind.Video) if !ctl.Edits().AddTrack(montage.TrackKind.Video).IsNull() else tracks.Clone()
+            }
+            const clips = ctl.Edits().MakeMediaClips(m, 0, values.LongOfF64(values.ParseReal(parts.At(3)) * values.RealOfI64(montage.Second())), .Some(tracks.At(ti).IdValue()), .None)
+            const done = ctl.Edits().Place(clips, values.LongOfF64(values.ParseReal(parts.At(2)) * values.RealOfI64(montage.Second())), false) else fault { return .Err(fault) }
+            discard done
+            ctl.Select(clips.At(0), false)
+            return .Ok(500)
+        }
+        if cmd == "select-clip-of" {
+            for c in ctl.Seq().Clips().Items() {
+                const m = ctl.Project().FindMedia(c.Media())
+                if !m.IsNull() && m.Name() == arg {
+                    ctl.Select(c, false)
+                    break
+                }
+            }
+            return .Ok(500)
+        }
+        if cmd == "click-label" {
+            for t in unported("ui_test_script:163", "function Sit.Window.list_toplevels").Items() {
+                const b = TestScriptFindButton(t.AsWidget(), arg)
+                if !b.IsNone() {
+                    values.Must(b).Click()
+                    return .Ok(500)
+                }
+            }
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no button " + arg))
+        }
+        if cmd == "trim-preview" {
+            const parts = cells.Split(arg, " ", 0)
+            TrimPreviewShow(self.Win(), values.LongOfF64(values.ParseReal(parts.At(0)) * values.RealOfI64(montage.Second())), values.LongOfF64(values.ParseReal(parts.At(1)) * values.RealOfI64(montage.Second())))
+            return .Ok(1500)
+        }
+        if cmd == "angle" {
+            const c = ctl.Primary()
+            if c.IsNull() || c.Kind() != montage.ClipKind.Multicam {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no multicam"))
+            }
+            Cut(ctl, c, ctl.Playhead(), numeric.ParseInt(arg))
+            return .Ok(400)
+        }
+        if cmd == "media-label" {
+            const parts = cells.Split(arg, "|", 0)
+            for m in ctl.Project().Media().Items() {
+                if m.Name() == parts.At(0) {
+                    ctl.Project().Checkpoint("label")
+                    m.SetLabel(numeric.ParseInt(parts.At(1)))
+                    ctl.Project().Commit()
+                }
+            }
+            return .Ok(400)
+        }
+        if cmd == "new-bin" {
+            ctl.Project().Checkpoint("bin")
+            ctl.Project().Bins().Add(montage.NewBin(arg))
+            ctl.Project().Commit()
+            return .Ok(400)
+        }
+        if cmd == "maximize" {
+            self.Win().base().Window.Maximize()
+            return .Ok(1500)
+        }
+        if cmd == "present" {
+            self.Win().base().Present()
+            return .Ok(800)
+        }
+        if cmd == "select-add" {
+            ctl.Select(self.ClipBy(arg), true)
+            return .Ok(300)
+        }
+        if cmd == "select-media" {
+            for m in ctl.Project().Media().Items() {
+                if m.Name() == arg {
+                    ctl.ShowSource(m)
+                    self.Win().Inspector().ShowMedia(m)
+                }
+            }
+            return .Ok(600)
+        }
+        if cmd == "seek" {
+            ctl.Seek(values.LongOfF64(values.ParseReal(arg) * values.RealOfI64(montage.Second())))
+            return .Ok(700)
+        }
+        if cmd == "play" {
+            ctl.Program().Play(1.0)
+            return .Ok(values.UintOfF64(values.ParseReal(arg) * 1000.0))
+        }
+        if cmd == "pause" {
+            ctl.Program().Pause()
+            return .Ok(400)
+        }
+        if cmd == "tool" {
+            values.Must(values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction("tool")).Activate(.Some(appcore.VariantString(arg)))
+            return .Ok(200)
+        }
+        if cmd == "workspace" {
+            values.Must(values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction("workspace")).Activate(.Some(appcore.VariantString(arg)))
+            return .Ok(800)
+        }
+        if cmd == "zoom-fit" {
+            self.Win().Timeline().ZoomFit()
+            return .Ok(300)
+        }
+        if cmd == "trim" {
+            const parts = cells.Split(arg, " ", 0)
+            const c = self.ClipBy(parts.At(0))
+            if c.IsNull() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no clip"))
+            }
+            var mode = montage.TrimMode.Normal
+            const subject = parts.At(2)
+            if subject == "ripple" {
+                mode = montage.TrimMode.Ripple
+            }
+            if subject == "roll" {
+                mode = montage.TrimMode.Roll
+            }
+            if subject == "slip" {
+                mode = montage.TrimMode.Slip
+            }
+            if subject == "slide" {
+                mode = montage.TrimMode.Slide
+            }
+            const got = ctl.Edits().Trim(c.IdValue(), parts.At(1) == "head", values.LongOfF64(values.ParseReal(parts.At(3)) * values.RealOfI64(montage.Second())), mode, true) else fault { return .Err(fault) }
+            return .Ok(500)
+        }
+        if cmd == "param" {
+            const parts = cells.Split(arg, " ", 0)
+            const c = self.ClipBy(parts.At(0))
+            ctl.Project().Checkpoint("param")
+            c.Params().Ensure(parts.At(1), 0.0).SetValue(values.ParseReal(parts.At(2)))
+            ctl.Project().Commit()
+            return .Ok(500)
+        }
+        if cmd == "key" {
+            const parts = cells.Split(arg, " ", 0)
+            const c = self.ClipBy(parts.At(0))
+            ctl.Project().Checkpoint("key")
+            c.Params().Ensure(parts.At(1), 0.0).SetKey(values.LongOfF64(values.ParseReal(parts.At(2)) * values.RealOfI64(montage.Second())) + c.InPoint(), values.ParseReal(parts.At(3)), keyframes.Interpolation.Linear)
+            ctl.Project().Commit()
+            return .Ok(400)
+        }
+        if cmd == "effect" {
+            const parts = cells.Split(arg, " ", 0)
+            const c = self.ClipBy(parts.At(0))
+            ctl.Project().Checkpoint("effect")
+            const e = montage.CatalogFind(parts.At(1)).Create()
+            var i = 2
+            while i + 1 < parts.Size() {
+                if e.Params().Values().Has(parts.At(i)) {
+                    values.ValueOr<keyframes.AnimatedValue>(e.Params().Values().Get(parts.At(i)), keyframes.NoAnimatedValue()).SetValue(values.ParseReal(parts.At(i + 1)))
+                } else {
+                    e.Params().Texts().Set(parts.At(i), parts.At(i + 1))
+                }
+                i += 2
+            }
+            c.Effects().Add(e.Clone())
+            ctl.Project().Commit()
+            ctl.Select(c, false)
+            return .Ok(600)
+        }
+        if cmd == "transition" {
+            const parts = cells.Split(arg, " ", 0)
+            const c = self.ClipBy(parts.At(0))
+            const got = ctl.Edits().AddTransition(c.IdValue(), parts.At(1) == "end", parts.At(2), values.LongOfF64(values.ParseReal(parts.At(3)) * values.RealOfI64(montage.Second())), 0) else fault { return .Err(fault) }
+            return .Ok(500)
+        }
+        if cmd == "role" {
+            const parts = cells.Split(arg, " ", 0)
+            const c = self.ClipBy(parts.At(0))
+            ctl.Project().Checkpoint("role")
+            c.SetRole(parts.At(1))
+            ctl.Project().Commit()
+            return .Ok(200)
+        }
+        if cmd == "title-field" {
+            const parts = cells.Split(arg, " ", 3)
+            const c = self.ClipBy(parts.At(0))
+            ctl.Project().Checkpoint("title")
+            c.Title().Fields().Set(parts.At(1), parts.At(2))
+            ctl.Project().Commit()
+            ctl.Select(c, false)
+            return .Ok(500)
+        }
+        if cmd == "template" {
+            const parts = cells.Split(arg, " ", 0)
+            const c = self.ClipBy(parts.At(0))
+            for t in montage.Builtin().Items() {
+                if t.IdValue() == parts.At(1) {
+                    ctl.Project().Checkpoint("template")
+                    c.SetTitle(t.Data().Copy())
+                    c.Title().SetTemplateId(t.IdValue())
+                    ctl.Project().Commit()
+                }
+            }
+            ctl.Select(c, false)
+            return .Ok(500)
+        }
+        if cmd == "export" {
+            const parts = cells.Split(arg, " ", 0)
+            const settings = montage.NewExportSettings()
+            settings.SetPreset(montage.PresetsFind(parts.At(0)).Copy())
+            settings.SetOutput(platform.FileForPath(parts.At(1)))
+            settings.SetHardware(false)
+            var i = 2
+            while i + 1 < parts.Size() {
+                if parts.At(i) == "subtitles" {
+                    settings.SetSubtitles(parts.At(i + 1))
+                }
+                if parts.At(i) == "normalize" {
+                    settings.SetNormalize(parts.At(i + 1) == "true")
+                }
+                if parts.At(i) == "width" {
+                    settings.Preset().SetWidth(numeric.ParseInt(parts.At(i + 1)))
+                }
+                if parts.At(i) == "height" {
+                    settings.Preset().SetHeight(numeric.ParseInt(parts.At(i + 1)))
+                }
+                if parts.At(i) == "start" {
+                    settings.SetStart(values.LongOfF64(values.ParseReal(parts.At(i + 1)) * values.RealOfI64(montage.Second())))
+                }
+                if parts.At(i) == "end" {
+                    settings.SetEnd(values.LongOfF64(values.ParseReal(parts.At(i + 1)) * values.RealOfI64(montage.Second())))
+                }
+                i += 2
+            }
+            settings.SetSequenceId(.Some(ctl.Seq().IdValue()))
+            ctl.Queue().Add(montage.NewExportJob(ctl.Project().Duplicate(), settings))
+            return .Ok(500)
+        }
+        if cmd == "wait-queue" {
+            const deadline = values.MonotonicMicros() + i64.From(numeric.ParseInt(strings.Copy(arg) if arg != "" else "120")) * 1000000
+            while ctl.Queue().Pending() > 0 && values.MonotonicMicros() < deadline {
+                unported("ui_test_script:329", "call GLib.MainContext.iteration on GLib.MainContext")
+            }
+            for j in ctl.Queue().Jobs().Items() {
+                values.PrintError("script: job " + j.Title() + " " + j.State() + " " + j.EncoderUsed() + " " + j.Message() + "\n")
+            }
+            return .Ok(300)
+        }
+        if cmd == "shot" {
+            const done = self.Shot(arg) else fault { return .Err(fault) }
+            discard done
+            return .Ok(200)
+        }
+        if cmd == "dialog-shot" {
+            for t in unported("ui_test_script:337", "function Sit.Window.list_toplevels").Items() {
+                if t.Same(self.Win()) || !t.GetVisible() continue
+                const paintable = sit.NewWidgetPaintable(t)
+                const snap = sit.NewSnapshot()
+                unported("ui_test_script:341", "call Sit.Paintable.snapshot on Sit.WidgetPaintable")
+                const node = unported("ui_test_script:342", "call Sit.Snapshot.free_to_node on Sit.Snapshot")
+                if node.IsNone() continue
+                const tex = values.Must(values.Must(values.Must(t.GetNative()).GetRenderer()).RenderTexture(values.Must(node), .Some(sit.WidgetBounds { X = 0.0 Y = 0.0 Width = f64.From(t.GetWidth()) Height = f64.From(t.GetHeight()) })))
+                discard tex.SaveToPng(values.JoinPath([cells.Or(values.EnvironmentText("MONTAGE_SHOTS"), values.TemporaryDirectory()), arg + ".png"]))
+            }
+            return .Ok(200)
+        }
+        if cmd == "close-dialogs" {
+            for t in unported("ui_test_script:350", "function Sit.Window.list_toplevels").Items() {
+                if !t.Same(self.Win()) && t.GetVisible() && unported("ui_test_script:350", "type test Singularity.Widgets.AppDialog") {
+                    unported("ui_test_script:350", "cast from Sit.Window to Singularity.Widgets.AppDialog").CloseDialog()
+                }
+            }
+            return .Ok(500)
+        }
+        if cmd == "wave-exchange" {
+            values.PrintError("script: wave exchange " + cells.OrEmpty(ExchangeFile(self.Win()).GetPath()) + "\n")
+            return .Ok(50)
+        }
+        if cmd == "wave-apply" {
+            values.PrintError("script: wave applied " + format.Bool(Apply(self.Win(), ExchangeFile(self.Win()), ctl.Seq().IdValue())) + "\n")
+            return .Ok(800)
+        }
+        if cmd == "status" {
+            values.PrintError("script: status " + self.Win().Status().GetLabel() + "\n")
+            return .Ok(50)
+        }
+        if cmd == "dump" {
+            values.PrintError("script: dump clips=" + format.I32(ctl.Seq().Clips().Size()) + " tracks=" + format.I32(ctl.Seq().Tracks().Size()) + " duration=" + montage.Format(ctl.Seq().Duration(), ctl.Seq().FpsN(), ctl.Seq().FpsD()) + " sequences=" + format.I32(ctl.Project().Sequences().Size()) + " media=" + format.I32(ctl.Project().Media().Size()) + "\n")
+            return .Ok(50)
+        }
+        if cmd == "undo" {
+            ctl.Project().Undo()
+            return .Ok(400)
+        }
+        if cmd == "quit" {
+            self.Win().Session().DiscardRecovery()
+            values.Must(self.Win().base().Window.GetApplication()).Quit()
+            return .Ok(100)
+        }
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "unknown command"))
+    }
+}
+
+fn NoTestScript() TestScript { TestScript { cell = cells.NullCell<testScriptData>() } }
+
+fn testScriptFields() testScriptData {
+
+    testScriptData {
+        win = NoMontageWindow()
+        lines = cells.NullList<String>()
+        index = 0
+    }
+}
+
+fn freshTestScript() TestScript {
+
+    TestScript { cell = cells.NewCell(testScriptFields()) }
+}
+
+fn NewTestScript() TestScript {
+    const made = freshTestScript()
+    made
+}
+
+@threadlocal
+var testScriptStartedKept bool = false
+
+fn TestScriptStarted() bool { testScriptStartedKept.With(fn(value bool) bool { value }) }
+
+fn SetTestScriptStarted(fresh bool) void {
+    testScriptStartedKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn TestScriptMaybeRun(win MontageWindow) void {
+    const path = values.EnvironmentText("SINGULARITY_MONTAGE_TEST_SCRIPT")
+    if path.IsNone() || TestScriptStarted() return
+    SetTestScriptStarted(true)
+    var text Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(cells.OrEmpty(path)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(got.Text())
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("script: " + e.Message + "\n")
+            return
+        }
+        None: {}
+    }
+    const s = NewTestScript()
+    s.SetWin(win.Clone())
+    s.SetLines(cells.Split(cells.OrEmpty(text), "\n", 0))
+    unported("ui_test_script:24", "call GLib.Object.ref on x")
+    const s2 = s.Clone()
+    discard sit.AddTimeout(0, 1200, fn() bool capture($s2) {
+        s2.Step()
+        return false
+    })
+}
+
+fn TestScriptFindButton(w sit.WidgetRef, label String) Option<sit.Button> {
+    if !w.AsButton().IsNone() && w.IsVisible() {
+        const b = values.Must(w.AsButton())
+        if b.GetLabel() == label || cells.IsText(TestScriptFaceText(b.GetChild()), label) return .Some(b)
+    }
+    var c = w.GetFirstChild()
+    while !c.IsNone() {
+        const r = TestScriptFindButton(values.Must(c), label)
+        if !r.IsNone() return r
+        c = values.Must(c).GetNextSibling()
+    }
+    return .None
+}
+
+fn TestScriptFaceText(w Option<sit.WidgetRef>) Option<String> {
+    if w.IsNone() return .None
+    if !values.Must(w).AsLabel().IsNone() return .Some(values.Must(values.Must(w).AsLabel()).GetLabel())
+    var c = values.Must(w).GetFirstChild()
+    while !c.IsNone() {
+        const t = TestScriptFaceText(c)
+        if !t.IsNone() && !cells.IsText(t, "") return cells.CopyOption(t)
+        c = values.Must(c).GetNextSibling()
+    }
+    return .None
+}

@@ -1,0 +1,228 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+@threadlocal
+var mediaExtensionsKept cells.List<String> = cells.TextsOf(["mp4", "m4v", "mov", "mkv", "webm", "avi", "mts", "m2ts", "mxf", "mpg", "mpeg", "ts", "ogv", "3gp", "dv", "y4m", "wav", "bwf", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "aif", "aiff", "keyframe", "png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp", "gif", "exr", "dpx", "svg"])
+
+fn MediaExtensions() cells.List<String> { mediaExtensionsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn IsMediaName(name String) bool {
+    const lower = values.Down(name)
+    const dot = values.LastIndexOf(lower, ".", 0)
+    if dot < 0 || strings.StartsWith(name, ".") return false
+    const ext = cells.Substring(lower, dot + 1, -1)
+    for e in MediaExtensions().Items() {
+        if e == ext return true
+    }
+    return false
+}
+
+fn EnsureGst() void {
+    if !unported("engine_probe:19", "function Gst.is_initialized") {
+        var args = cells.NullList<String>()
+        unported("engine_probe:21", "function Gst.init")
+    }
+}
+
+fn Probe(uri String) Result<MediaItem, values.Fault> {
+    EnsureGst()
+    const file = platform.FileForUri(uri)
+    if !file.QueryExists() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-montage", "The file %s does not exist."), cells.Or(file.GetBasename(), uri))))
+    }
+    const discoverer = unported("engine_probe:29", "new Gst.PbUtils.Discoverer (Gst.PbUtils.Discoverer)")
+    const info = unported("engine_probe:30", "call Gst.PbUtils.Discoverer.discover_uri on Gst.PbUtils.Discoverer")
+    const result = unported("engine_probe:31", "call Gst.PbUtils.DiscovererInfo.get_result on Gst.PbUtils.DiscovererInfo")
+    if !result.Same(unported("engine_probe:32", "enum value Gst.PbUtils.DiscovererResult.OK")) {
+        const reason = i18n.TrIn("singularity-montage", "A decoder for this format is not installed.") if result.Same(unported("engine_probe:33", "enum value Gst.PbUtils.DiscovererResult.MISSING_PLUGINS")) else i18n.TrIn("singularity-montage", "The file could not be read as audio or video.")
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", cells.Or(file.GetBasename(), uri) + ": " + reason))
+    }
+    const m = NewMediaItem()
+    m.SetUri(strings.Copy(uri))
+    m.SetName(cells.Or(file.GetBasename(), uri))
+    m.SetImported(platform.DateTimeNowUtc().ToUnix())
+    m.SetDuration(unported("engine_probe:42", "cast from Gst.ClockTime to int64"))
+    const videos = unported("engine_probe:43", "call Gst.PbUtils.DiscovererInfo.get_video_streams on Gst.PbUtils.DiscovererInfo")
+    if !videos.IsNull() && unported("engine_probe:44", "call GLib.List.length on GLib.List<Gst.PbUtils.DiscovererStreamInfo>") > 0 {
+        const v = unported("engine_probe:45", "cast from Gst.PbUtils.DiscovererStreamInfo to Gst.PbUtils.DiscovererVideoInfo")
+        m.SetHasVideo(true)
+        m.SetWidth(values.IntOfU32(unported("engine_probe:47", "call Gst.PbUtils.DiscovererVideoInfo.get_width on Gst.PbUtils.DiscovererVideoInfo")))
+        m.SetHeight(values.IntOfU32(unported("engine_probe:48", "call Gst.PbUtils.DiscovererVideoInfo.get_height on Gst.PbUtils.DiscovererVideoInfo")))
+        const parN = values.IntOfU32(unported("engine_probe:49", "call Gst.PbUtils.DiscovererVideoInfo.get_par_num on Gst.PbUtils.DiscovererVideoInfo"))
+        const parD = values.IntOfU32(unported("engine_probe:49", "call Gst.PbUtils.DiscovererVideoInfo.get_par_denom on Gst.PbUtils.DiscovererVideoInfo"))
+        if parN > 0 && parD > 0 && parN != parD {
+            m.SetWidth(values.IntOfF64(numeric.Round(f64.From(m.Width()) * f64.From(parN) / f64.From(parD))))
+        }
+        m.SetFpsN(values.IntOfU32(unported("engine_probe:51", "call Gst.PbUtils.DiscovererVideoInfo.get_framerate_num on Gst.PbUtils.DiscovererVideoInfo")))
+        m.SetFpsD(values.IntOfU32(unported("engine_probe:52", "call Gst.PbUtils.DiscovererVideoInfo.get_framerate_denom on Gst.PbUtils.DiscovererVideoInfo")))
+        m.SetStill(unported("engine_probe:53", "call Gst.PbUtils.DiscovererVideoInfo.is_image on Gst.PbUtils.DiscovererVideoInfo"))
+        m.SetDepth(8)
+        if m.FpsN() <= 0 || m.FpsD() <= 0 {
+            m.SetVariableRate(!m.Still())
+            m.SetFpsN(30)
+            m.SetFpsD(1)
+        }
+        const caps = unported("engine_probe:60", "call Gst.PbUtils.DiscovererStreamInfo.get_caps on Gst.PbUtils.DiscovererVideoInfo")
+        if !caps.IsNull() && unported("engine_probe:61", "call Gst.Caps.get_size on Gst.Caps") > 0 {
+            const st Unported_Gst_Structure_ = .Some(unported("engine_probe:62", "call Gst.Caps.get_structure on Gst.Caps"))
+            const colorimetry = unported("engine_probe:63", "call Gst.Structure.get_string on Gst.Structure?")
+            if !colorimetry.IsNone() {
+                m.SetColorimetry(cells.OrEmpty(colorimetry))
+            }
+            const formatValue = unported("engine_probe:65", "call Gst.Structure.get_string on Gst.Structure?")
+            if !formatValue.IsNone() && (strings.Contains(cells.OrEmpty(formatValue), "10") || strings.Contains(cells.OrEmpty(formatValue), "12") || strings.Contains(cells.OrEmpty(formatValue), "16")) {
+                m.SetDepth(10)
+            }
+            var bitDepth = 0
+            if unported("engine_probe:68", "call Gst.Structure.get_int on Gst.Structure?") && bitDepth > 8 {
+                m.SetDepth(bitDepth)
+            }
+        }
+        m.SetTransfer(TransferOf(m.Colorimetry()))
+    }
+    const audios = unported("engine_probe:72", "call Gst.PbUtils.DiscovererInfo.get_audio_streams on Gst.PbUtils.DiscovererInfo")
+    if !audios.IsNull() && unported("engine_probe:73", "call GLib.List.length on GLib.List<Gst.PbUtils.DiscovererStreamInfo>") > 0 {
+        const a = unported("engine_probe:74", "cast from Gst.PbUtils.DiscovererStreamInfo to Gst.PbUtils.DiscovererAudioInfo")
+        m.SetHasAudio(true)
+        m.SetChannels(values.IntOfU32(unported("engine_probe:76", "call Gst.PbUtils.DiscovererAudioInfo.get_channels on Gst.PbUtils.DiscovererAudioInfo")))
+        m.SetSampleRate(values.IntOfU32(unported("engine_probe:77", "call Gst.PbUtils.DiscovererAudioInfo.get_sample_rate on Gst.PbUtils.DiscovererAudioInfo")))
+    }
+    if !m.HasVideo() && !m.HasAudio() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Fill1(i18n.TrIn("singularity-montage", "%s has no audio or video."), m.Name())))
+    }
+    if m.Still() {
+        m.SetDuration(0)
+    } else {
+        if m.Duration() <= 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Fill1(i18n.TrIn("singularity-montage", "%s has no readable duration."), m.Name())))
+        }
+    }
+    const tags = unported("engine_probe:82", "call Gst.PbUtils.DiscovererInfo.get_tags on Gst.PbUtils.DiscovererInfo")
+    if !tags.IsNull() {
+        ReadTags(m, tags)
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.QueryInfo(file, true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const finfo = got.Clone()
+        m.Metadata().Set("size", gio.FormatSize(values.UlongOfI64(finfo.GetSize())))
+        const mod = finfo.GetModificationDateTime()
+        if !mod.IsNull() {
+            m.Metadata().Set("modified", mod.ToLocal().Format("%Y-%m-%d %H:%M"))
+        }
+        break
+    }
+    if m.HasVideo() && !m.Still() {
+        m.Metadata().Set("format", format.I32(m.Width()) + "x" + format.I32(m.Height()) + " " + values.General(f64.From(m.FpsN()) / f64.From(m.FpsD()), 3) + " fps")
+    }
+    return .Ok(m)
+}
+
+fn TransferOf(colorimetry String) String {
+    if strings.Contains(colorimetry, "smpte2084") return "pq"
+    if strings.Contains(colorimetry, "arib-std-b67") return "hlg"
+    if strings.StartsWith(colorimetry, "bt2100-pq") return "pq"
+    if strings.StartsWith(colorimetry, "bt2100-hlg") return "hlg"
+    return "sdr"
+}
+
+fn ReadTags(m MediaItem, tags Unported_Gst_TagList) void {
+    var s Option<String> = .None
+    if unported("engine_probe:105", "call Gst.TagList.get_string on Gst.TagList") && !s.IsNone() {
+        m.Metadata().Set("title", cells.OrEmpty(s))
+    }
+    if unported("engine_probe:106", "call Gst.TagList.get_string on Gst.TagList") && !s.IsNone() {
+        m.Metadata().Set("artist", cells.OrEmpty(s))
+    }
+    if unported("engine_probe:107", "call Gst.TagList.get_string on Gst.TagList") && !s.IsNone() {
+        m.Metadata().Set("comment", cells.OrEmpty(s))
+    }
+    if unported("engine_probe:108", "call Gst.TagList.get_string on Gst.TagList") && !s.IsNone() {
+        m.Metadata().Set("camera", cells.OrEmpty(s))
+    }
+    if unported("engine_probe:109", "call Gst.TagList.get_string on Gst.TagList") && !s.IsNone() {
+        m.Metadata().Set("maker", cells.OrEmpty(s))
+    }
+    if unported("engine_probe:110", "call Gst.TagList.get_string on Gst.TagList") && !s.IsNone() {
+        m.Metadata().Set("video codec", cells.OrEmpty(s))
+    }
+    if unported("engine_probe:111", "call Gst.TagList.get_string on Gst.TagList") && !s.IsNone() {
+        m.Metadata().Set("audio codec", cells.OrEmpty(s))
+    }
+    if unported("engine_probe:112", "call Gst.TagList.get_string on Gst.TagList") && !s.IsNone() {
+        m.Metadata().Set("container", cells.OrEmpty(s))
+    }
+    var dt Unported_Gst_DateTime_ = .None
+    if unported("engine_probe:114", "call Gst.TagList.get_date_time on Gst.TagList") && !dt.IsNone() {
+        m.Metadata().Set("recorded", cells.OrEmpty(unported("engine_probe:114", "call Gst.DateTime.to_iso8601_string on Gst.DateTime?")))
+    }
+}
+
+fn ScanFolder(folder platform.File, depth i32) cells.List<platform.File> {
+    const result = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+    ScanInto(folder, depth, result)
+    result.Sort(fn(a platform.File, b platform.File) i32 {
+        strings.Compare(cells.Or(a.GetPath(), a.GetUri()), cells.Or(b.GetPath(), b.GetUri()))
+    })
+    return result
+}
+
+fn ScanInto(folder platform.File, depth i32, result cells.List<platform.File>) void {
+    if depth < 0 return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.EnumerateChildren(folder, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        var info = platform.NoFileInfo()
+        while true {
+            info = e.NextFile()
+            if !(!info.IsNull()) break
+            if info.GetIsHidden() continue
+            const child = folder.GetChild(info.GetName())
+            if info.GetFileType() == platform.FileKind.Directory {
+                ScanInto(child, depth - 1, result)
+            } else {
+                if info.GetFileType() == platform.FileKind.Regular && IsMediaName(info.GetName()) {
+                    result.Add(child.Clone())
+                }
+            }
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Debug("scan " + folder.GetUri() + ": " + e.Message)
+        }
+        None: {}
+    }
+}
+
+fn CameraFolders() cells.List<platform.File> {
+    const result = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+    const monitor = unported("engine_probe:142", "function GLib.VolumeMonitor.get")
+    for mount in unported("engine_probe:143", "call GLib.VolumeMonitor.get_mounts on GLib.VolumeMonitor").Items() {
+        const root = unported("engine_probe:144", "call GLib.Mount.get_root on GLib.Mount")
+        for name in cells.TextsOf(["DCIM", "PRIVATE/AVCHD", "PRIVATE/M4ROOT", "AVCHD", "MP_ROOT", "CLIP", "XDROOT", "CONTENTS"]).Items() {
+            const dir = root.ResolveRelativePath(name)
+            if dir.QueryExists() {
+                result.Add(dir.Clone())
+                break
+            }
+        }
+    }
+    return result
+}

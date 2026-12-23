@@ -1,0 +1,97 @@
+package montage
+
+import sinty.rasters
+import sinty.samples
+import sinty.values
+
+extern c fn nativeEncode(value f64) f64 as montage_encode
+extern c fn nativeDecode(value f64) f64 as montage_decode
+extern c fn nativePrimary(pixels *f32, count i32, settings *const f32) void as montage_primary
+extern c fn nativeWheels(pixels *f32, count i32, settings *const f32) void as montage_wheels
+extern c fn nativeCurves(pixels *f32, count i32, master *const f32, red *const f32, green *const f32, blue *const f32, hueSat *const f32, hueHue *const f32, lumaSat *const f32, rgb i32) void as montage_curves
+extern c fn nativeLut(pixels *f32, count i32, table *const f32, size i32, shaper *const f32, shaperSize i32, low f64, high f64, mix f64) void as montage_lut
+extern c fn nativeMatch(pixels *f32, count i32, settings *const f32) void as montage_match
+extern c fn nativeDesaturate(pixels *f32, count i32, amount f64) void as montage_desaturate
+extern c fn nativeChroma(pixels *f32, count i32, settings *const f32, keyChannel i32) void as montage_chroma
+extern c fn nativeMatte(pixels *f32, count i32) void as montage_matte
+extern c fn nativeLumaKey(pixels *f32, count i32, low f64, high f64, soft f64, invert i32) void as montage_luma_key
+extern c fn nativeMorphAlpha(pixels *f32, width i32, height i32, radius i32) void as montage_morph_alpha
+extern c fn nativeMask(pixels *f32, plane *const f32, width i32, height i32, opacity f64, invert i32, subtract i32) void as montage_mask
+extern c fn nativePlane(plane *f32, data *const u8, count i32) void as montage_plane
+extern c fn nativeRows(result *u8, source *const u8, row i32, stride i32, rows i32) void as montage_rows
+extern c fn nativeStabilize(pixels *f32, source *const f32, width i32, height i32, x f64, y f64, angle f64, zoom f64) void as montage_stabilize
+extern c fn nativeSharpen(pixels *f32, blurred *const f32, count i32, amount f64) void as montage_sharpen
+extern c fn nativeVignette(pixels *f32, width i32, height i32, amount f64, size f64, soft f64) void as montage_vignette
+extern c fn nativeMosaic(pixels *f32, width i32, height i32, block i32) void as montage_mosaic
+extern c fn nativeInvert(pixels *f32, count i32, amount f64) void as montage_invert
+extern c fn nativeBright(pixels *f32, count i32, threshold f64) void as montage_bright
+extern c fn nativeAddScaled(pixels *f32, other *const f32, count i32, amount f64) void as montage_add_scaled
+extern c fn nativePlace(canvas *f32, canvasWidth i32, canvasHeight i32, layer *const f32, layerWidth i32, layerHeight i32, placement *const f64, mode i32) void as montage_place
+extern c fn nativeMix(pixels *f32, other *const f32, count i32, amount f64, alpha i32) void as montage_mix
+extern c fn nativeTransition(result *f32, before *const f32, after *const f32, width i32, height i32, kind i32, direction i32, progress f64, soft f64, red f64, green f64, blue f64) void as montage_transition
+extern c fn nativeFromArgb(pixels *f32, data *const u8, stride i32, width i32, height i32) void as montage_from_argb
+extern c fn nativeToArgb(data *u8, stride i32, pixels *const f32, width i32, height i32) void as montage_to_argb
+extern c fn nativeFromBytes(pixels *f32, source *const u8, count i32) void as montage_from_bytes
+extern c fn nativeFromWords(pixels *f32, source *const u8, count i32, transfer i32) void as montage_from_words
+extern c fn nativeMatrix(pixels *f32, count i32, matrix *const f64) void as montage_matrix
+extern c fn nativeToneMap(pixels *f32, count i32) void as montage_tone_map
+extern c fn nativeEncodeBytes(result *u8, pixels *const f32, count i32, premultiplyBlack i32) void as montage_encode_bytes
+extern c fn nativeEncodeWords(result *u8, pixels *const f32, count i32, transfer i32) void as montage_encode_words
+extern c fn nativeAlphaWords(words *u8, pixels *const f32, count i32, rounding f64) void as montage_alpha_words
+extern c fn nativeScopes(pixels *const f32, width i32, height i32, waveform *f32, parade *f32, vector *f32, histogram *f32, scopeWidth i32, scopeHeight i32) void as montage_scopes
+extern c fn nativeColorStats(pixels *const f32, count i32, mean *f64, deviation *f64) void as montage_color_stats
+extern c fn nativeHalf(value f64) u16 as montage_half
+extern c fn nativeHalfRow(result *u8, pixels *const f32, width i32, channels *const i32) void as montage_half_rows
+
+fn whole(value bool) i32 { 1 if value else 0 }
+
+fn pixelsOf(img rasters.FloatImage) i32 { img.Width() * img.Height() }
+
+fn curveTable(lut CurveLut) *const f32 {
+    // SAFETY: a null table stands for no curve; the caller keeps the curve while the address is in use.
+    unsafe {
+        if lut.IsNull() return null<*const f32>()
+        return pointerCast<*const f32>(lut.Table().Data(0))
+    }
+}
+
+fn floatsOf(list samples.Singles) *const f32 {
+    // SAFETY: the address is only computed; the caller keeps the list while it is in use.
+    unsafe {
+        if list.IsNull() || list.IsEmpty() return null<*const f32>()
+        return pointerCast<*const f32>(list.Data(0))
+    }
+}
+
+/// The transfer curve as the native code numbers it.
+fn transferCode(transfer String) i32 {
+    if transfer == "pq" return 1
+    2 if transfer == "hlg" else 0
+}
+
+/// Sixteen bit numbers packed in memory: the channels of a deep picture.
+struct Words {
+    Octets values.Octets
+
+    fn Clone(self) Words { Words { Octets = self.Octets.Clone() } }
+
+    fn IsNull(self) bool { self.Octets.IsNull() }
+
+    fn Size(self) i32 { self.Octets.Size() / 2 }
+
+    fn At(self, index i32) u16 {
+        const low = i32.From(self.Octets.At(index * 2))
+        const high = i32.From(self.Octets.At(index * 2 + 1))
+        values.UshortOfI32(low | (high << 8))
+    }
+
+    fn Set(self, index i32, value u16) void {
+        const number = i32.From(value)
+        self.Octets.Set(index * 2, values.ByteOfI32(number & 255))
+        self.Octets.Set(index * 2 + 1, values.ByteOfI32(number >> 8))
+    }
+}
+
+fn NewWords(length i32) Words { Words { Octets = values.NewOctets(length * 2) } }
+
+fn NoWords() Words { Words { Octets = values.NoOctets() } }

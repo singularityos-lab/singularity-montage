@@ -1,0 +1,236 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sit
+import std.text as strings
+
+struct editRibbonData {
+    win MontageWindow
+    snapToggle Option<sinty.RibbonToggle>
+    linkToggle Option<sinty.RibbonToggle>
+    proxiesToggle Option<sinty.RibbonToggle>
+}
+
+struct EditRibbon implements cells.Handle<EditRibbon> {
+    native Option<sinty.ContextRibbon>
+    cell cells.Cell<editRibbonData>
+
+    fn Clone(self) EditRibbon { EditRibbon { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other EditRibbon) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ContextRibbon { values.Must(self.native) }
+
+    fn Win(self) MontageWindow { cells.Read(self.cell, fn(data editRibbonData) MontageWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value MontageWindow) void { self.cell.Edit(fn(&data editRibbonData) void capture(value) { data.win = value.Clone() }) }
+
+    fn SnapToggle(self) sinty.RibbonToggle { cells.Read(self.cell, fn(data editRibbonData) sinty.RibbonToggle { values.Must(data.snapToggle) }) }
+
+    fn SetSnapToggle(self, value sinty.RibbonToggle) void { self.cell.Edit(fn(&data editRibbonData) void capture(value) { data.snapToggle = .Some(value) }) }
+
+    fn LinkToggle(self) sinty.RibbonToggle { cells.Read(self.cell, fn(data editRibbonData) sinty.RibbonToggle { values.Must(data.linkToggle) }) }
+
+    fn SetLinkToggle(self, value sinty.RibbonToggle) void { self.cell.Edit(fn(&data editRibbonData) void capture(value) { data.linkToggle = .Some(value) }) }
+
+    fn ProxiesToggle(self) sinty.RibbonToggle { cells.Read(self.cell, fn(data editRibbonData) sinty.RibbonToggle { values.Must(data.proxiesToggle) }) }
+
+    fn SetProxiesToggle(self, value sinty.RibbonToggle) void { self.cell.Edit(fn(&data editRibbonData) void capture(value) { data.proxiesToggle = .Some(value) }) }
+
+    fn Act(self, c sinty.RibbonContext, icon String, label String, actionValue String, tooltip Option<String>, inCompact bool) sinty.RibbonButton {
+        const b = c.AddButton(icon, label, cells.OrEmpty(tooltip), actionValue, .None)
+        b.Item.SetLabelInCompact(inCompact)
+        return b
+    }
+
+    fn Menu(self, c sinty.RibbonContext, icon Option<String>, label String, items values.Grid<String>) sinty.RibbonMenu {
+        const model = sit.NewMenu()
+        var i = 0
+        while i < items.Rows() {
+            model.Append(.Some(items.At(i, 0)), .Some(items.At(i, 1)))
+            i += 1
+        }
+        const m = unported("ui_edit_ribbon:30", "AddMenu wants icon String, label String, tooltip String")
+        m.Item.SetLabelInCompact(true)
+        m.SetMenuModel(model)
+        return m
+    }
+
+    fn BuildEdit(self, c sinty.RibbonContext) void {
+        const tools = values.GridOf<String>(cells.TextsOf(["select", i18n.TrIn("singularity-montage", "Selection"), "edit-select-all-symbolic", "ripple", i18n.TrIn("singularity-montage", "Ripple Trim"), "go-last-symbolic", "roll", i18n.TrIn("singularity-montage", "Rolling Edit"), "object-flip-horizontal-symbolic", "slip", i18n.TrIn("singularity-montage", "Slip"), "view-continuous-symbolic", "slide", i18n.TrIn("singularity-montage", "Slide"), "media-playlist-shuffle-symbolic", "razor", i18n.TrIn("singularity-montage", "Razor"), "edit-cut-symbolic"]), 3)
+        var group Option<sit.ToggleButton> = .None
+        var i = 0
+        while i < tools.Rows() {
+            const id = tools.At(i, 0)
+            const name = tools.At(i, 1)
+            const t = c.AddToggle(tools.At(i, 2), name, "", "", .None)
+            t.Item.SetShortcut(cells.OrEmpty(self.Accel("win.tool::" + id)))
+            if !group.IsNone() {
+                t.Button().SetGroup(values.Must(group))
+            } else {
+                group = .Some(t.Button())
+            }
+            t.SetActive(id == "select")
+            const owner = self.Clone()
+            const id2 = strings.Copy(id)
+            const name2 = strings.Copy(name)
+            discard t.OnToggled(fn(on bool) void capture($owner, $id2, $name2) {
+                if !on return
+                owner.Win().Ctl().SetTool(strings.Copy(id2))
+                owner.Win().Say(i18n.Fill1(i18n.TrIn("singularity-montage", "%s tool"), name2))
+            })
+            self.Win().ToolButtons().Set(strings.Copy(id), t.Button())
+            i += 1
+        }
+        discard c.AddSeparator()
+        self.SetSnapToggle(c.AddToggle("view-grid-symbolic", i18n.TrIn("singularity-montage", "Snapping"), "", "", .None))
+        self.SnapToggle().Item.SetShortcut(cells.OrEmpty(self.Accel("win.snapping")))
+        self.SnapToggle().SetActive(self.Win().Ctl().Snapping())
+        const owner = self.Clone()
+        discard self.SnapToggle().OnToggled(fn(on bool) void capture($owner) {
+            owner.Win().Ctl().SetSnapping(on)
+        })
+        self.SetLinkToggle(c.AddToggle("insert-link-symbolic", i18n.TrIn("singularity-montage", "Linked Selection"), "", "", .None))
+        self.LinkToggle().Item.SetShortcut(cells.OrEmpty(self.Accel("win.linked")))
+        self.LinkToggle().SetActive(self.Win().Ctl().Linked())
+        const owner2 = self.Clone()
+        discard self.LinkToggle().OnToggled(fn(on bool) void capture($owner2) {
+            owner2.Win().Ctl().SetLinked(on)
+        })
+        discard c.AddSeparator()
+        discard self.Act(c, "edit-cut-symbolic", i18n.TrIn("singularity-montage", "Split"), "win.split", .Some(i18n.TrIn("singularity-montage", "Split at Playhead")), false)
+        discard self.Act(c, "edit-delete-symbolic", i18n.TrIn("singularity-montage", "Delete"), "win.lift", .None, false)
+        discard self.Act(c, "edit-clear-all-symbolic", i18n.TrIn("singularity-montage", "Ripple Delete"), "win.ripple-delete", .None, false)
+        discard self.Act(c, "format-justify-fill-symbolic", i18n.TrIn("singularity-montage", "Close Gaps"), "win.close-gaps", .Some(i18n.TrIn("singularity-montage", "Close Gaps on Track")), false)
+        discard self.Menu(c, .None, i18n.TrIn("singularity-montage", "In to Out"), values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-montage", "Lift In to Out"), "win.lift-range", i18n.TrIn("singularity-montage", "Extract In to Out"), "win.extract-range"]), 2))
+        discard c.AddSeparator()
+        discard self.Act(c, "list-add-symbolic", i18n.TrIn("singularity-montage", "Insert"), "win.insert", .Some(i18n.TrIn("singularity-montage", "Insert from Source at the Playhead")), false)
+        discard self.Act(c, "edit-paste-symbolic", i18n.TrIn("singularity-montage", "Overwrite"), "win.overwrite", .Some(i18n.TrIn("singularity-montage", "Overwrite from Source at the Playhead")), false)
+        discard self.Act(c, "go-last-symbolic", i18n.TrIn("singularity-montage", "Append"), "win.append", .Some(i18n.TrIn("singularity-montage", "Append from Source to the End")), false)
+    }
+
+    fn BuildClip(self, c sinty.RibbonContext) void {
+        discard self.Act(c, "media-skip-forward-symbolic", i18n.TrIn("singularity-montage", "Speed"), "win.speed", .Some(i18n.TrIn("singularity-montage", "Change the Clip Speed")), true)
+        discard self.Act(c, "object-select-symbolic", i18n.TrIn("singularity-montage", "Enable or Disable"), "win.toggle-clip", .Some(i18n.TrIn("singularity-montage", "Enable or Disable Clip")), false)
+        discard self.Act(c, "insert-link-symbolic", i18n.TrIn("singularity-montage", "Link"), "win.link", .None, false)
+        discard self.Act(c, "edit-clear-symbolic", i18n.TrIn("singularity-montage", "Unlink"), "win.unlink", .None, false)
+        discard self.Act(c, "folder-symbolic", i18n.TrIn("singularity-montage", "Nest"), "win.nest", .None, false)
+        discard self.Act(c, "emblem-synchronizing-symbolic", i18n.TrIn("singularity-montage", "Move into Sync"), "win.resync", .None, false)
+        discard c.AddSeparator()
+        discard self.Act(c, "view-dual-symbolic", i18n.TrIn("singularity-montage", "Transition"), "win.add-transition", .Some(i18n.TrIn("singularity-montage", "Add Default Transition")), true)
+        discard self.Act(c, "camera-video-symbolic", i18n.TrIn("singularity-montage", "Stabilize"), "win.stabilize", .None, false)
+        discard self.Act(c, "applications-graphics-symbolic", i18n.TrIn("singularity-montage", "Track Mask"), "win.track-mask", .None, false)
+        discard self.Act(c, "preferences-color-symbolic", i18n.TrIn("singularity-montage", "Match Colour"), "win.color-match", .Some(i18n.TrIn("singularity-montage", "Match Colour to Reference")), false)
+        discard self.Act(c, "edit-find-symbolic", i18n.TrIn("singularity-montage", "Detect Scenes"), "win.detect-scenes", .None, false)
+        discard c.AddSeparator()
+        discard self.Menu(c, .Some("audio-x-generic-symbolic"), i18n.TrIn("singularity-montage", "Sound"), values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-montage", "Synchronize by Audio"), "win.sync-audio", i18n.TrIn("singularity-montage", "Create Multicamera Source"), "win.make-multicam", i18n.TrIn("singularity-montage", "Transcribe"), "win.transcribe", i18n.TrIn("singularity-montage", "Automatic Ducking"), "win.auto-duck", i18n.TrIn("singularity-montage", "Normalize Loudness"), "win.normalize", i18n.TrIn("singularity-montage", "Edit Clip in Wave"), "win.send-wave", i18n.TrIn("singularity-montage", "Edit Sequence Sound in Wave"), "win.sound-in-wave"]), 2))
+        discard self.Act(c, "system-run-symbolic", i18n.TrIn("singularity-montage", "Generate Proxies"), "win.make-proxies", .None, false)
+    }
+
+    fn BuildInsert(self, c sinty.RibbonContext) void {
+        discard self.Act(c, "insert-text-symbolic", i18n.TrIn("singularity-montage", "Title"), "win.add-title", .Some(i18n.TrIn("singularity-montage", "Add Title")), true)
+        discard self.Act(c, "color-select-symbolic", i18n.TrIn("singularity-montage", "Colour Matte"), "win.add-color", .Some(i18n.TrIn("singularity-montage", "Add Colour Matte")), false)
+        discard self.Act(c, "image-x-generic-symbolic", i18n.TrIn("singularity-montage", "Adjustment Layer"), "win.add-adjustment", .Some(i18n.TrIn("singularity-montage", "Add Adjustment Layer")), false)
+        discard c.AddSeparator()
+        discard self.Menu(c, .Some("view-paged-symbolic"), i18n.TrIn("singularity-montage", "Track"), values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-montage", "Video Track"), "win.add-track::video", i18n.TrIn("singularity-montage", "Audio Track"), "win.add-track::audio", i18n.TrIn("singularity-montage", "Subtitle Track"), "win.add-track::subtitle", i18n.TrIn("singularity-montage", "Audio Bus"), "win.add-bus"]), 2))
+        discard c.AddSeparator()
+        discard self.Act(c, "audio-input-microphone-symbolic", i18n.TrIn("singularity-montage", "Voiceover"), "win.record", .Some(i18n.TrIn("singularity-montage", "Record Voiceover")), true)
+        discard self.Act(c, "document-open-symbolic", i18n.TrIn("singularity-montage", "Media"), "win.import", .Some(i18n.TrIn("singularity-montage", "Import Media")), true)
+    }
+
+    fn BuildMarkers(self, c sinty.RibbonContext) void {
+        discard self.Act(c, "go-first-symbolic", i18n.TrIn("singularity-montage", "Mark In"), "win.mark-in", .None, false)
+        discard self.Act(c, "go-last-symbolic", i18n.TrIn("singularity-montage", "Mark Out"), "win.mark-out", .None, false)
+        discard self.Act(c, "edit-clear-symbolic", i18n.TrIn("singularity-montage", "Clear In and Out"), "win.clear-marks", .None, false)
+        discard c.AddSeparator()
+        discard self.Act(c, "bookmark-new-symbolic", i18n.TrIn("singularity-montage", "Marker"), "win.add-marker", .Some(i18n.TrIn("singularity-montage", "Add Marker")), true)
+        discard self.Act(c, "starred-symbolic", i18n.TrIn("singularity-montage", "Chapter"), "win.add-chapter", .Some(i18n.TrIn("singularity-montage", "Add Chapter Marker")), true)
+        discard c.AddSeparator()
+        discard self.Act(c, "media-skip-backward-symbolic", i18n.TrIn("singularity-montage", "Previous Edit"), "win.previous-edit", .None, false)
+        discard self.Act(c, "media-skip-forward-symbolic", i18n.TrIn("singularity-montage", "Next Edit"), "win.next-edit", .None, false)
+    }
+
+    fn BuildView(self, c sinty.RibbonContext) void {
+        discard self.Act(c, "zoom-out-symbolic", i18n.TrIn("singularity-montage", "Zoom Out"), "win.zoom-out", .None, false)
+        discard self.Act(c, "zoom-fit-best-symbolic", i18n.TrIn("singularity-montage", "Fit Timeline"), "win.zoom-fit", .None, false)
+        discard self.Act(c, "zoom-in-symbolic", i18n.TrIn("singularity-montage", "Zoom In"), "win.zoom-in", .None, false)
+        discard c.AddSeparator()
+        self.SetProxiesToggle(c.AddToggle("video-x-generic-symbolic", i18n.TrIn("singularity-montage", "Use Proxies"), "", "", .None))
+        self.ProxiesToggle().SetActive(self.Win().Project().UseProxies())
+        const owner = self.Clone()
+        discard self.ProxiesToggle().OnToggled(fn(on bool) void capture($owner) {
+            if owner.Win().Project().UseProxies() != on {
+                values.Must(owner.Win().base().Window.AsApplicationWindow()).ActivateAction("use-proxies", .None)
+            }
+        })
+        discard self.Act(c, "view-reveal-symbolic", i18n.TrIn("singularity-montage", "Simple Mode"), "win.simple-mode", .None, false)
+    }
+
+    fn Accel(self, detailed String) Option<String> {
+        const app = values.Must(self.Win().base().Window.GetApplication())
+        if app.IsNull() return .None
+        const accels = app.GetAccelsForAction(detailed)
+        if accels.Size() == 0 return .None
+        var key u32 = 0
+        var mods u32 = 0
+        const found = sit.AcceleratorParse(accels.At(0))
+        match found {
+            Some(place): {
+                key = place.AcceleratorKey
+                mods = place.AcceleratorMods
+            }
+            None: {}
+        }
+        if !(!found.IsNone()) || key == 0 return .None
+        return .Some(sit.AcceleratorGetLabel(key, mods))
+    }
+
+    fn Sync(self) void {
+        if self.SnapToggle().Active() != self.Win().Ctl().Snapping() {
+            self.SnapToggle().SetActive(self.Win().Ctl().Snapping())
+        }
+        if self.LinkToggle().Active() != self.Win().Ctl().Linked() {
+            self.LinkToggle().SetActive(self.Win().Ctl().Linked())
+        }
+        if self.ProxiesToggle().Active() != self.Win().Project().UseProxies() {
+            self.ProxiesToggle().SetActive(self.Win().Project().UseProxies())
+        }
+    }
+}
+
+fn NoEditRibbon() EditRibbon { EditRibbon { native = .None cell = cells.NullCell<editRibbonData>() } }
+
+fn editRibbonFields() editRibbonData {
+
+    editRibbonData {
+        win = NoMontageWindow()
+        snapToggle = .None
+        linkToggle = .None
+        proxiesToggle = .None
+    }
+}
+
+fn freshEditRibbon() EditRibbon {
+    const base = unported("src_ui_edit_ribbon.vala", "base widget Singularity.Widgets.ContextRibbon")
+    EditRibbon { native = .Some(base) cell = cells.NewCell(editRibbonFields()) }
+}
+
+fn NewEditRibbon(win MontageWindow) EditRibbon {
+    const made = freshEditRibbon()
+    made.base().Root.SetOrientation(sit.Orientation.Vertical)
+    made.base().Root.SetSpacing(0)
+    made.SetWin(win.Clone())
+    made.BuildEdit(made.base().AddContext("edit", i18n.TrIn("singularity-montage", "Edit"), "edit-cut-symbolic"))
+    made.BuildClip(made.base().AddContext("clip", i18n.TrIn("singularity-montage", "Clip"), "video-x-generic-symbolic"))
+    made.BuildInsert(made.base().AddContext("insert", i18n.TrIn("singularity-montage", "Insert"), "list-add-symbolic"))
+    made.BuildMarkers(made.base().AddContext("markers", i18n.TrIn("singularity-montage", "Markers"), "bookmark-new-symbolic"))
+    made.BuildView(made.base().AddContext("view", i18n.TrIn("singularity-montage", "View"), "view-reveal-symbolic"))
+    made
+}

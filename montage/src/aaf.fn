@@ -1,0 +1,2726 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct outData {
+    bytes values.Octets
+}
+
+struct Out implements cells.Handle<Out> {
+    cell cells.Cell<outData>
+
+    fn Clone(self) Out { Out { cell = self.cell.Clone() } }
+
+    fn Same(self, other Out) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Bytes(self) values.Octets { cells.Read(self.cell, fn(data outData) values.Octets { data.bytes.Clone() }) }
+
+    fn SetBytes(self, value values.Octets) void { self.cell.Edit(fn(&data outData) void capture(value) { data.bytes = value.Clone() }) }
+
+    fn Size(self) i32 {
+        return self.Bytes().Size()
+    }
+
+    fn U8(self, v u8) void {
+        const b = values.OctetsOfInts([i32.From(v)])
+        self.Bytes().AddAll(b)
+    }
+
+    fn U16(self, v u32) void {
+        const b = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff))])
+        self.Bytes().AddAll(b)
+    }
+
+    fn U32(self, v u32) void {
+        const b = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff)), i32.From(values.ByteOfU32((v >> 16) & 0xff)), i32.From(values.ByteOfU32((v >> 24) & 0xff))])
+        self.Bytes().AddAll(b)
+    }
+
+    fn I64(self, v i64) void {
+        const u = values.UlongOfI64(v)
+        self.U32(values.UintOfU64(u & 0xffffffff))
+        self.U32(values.UintOfU64(u >> 32))
+    }
+
+    fn Raw(self, d values.Octets) void {
+        self.Bytes().AddAll(d)
+    }
+
+    fn Fill(self, n i32, v u8) void {
+        if n <= 0 return
+        const b = values.NewOctets(n)
+        if i32.From(v) != 0 {
+            unported("io_aaf:93", "function GLib.Memory.set")
+        }
+        self.Bytes().AddAll(b)
+    }
+
+    fn Pad(self, unit i32, v u8) void {
+        const r = self.Size() % unit
+        if r != 0 {
+            self.Fill(unit - r, v)
+        }
+    }
+
+    fn Take(self) values.Octets {
+        return self.Bytes().Clone()
+    }
+}
+
+fn NoOut() Out { Out { cell = cells.NullCell<outData>() } }
+
+fn outFields() outData {
+
+    outData {
+        bytes = values.NewOctets(0)
+    }
+}
+
+fn freshOut() Out {
+
+    Out { cell = cells.NewCell(outFields()) }
+}
+
+fn NewOut() Out {
+    const made = freshOut()
+    made
+}
+
+struct cfbEntryData {
+    name String
+    typeValue i32
+    left u32
+    right u32
+    child u32
+    clsid values.Octets
+    start u32
+    size i64
+}
+
+struct CfbEntry implements cells.Handle<CfbEntry> {
+    cell cells.Cell<cfbEntryData>
+
+    fn Clone(self) CfbEntry { CfbEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other CfbEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data cfbEntryData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Type(self) i32 { cells.Read(self.cell, fn(data cfbEntryData) i32 { data.typeValue }) }
+
+    fn SetType(self, value i32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.typeValue = value }) }
+
+    fn Left(self) u32 { cells.Read(self.cell, fn(data cfbEntryData) u32 { data.left }) }
+
+    fn SetLeft(self, value u32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.left = value }) }
+
+    fn Right(self) u32 { cells.Read(self.cell, fn(data cfbEntryData) u32 { data.right }) }
+
+    fn SetRight(self, value u32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.right = value }) }
+
+    fn Child(self) u32 { cells.Read(self.cell, fn(data cfbEntryData) u32 { data.child }) }
+
+    fn SetChild(self, value u32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.child = value }) }
+
+    fn Clsid(self) values.Octets { cells.Read(self.cell, fn(data cfbEntryData) values.Octets { data.clsid.Clone() }) }
+
+    fn SetClsid(self, value values.Octets) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.clsid = value.Clone() }) }
+
+    fn Start(self) u32 { cells.Read(self.cell, fn(data cfbEntryData) u32 { data.start }) }
+
+    fn SetStart(self, value u32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.start = value }) }
+
+    fn Size(self) i64 { cells.Read(self.cell, fn(data cfbEntryData) i64 { data.size }) }
+
+    fn SetSize(self, value i64) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.size = value }) }
+}
+
+fn NoCfbEntry() CfbEntry { CfbEntry { cell = cells.NullCell<cfbEntryData>() } }
+
+fn cfbEntryFields() cfbEntryData {
+
+    cfbEntryData {
+        name = ""
+        typeValue = 0
+        left = Nostream()
+        right = Nostream()
+        child = Nostream()
+        clsid = values.NewOctets(16)
+        start = Endofchain()
+        size = 0
+    }
+}
+
+fn freshCfbEntry() CfbEntry {
+
+    CfbEntry { cell = cells.NewCell(cfbEntryFields()) }
+}
+
+fn NewCfbEntry() CfbEntry {
+    const made = freshCfbEntry()
+    made
+}
+
+struct cfbReaderData {
+    data values.Octets
+    sectorSize i32
+    fat cells.List<u32>
+    minifat cells.List<u32>
+    mini values.Octets
+    entries cells.List<CfbEntry>
+}
+
+struct CfbReader implements cells.Handle<CfbReader> {
+    cell cells.Cell<cfbReaderData>
+
+    fn Clone(self) CfbReader { CfbReader { cell = self.cell.Clone() } }
+
+    fn Same(self, other CfbReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data cfbReaderData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data cfbReaderData) void capture(value) { data.data = value.Clone() }) }
+
+    fn SectorSize(self) i32 { cells.Read(self.cell, fn(data cfbReaderData) i32 { data.sectorSize }) }
+
+    fn SetSectorSize(self, value i32) void { self.cell.Edit(fn(&data cfbReaderData) void capture(value) { data.sectorSize = value }) }
+
+    fn Fat(self) cells.List<u32> { cells.Read(self.cell, fn(data cfbReaderData) cells.List<u32> { data.fat.Clone() }) }
+
+    fn SetFat(self, value cells.List<u32>) void { self.cell.Edit(fn(&data cfbReaderData) void capture(value) { data.fat = value.Clone() }) }
+
+    fn Minifat(self) cells.List<u32> { cells.Read(self.cell, fn(data cfbReaderData) cells.List<u32> { data.minifat.Clone() }) }
+
+    fn SetMinifat(self, value cells.List<u32>) void { self.cell.Edit(fn(&data cfbReaderData) void capture(value) { data.minifat = value.Clone() }) }
+
+    fn Mini(self) values.Octets { cells.Read(self.cell, fn(data cfbReaderData) values.Octets { data.mini.Clone() }) }
+
+    fn SetMini(self, value values.Octets) void { self.cell.Edit(fn(&data cfbReaderData) void capture(value) { data.mini = value.Clone() }) }
+
+    fn Entries(self) cells.List<CfbEntry> { cells.Read(self.cell, fn(data cfbReaderData) cells.List<CfbEntry> { data.entries.Clone() }) }
+
+    fn SetEntries(self, value cells.List<CfbEntry>) void { self.cell.Edit(fn(&data cfbReaderData) void capture(value) { data.entries = value.Clone() }) }
+
+    fn Offset(self, sector u32) i64 {
+        return (i64.From(sector) + 1) * i64.From(self.SectorSize())
+    }
+
+    fn Chain(self, table cells.List<u32>, start u32) cells.List<u32> {
+        const r = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        var s = start
+        while i64.From(s) < i64.From(table.Size()) && r.Size() < table.Size() {
+            r.Add(s)
+            s = table.At(values.IntOfU32(s))
+        }
+        return r
+    }
+
+    fn ReadRegular(self, start u32, size i64) values.Octets {
+        const o = NewOut()
+        for s in self.Chain(self.Fat(), start).Items() {
+            const off = self.Offset(s)
+            if off >= i64.From(self.Data().Size()) break
+            const end = values.MinLong(off + i64.From(self.SectorSize()), i64.From(self.Data().Size()))
+            o.Raw(self.Data().Slice(values.IntOfI64(off), values.IntOfI64(end)))
+            if end - off < i64.From(self.SectorSize()) {
+                o.Fill(values.IntOfI64(i64.From(self.SectorSize()) - (end - off)), 0)
+            }
+            if size >= 0 && i64.From(o.Size()) >= size break
+        }
+        const r = o.Take()
+        if size >= 0 && i64.From(r.Size()) > size {
+            r.Resize(values.IntOfI64(size))
+        }
+        return r.Copy()
+    }
+
+    fn Stream(self, id i32) values.Octets {
+        if id < 0 || id >= self.Entries().Size() return values.NewOctets(0)
+        const e = self.Entries().At(id)
+        if e.Type() != 2 || e.Size() <= 0 return values.NewOctets(0)
+        if e.Size() >= i64.From(MiniCutoff()) return self.ReadRegular(e.Start(), e.Size())
+        const o = NewOut()
+        for s in self.Chain(self.Minifat(), e.Start()).Items() {
+            const off = i64.From(s) * 64
+            if off + 64 > i64.From(self.Mini().Size()) break
+            o.Raw(self.Mini().Slice(values.IntOfI64(off), values.IntOfI64(off) + 64))
+            if i64.From(o.Size()) >= e.Size() break
+        }
+        const r = o.Take()
+        if i64.From(r.Size()) > e.Size() {
+            r.Resize(values.IntOfI64(e.Size()))
+        }
+        return r.Copy()
+    }
+
+    fn Children(self, id i32) cells.Map<String, i32> {
+        const r = cells.TextMap<i32>(fn(value i32) i32 { value })
+        if id < 0 || id >= self.Entries().Size() return r
+        const stack = cells.Ints()
+        const seen = cells.IntSet()
+        if self.Entries().At(id).Child() < values.UintOfI32(self.Entries().Size()) {
+            stack.Add(values.IntOfU32(self.Entries().At(id).Child()))
+        }
+        while stack.Size() > 0 {
+            const cur = stack.RemoveAt(stack.Size() - 1)
+            if !seen.Add(cur) continue
+            const e = self.Entries().At(cur)
+            r.Set(e.Name(), cur)
+            if e.Left() < values.UintOfI32(self.Entries().Size()) {
+                stack.Add(values.IntOfU32(e.Left()))
+            }
+            if e.Right() < values.UintOfI32(self.Entries().Size()) {
+                stack.Add(values.IntOfU32(e.Right()))
+            }
+        }
+        return r
+    }
+}
+
+fn NoCfbReader() CfbReader { CfbReader { cell = cells.NullCell<cfbReaderData>() } }
+
+fn cfbReaderFields() cfbReaderData {
+
+    cfbReaderData {
+        data = values.NoOctets()
+        sectorSize = Sector()
+        fat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        minifat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        mini = values.NewOctets(0)
+        entries = cells.Handles<CfbEntry>()
+    }
+}
+
+fn freshCfbReader() CfbReader {
+
+    CfbReader { cell = cells.NewCell(cfbReaderFields()) }
+}
+
+fn NewCfbReader(bytes values.Octets) Result<CfbReader, values.Fault> {
+    const made = freshCfbReader()
+    made.SetData(bytes.Copy())
+    const magic = values.OctetsOfInts([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+    if made.Data().Size() < 512 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The file is not a valid AAF document.")))
+    }
+    for i in range(0, magic.Size(), 1) {
+        if i32.From(made.Data().At(i)) != i32.From(magic.At(i)) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The file is not a valid AAF document.")))
+        }
+    }
+    const shift = i32.From(Rd16(made.Data(), 30))
+    if shift != 9 && shift != 12 || i32.From(Rd16(made.Data(), 32)) != 6 {
+        return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-montage", "The AAF document uses an unsupported storage layout.")))
+    }
+    made.SetSectorSize(values.ShlI32(1, shift))
+    const maxSectors = made.Data().Size() / made.SectorSize() + 1
+    const fatSectors = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    for i in range(0, 109, 1) {
+        const s = Rd32(made.Data(), i64.From(76 + i * 4), Freesect())
+        if s < Maxregsect() {
+            fatSectors.Add(s)
+        }
+    }
+    var next = Rd32(made.Data(), 68, Endofchain())
+    var guard = 0
+    while true {
+        var holds = next < Maxregsect()
+        if holds {
+            const before = guard
+            guard += 1
+            holds = before < maxSectors
+        }
+        if !holds break
+        const off = made.Offset(next)
+        const per = made.SectorSize() / 4 - 1
+        for i in range(0, per, 1) {
+            const s = Rd32(made.Data(), off + i64.From(i * 4), Freesect())
+            if s < Maxregsect() {
+                fatSectors.Add(s)
+            }
+        }
+        next = Rd32(made.Data(), off + i64.From(per * 4), Endofchain())
+    }
+    if fatSectors.Size() > maxSectors {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The AAF document is damaged.")))
+    }
+    const perSector = made.SectorSize() / 4
+    const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items.Resize(fatSectors.Size() * perSector, 0)
+    made.SetFat(items.Clone())
+    var k = 0
+    for s in fatSectors.Items() {
+        const off = made.Offset(s)
+        for i in range(0, perSector, 1) {
+            const before2 = k
+            k += 1
+            made.Fat().Set(before2, Rd32(made.Data(), off + i64.From(i * 4), Freesect()))
+        }
+    }
+    const mf = made.ReadRegular(Rd32(made.Data(), 60, Endofchain()), -1)
+    const items2 = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items2.Resize(mf.Size() / 4, 0)
+    made.SetMinifat(items2.Clone())
+    for i in range(0, made.Minifat().Size(), 1) {
+        made.Minifat().Set(i, Rd32(mf, i64.From(i * 4), Freesect()))
+    }
+    const dir = made.ReadRegular(Rd32(made.Data(), 48, Endofchain()), -1)
+    var pos = 0
+    while pos + 128 <= dir.Size() {
+        const e = NewCfbEntry()
+        const nameLen = i32.From(Rd16(dir, i64.From(pos + 64)))
+        e.SetName(Utf16Text(dir, pos, numeric.MinInt(64, nameLen)))
+        e.SetType(i32.From(dir.At(pos + 66)))
+        e.SetLeft(Rd32(dir, i64.From(pos + 68), Nostream()))
+        e.SetRight(Rd32(dir, i64.From(pos + 72), Nostream()))
+        e.SetChild(Rd32(dir, i64.From(pos + 76), Nostream()))
+        e.SetClsid(dir.Slice(pos + 80, pos + 96))
+        e.SetStart(Rd32(dir, i64.From(pos + 116), Endofchain()))
+        e.SetSize(Rd64(dir, i64.From(pos + 120)))
+        if made.SectorSize() == Sector() {
+            e.SetSize(e.Size() & 0xFFFFFFFF)
+        }
+        if e.Size() < 0 || e.Size() > i64.From(made.Data().Size()) {
+            e.SetSize(0)
+        }
+        made.Entries().Add(e.Clone())
+        pos += 128
+    }
+    if made.Entries().Size() == 0 || made.Entries().At(0).Type() != 5 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The AAF document has no root storage.")))
+    }
+    made.SetMini(made.ReadRegular(made.Entries().At(0).Start(), made.Entries().At(0).Size()))
+    .Ok(made)
+}
+
+struct cfbNodeData {
+    name String
+    isStorage bool
+    clsid values.Octets
+    data values.Octets
+    kids cells.List<CfbNode>
+    id i32
+    left i32
+    right i32
+    child i32
+    depth i32
+    red bool
+    start u32
+    size i64
+}
+
+struct CfbNode implements cells.Handle<CfbNode> {
+    cell cells.Cell<cfbNodeData>
+
+    fn Clone(self) CfbNode { CfbNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other CfbNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data cfbNodeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn IsStorage(self) bool { cells.Read(self.cell, fn(data cfbNodeData) bool { data.isStorage }) }
+
+    fn SetIsStorage(self, value bool) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.isStorage = value }) }
+
+    fn Clsid(self) values.Octets { cells.Read(self.cell, fn(data cfbNodeData) values.Octets { data.clsid.Clone() }) }
+
+    fn SetClsid(self, value values.Octets) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.clsid = value.Clone() }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data cfbNodeData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Kids(self) cells.List<CfbNode> { cells.Read(self.cell, fn(data cfbNodeData) cells.List<CfbNode> { data.kids.Clone() }) }
+
+    fn SetKids(self, value cells.List<CfbNode>) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.kids = value.Clone() }) }
+
+    fn IdValue(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.id }) }
+
+    fn SetIdValue(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.id = value }) }
+
+    fn Left(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.left }) }
+
+    fn SetLeft(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.left = value }) }
+
+    fn Right(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.right }) }
+
+    fn SetRight(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.right = value }) }
+
+    fn Child(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.child }) }
+
+    fn SetChild(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.child = value }) }
+
+    fn Depth(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.depth }) }
+
+    fn SetDepth(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.depth = value }) }
+
+    fn Red(self) bool { cells.Read(self.cell, fn(data cfbNodeData) bool { data.red }) }
+
+    fn SetRed(self, value bool) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.red = value }) }
+
+    fn Start(self) u32 { cells.Read(self.cell, fn(data cfbNodeData) u32 { data.start }) }
+
+    fn SetStart(self, value u32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.start = value }) }
+
+    fn Size(self) i64 { cells.Read(self.cell, fn(data cfbNodeData) i64 { data.size }) }
+
+    fn SetSize(self, value i64) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.size = value }) }
+
+    fn Storage(self, name String) CfbNode {
+        const n = NewCfbNode(name, true)
+        self.Kids().Add(n.Clone())
+        return n
+    }
+
+    fn Stream(self, name String, d values.Octets) void {
+        const n = NewCfbNode(name, false)
+        n.SetData(d.Copy())
+        self.Kids().Add(n.Clone())
+    }
+}
+
+fn NoCfbNode() CfbNode { CfbNode { cell = cells.NullCell<cfbNodeData>() } }
+
+fn cfbNodeFields() cfbNodeData {
+
+    cfbNodeData {
+        name = ""
+        isStorage = false
+        clsid = values.NewOctets(16)
+        data = values.NewOctets(0)
+        kids = cells.Handles<CfbNode>()
+        id = 0
+        left = -1
+        right = -1
+        child = -1
+        depth = 0
+        red = false
+        start = Endofchain()
+        size = 0
+    }
+}
+
+fn freshCfbNode() CfbNode {
+
+    CfbNode { cell = cells.NewCell(cfbNodeFields()) }
+}
+
+fn NewCfbNode(name String, storage bool) CfbNode {
+    const made = freshCfbNode()
+    made.SetName(strings.Copy(name))
+    made.SetIsStorage(storage)
+    made
+}
+
+struct rPropData {
+    format i32
+    data values.Octets
+}
+
+struct RProp implements cells.Handle<RProp> {
+    cell cells.Cell<rPropData>
+
+    fn Clone(self) RProp { RProp { cell = self.cell.Clone() } }
+
+    fn Same(self, other RProp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Format(self) i32 { cells.Read(self.cell, fn(data rPropData) i32 { data.format }) }
+
+    fn SetFormat(self, value i32) void { self.cell.Edit(fn(&data rPropData) void capture(value) { data.format = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data rPropData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data rPropData) void capture(value) { data.data = value.Clone() }) }
+}
+
+fn NoRProp() RProp { RProp { cell = cells.NullCell<rPropData>() } }
+
+fn rPropFields() rPropData {
+
+    rPropData {
+        format = 0
+        data = values.NoOctets()
+    }
+}
+
+fn freshRProp() RProp {
+
+    RProp { cell = cells.NewCell(rPropFields()) }
+}
+
+fn NewRProp() RProp {
+    const made = freshRProp()
+    made
+}
+
+struct rObjData {
+    cfb CfbReader
+    id i32
+    klass String
+    kids cells.Map<String, i32>
+    props cells.Map<i32, RProp>
+}
+
+struct RObj implements cells.Handle<RObj> {
+    cell cells.Cell<rObjData>
+
+    fn Clone(self) RObj { RObj { cell = self.cell.Clone() } }
+
+    fn Same(self, other RObj) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Cfb(self) CfbReader { cells.Read(self.cell, fn(data rObjData) CfbReader { data.cfb.Clone() }) }
+
+    fn SetCfb(self, value CfbReader) void { self.cell.Edit(fn(&data rObjData) void capture(value) { data.cfb = value.Clone() }) }
+
+    fn IdValue(self) i32 { cells.Read(self.cell, fn(data rObjData) i32 { data.id }) }
+
+    fn SetIdValue(self, value i32) void { self.cell.Edit(fn(&data rObjData) void capture(value) { data.id = value }) }
+
+    fn Klass(self) String { cells.Read(self.cell, fn(data rObjData) String { strings.Copy(data.klass) }) }
+
+    fn SetKlass(self, value String) void { self.cell.Edit(fn(&data rObjData) void capture(value) { data.klass = strings.Copy(value) }) }
+
+    fn Kids(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data rObjData) cells.Map<String, i32> { data.kids.Clone() }) }
+
+    fn SetKids(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data rObjData) void capture(value) { data.kids = value.Clone() }) }
+
+    fn Props(self) cells.Map<i32, RProp> { cells.Read(self.cell, fn(data rObjData) cells.Map<i32, RProp> { data.props.Clone() }) }
+
+    fn SetProps(self, value cells.Map<i32, RProp>) void { self.cell.Edit(fn(&data rObjData) void capture(value) { data.props = value.Clone() }) }
+
+    fn Parse(self, d values.Octets) void {
+        if d.Size() < 4 || i32.From(d.At(0)) != 0x4c return
+        const count = i32.From(Rd16(d, 2))
+        var off = 4 + count * 6
+        for i in range(0, count, 1) {
+            const pid = i32.From(Rd16(d, i64.From(4 + i * 6)))
+            const formatValue = i32.From(Rd16(d, i64.From(6 + i * 6)))
+            const size = i32.From(Rd16(d, i64.From(8 + i * 6)))
+            if off + size > d.Size() break
+            const p = NewRProp()
+            p.SetFormat(formatValue)
+            p.SetData(d.Slice(off, off + size))
+            self.Props().Set(pid, p.Clone())
+            off += size
+        }
+    }
+
+    fn Has(self, pid i32) bool {
+        return self.Props().Has(pid)
+    }
+
+    fn Raw(self, pid i32) values.Octets {
+        const p = values.ValueOr<RProp>(self.Props().Get(pid), NoRProp())
+        return p.Data().Copy() if !p.IsNull() else values.NewOctets(0)
+    }
+
+    fn Text(self, pid i32, fallback String) String {
+        const p = values.ValueOr<RProp>(self.Props().Get(pid), NoRProp())
+        if p.IsNull() || p.Format() != i32.From(SfData()) return strings.Copy(fallback)
+        return Utf16Text(p.Data(), 0, p.Data().Size())
+    }
+
+    fn Number(self, pid i32, fallback i64) i64 {
+        const p = values.ValueOr<RProp>(self.Props().Get(pid), NoRProp())
+        if p.IsNull() return fallback
+        if p.Data().Size() >= 8 return Rd64(p.Data(), 0)
+        if p.Data().Size() >= 4 return i64.From(values.IntOfU32(Rd32(p.Data(), 0, 0)))
+        if p.Data().Size() >= 2 return i64.From(values.ShortOfU16(Rd16(p.Data(), 0)))
+        return fallback
+    }
+
+    fn Rational(self, pid i32, &n i32, &d i32) bool {
+        const p = values.ValueOr<RProp>(self.Props().Get(pid), NoRProp())
+        n = 0
+        d = 0
+        if p.IsNull() || p.Data().Size() < 8 return false
+        n = values.IntOfU32(Rd32(p.Data(), 0, 0))
+        d = values.IntOfU32(Rd32(p.Data(), 4, 0))
+        return n > 0 && d > 0
+    }
+
+    fn WeakKey(self, pid i32) String {
+        const p = values.ValueOr<RProp>(self.Props().Get(pid), NoRProp())
+        if p.IsNull() || p.Format() != i32.From(SfWeak()) || p.Data().Size() < 5 return ""
+        const size = i32.From(p.Data().At(4))
+        if size == 16 return AuidText(p.Data(), 5)
+        if 5 + size > p.Data().Size() return ""
+        return HexOf(p.Data().Slice(5, 5 + size))
+    }
+
+    fn MobId(self, pid i32) String {
+        const p = values.ValueOr<RProp>(self.Props().Get(pid), NoRProp())
+        if p.IsNull() || p.Data().Size() != 32 return ""
+        return HexOf(p.Data())
+    }
+
+    fn Strong(self, pid i32) RObj {
+        const p = values.ValueOr<RProp>(self.Props().Get(pid), NoRProp())
+        if p.IsNull() || p.Format() != i32.From(SfStrong()) return NoRObj()
+        const name = Utf16Text(p.Data(), 0, p.Data().Size())
+        if !self.Kids().Has(name) return NoRObj()
+        return NewRObj(self.Cfb(), values.ValueOr<i32>(self.Kids().Get(name), 0))
+    }
+
+    fn List(self, pid i32) cells.List<RObj> {
+        const r = cells.Handles<RObj>()
+        const p = values.ValueOr<RProp>(self.Props().Get(pid), NoRProp())
+        if p.IsNull() || p.Format() != i32.From(SfVector()) && p.Format() != i32.From(SfSet()) return r
+        const name = Utf16Text(p.Data(), 0, p.Data().Size())
+        const index = name + " index"
+        if !self.Kids().Has(index) return r
+        const d = self.Cfb().Stream(values.ValueOr<i32>(self.Kids().Get(index), 0))
+        const count = Rd32(d, 0, 0)
+        const keys = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        if p.Format() == i32.From(SfVector()) {
+            var i u32 = 0
+            while i < count && i64.From(12) + i64.From(i) * 4 + 4 <= i64.From(d.Size()) {
+                keys.Add(Rd32(d, i64.From(values.AddU32(u32.From(12), values.MulU32(i, 4))), 0))
+                i = values.AddU32(i, 1)
+            }
+        } else {
+            const keySize = i32.From(d.At(14)) if d.Size() > 14 else 0
+            const stride = 8 + keySize
+            var i u32 = 0
+            while i < count && i64.From(15) + i64.From(i) * i64.From(stride) + i64.From(stride) <= i64.From(d.Size()) {
+                keys.Add(Rd32(d, i64.From(15) + i64.From(i) * i64.From(stride), 0))
+                i = values.AddU32(i, 1)
+            }
+        }
+        for k in keys.Items() {
+            const child = name + "{" + values.Hex(u64.From(k), 0) + "}"
+            if self.Kids().Has(child) {
+                r.Add(NewRObj(self.Cfb(), values.ValueOr<i32>(self.Kids().Get(child), 0)))
+            }
+        }
+        return r
+    }
+}
+
+fn NoRObj() RObj { RObj { cell = cells.NullCell<rObjData>() } }
+
+fn rObjFields() rObjData {
+
+    rObjData {
+        cfb = NoCfbReader()
+        id = 0
+        klass = ""
+        kids = cells.NullMap<String, i32>()
+        props = cells.IntMap<RProp>(fn(value RProp) RProp { value.Clone() })
+    }
+}
+
+fn freshRObj() RObj {
+
+    RObj { cell = cells.NewCell(rObjFields()) }
+}
+
+fn NewRObj(cfb CfbReader, id i32) RObj {
+    const made = freshRObj()
+    made.SetCfb(cfb.Clone())
+    made.SetIdValue(id)
+    made.SetKlass(AuidText(cfb.Entries().At(id).Clsid(), 0))
+    made.SetKids(cfb.Children(id))
+    if made.Kids().Has("properties") {
+        made.Parse(cfb.Stream(values.ValueOr<i32>(made.Kids().Get("properties"), 0)))
+    }
+    made
+}
+
+struct fillData {
+    s Sequence
+    t Track
+    n i32
+    d i32
+    cursor i64
+    prev Clip
+    pending i64
+    cut i64
+}
+
+struct Fill implements cells.Handle<Fill> {
+    cell cells.Cell<fillData>
+
+    fn Clone(self) Fill { Fill { cell = self.cell.Clone() } }
+
+    fn Same(self, other Fill) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn S(self) Sequence { cells.Read(self.cell, fn(data fillData) Sequence { data.s.Clone() }) }
+
+    fn SetS(self, value Sequence) void { self.cell.Edit(fn(&data fillData) void capture(value) { data.s = value.Clone() }) }
+
+    fn T(self) Track { cells.Read(self.cell, fn(data fillData) Track { data.t.Clone() }) }
+
+    fn SetT(self, value Track) void { self.cell.Edit(fn(&data fillData) void capture(value) { data.t = value.Clone() }) }
+
+    fn N(self) i32 { cells.Read(self.cell, fn(data fillData) i32 { data.n }) }
+
+    fn SetN(self, value i32) void { self.cell.Edit(fn(&data fillData) void capture(value) { data.n = value }) }
+
+    fn D(self) i32 { cells.Read(self.cell, fn(data fillData) i32 { data.d }) }
+
+    fn SetD(self, value i32) void { self.cell.Edit(fn(&data fillData) void capture(value) { data.d = value }) }
+
+    fn Cursor(self) i64 { cells.Read(self.cell, fn(data fillData) i64 { data.cursor }) }
+
+    fn SetCursor(self, value i64) void { self.cell.Edit(fn(&data fillData) void capture(value) { data.cursor = value }) }
+
+    fn Prev(self) Clip { cells.Read(self.cell, fn(data fillData) Clip { data.prev.Clone() }) }
+
+    fn SetPrev(self, value Clip) void { self.cell.Edit(fn(&data fillData) void capture(value) { data.prev = value.Clone() }) }
+
+    fn Pending(self) i64 { cells.Read(self.cell, fn(data fillData) i64 { data.pending }) }
+
+    fn SetPending(self, value i64) void { self.cell.Edit(fn(&data fillData) void capture(value) { data.pending = value }) }
+
+    fn Cut(self) i64 { cells.Read(self.cell, fn(data fillData) i64 { data.cut }) }
+
+    fn SetCut(self, value i64) void { self.cell.Edit(fn(&data fillData) void capture(value) { data.cut = value }) }
+
+    fn At(self, units i64) i64 {
+        return FromUnits(units, self.N(), self.D())
+    }
+}
+
+fn NoFill() Fill { Fill { cell = cells.NullCell<fillData>() } }
+
+fn fillFields() fillData {
+
+    fillData {
+        s = NoSequence()
+        t = NoTrack()
+        n = 0
+        d = 0
+        cursor = 0
+        prev = NoClip()
+        pending = -1
+        cut = 0
+    }
+}
+
+fn freshFill() Fill {
+
+    Fill { cell = cells.NewCell(fillFields()) }
+}
+
+fn NewFill() Fill {
+    const made = freshFill()
+    made
+}
+
+struct readerData {
+    cfb CfbReader
+    origin platform.File
+    p Project
+    mobs cells.Map<String, RObj>
+    compSeqs cells.Map<String, Sequence>
+    parents cells.Map<String, String>
+    known cells.Set<String>
+}
+
+struct Reader implements cells.Handle<Reader> {
+    cell cells.Cell<readerData>
+
+    fn Clone(self) Reader { Reader { cell = self.cell.Clone() } }
+
+    fn Same(self, other Reader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Cfb(self) CfbReader { cells.Read(self.cell, fn(data readerData) CfbReader { data.cfb.Clone() }) }
+
+    fn SetCfb(self, value CfbReader) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.cfb = value.Clone() }) }
+
+    fn Origin(self) platform.File { cells.Read(self.cell, fn(data readerData) platform.File { data.origin.Clone() }) }
+
+    fn SetOrigin(self, value platform.File) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.origin = value.Clone() }) }
+
+    fn P(self) Project { cells.Read(self.cell, fn(data readerData) Project { data.p.Clone() }) }
+
+    fn SetP(self, value Project) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.p = value.Clone() }) }
+
+    fn Mobs(self) cells.Map<String, RObj> { cells.Read(self.cell, fn(data readerData) cells.Map<String, RObj> { data.mobs.Clone() }) }
+
+    fn SetMobs(self, value cells.Map<String, RObj>) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.mobs = value.Clone() }) }
+
+    fn CompSeqs(self) cells.Map<String, Sequence> { cells.Read(self.cell, fn(data readerData) cells.Map<String, Sequence> { data.compSeqs.Clone() }) }
+
+    fn SetCompSeqs(self, value cells.Map<String, Sequence>) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.compSeqs = value.Clone() }) }
+
+    fn Parents(self) cells.Map<String, String> { cells.Read(self.cell, fn(data readerData) cells.Map<String, String> { data.parents.Clone() }) }
+
+    fn SetParents(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.parents = value.Clone() }) }
+
+    fn Known(self) cells.Set<String> { cells.Read(self.cell, fn(data readerData) cells.Set<String> { data.known.Clone() }) }
+
+    fn SetKnown(self, value cells.Set<String>) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.known = value.Clone() }) }
+
+    fn Kind(self, klass String) String {
+        var k Option<String> = .Some(strings.Copy(klass))
+        for i in range(0, 16, 1) {
+            if self.Known().Has(cells.OrEmpty(k)) return cells.OrEmpty(k)
+            if !self.Parents().Has(cells.OrEmpty(k)) break
+            k = self.Parents().Get(cells.OrEmpty(k))
+        }
+        return strings.Copy(klass)
+    }
+
+    fn LoadMetadict(self, md RObj) void {
+        if md.IsNull() return
+        for cd in md.List(0x0003).Items() {
+            const id = AuidText(cd.Raw(0x0005), 0)
+            const parent = cd.WeakKey(0x0008)
+            if id != "" && parent != "" && id != parent {
+                self.Parents().Set(strings.Copy(id), strings.Copy(parent))
+            }
+        }
+    }
+
+    fn Run(self) Result<Project, values.Fault> {
+        const root = NewRObj(self.Cfb(), 0)
+        self.LoadMetadict(root.Strong(0x0001))
+        const header = root.Strong(0x0002)
+        const content = header.Strong(0x3b03) if !header.IsNull() else NoRObj()
+        if content.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The AAF document has no content.")))
+        }
+        const comps = cells.Handles<RObj>()
+        for m in content.List(0x1901).Items() {
+            const id = m.MobId(0x4401)
+            if id == "" continue
+            self.Mobs().Set(strings.Copy(id), m.Clone())
+            if self.Kind(m.Klass()) == CComposition() {
+                comps.Add(m.Clone())
+            }
+        }
+        if comps.Size() == 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The AAF document has no timeline.")))
+        }
+        const used = cells.TextSet()
+        for c in comps.Items() {
+            for slot in c.List(0x4403).Items() {
+                self.Collect(slot.Strong(0x4803), used, 0)
+            }
+        }
+        const order = cells.Handles<RObj>()
+        for c2 in comps.Items() {
+            if !used.Has(c2.MobId(0x4401)) {
+                order.Add(c2.Clone())
+            }
+        }
+        for c3 in comps.Items() {
+            if !order.Contains(c3) {
+                order.Add(c3.Clone())
+            }
+        }
+        self.SetP(EmptyProject(i18n.TrIn("singularity-montage", "AAF Timeline")))
+        self.P().Sequences().Clear()
+        for c4 in order.Items() {
+            const s = NewSequence(c4.Text(0x4402, i18n.TrIn("singularity-montage", "AAF Timeline")))
+            if s.Name() == "" {
+                s.SetName(i18n.TrIn("singularity-montage", "AAF Timeline"))
+            }
+            self.CompSeqs().Set(c4.MobId(0x4401), s.Clone())
+            self.P().Sequences().Add(s.Clone())
+        }
+        for c5 in order.Items() {
+            self.Fill(c5, values.ValueOr<Sequence>(self.CompSeqs().Get(c5.MobId(0x4401)), NoSequence()))
+        }
+        self.P().SetActive(self.P().Sequences().At(0).IdValue())
+        return .Ok(self.P())
+    }
+
+    fn Collect(self, seg RObj, used cells.Set<String>, depth i32) void {
+        if seg.IsNull() || depth > 32 return
+        const k = self.Kind(seg.Klass())
+        if k == CSourceClip() {
+            const id = seg.MobId(0x1101)
+            if id != "" {
+                discard used.Add(strings.Copy(id))
+            }
+        } else {
+            if k == CSequence() {
+                for c in seg.List(0x1001).Items() {
+                    self.Collect(c, used, depth + 1)
+                }
+            } else {
+                if k == COperationGroup() {
+                    for c in seg.List(0x0b02).Items() {
+                        self.Collect(c, used, depth + 1)
+                    }
+                } else {
+                    if k == CSelector() {
+                        self.Collect(seg.Strong(0x0f01), used, depth + 1)
+                    } else {
+                        if k == CEssenceGroup() {
+                            for c in seg.List(0x0501).Items() {
+                                self.Collect(c, used, depth + 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn Inner(self, seg RObj) RObj {
+        const k = self.Kind(seg.Klass())
+        if k == COperationGroup() {
+            const inputs = seg.List(0x0b02)
+            return inputs.At(0) if inputs.Size() > 0 else NoRObj()
+        }
+        if k == CSelector() return seg.Strong(0x0f01)
+        if k == CEssenceGroup() {
+            const choices = seg.List(0x0501)
+            return choices.At(0) if choices.Size() > 0 else NoRObj()
+        }
+        return NoRObj()
+    }
+
+    fn SlotRate(self, slot RObj, &n i32, &d i32) void {
+        if !slot.Rational(0x4b01, &n, &d) && !slot.Rational(0x4901, &n, &d) {
+            n = 25
+            d = 1
+        }
+    }
+
+    fn ApplyRate(self, s Sequence, n i32, d i32) void {
+        const r = f64.From(n) / f64.From(d)
+        if numeric.Abs(r - 29.97) < 0.01 {
+            s.SetFpsN(30000)
+            s.SetFpsD(1001)
+        } else {
+            if numeric.Abs(r - 23.976) < 0.01 {
+                s.SetFpsN(24000)
+                s.SetFpsD(1001)
+            } else {
+                if numeric.Abs(r - 59.94) < 0.01 {
+                    s.SetFpsN(60000)
+                    s.SetFpsD(1001)
+                } else {
+                    if n % d == 0 {
+                        s.SetFpsN(n / d)
+                        s.SetFpsD(1)
+                    } else {
+                        s.SetFpsN(n)
+                        s.SetFpsD(d)
+                    }
+                }
+            }
+        }
+    }
+
+    fn IsPicture(self, dd String) bool {
+        return dd == DdPicture() || dd == DdLegacyPicture() || dd == DdPictureMatte()
+    }
+
+    fn IsSound(self, dd String) bool {
+        return dd == DdSound() || dd == DdLegacySound()
+    }
+
+    fn Fill(self, comp RObj, s Sequence) void {
+        const slots = comp.List(0x4403)
+        var rated = false
+        for slot in slots.Items() {
+            if self.Kind(slot.Klass()) != CTimelineSlot() continue
+            const seg = slot.Strong(0x4803)
+            if seg.IsNull() || !self.IsPicture(seg.WeakKey(0x0201)) continue
+            var n = 0
+            var d = 0
+            self.SlotRate(slot, &n, &d)
+            self.ApplyRate(s, n, d)
+            rated = true
+            break
+        }
+        const video = cells.Handles<Track>()
+        const audio = cells.Handles<Track>()
+        for slot2 in slots.Items() {
+            const k = self.Kind(slot2.Klass())
+            const seg = slot2.Strong(0x4803)
+            if seg.IsNull() continue
+            var n = 0
+            var d = 0
+            self.SlotRate(slot2, &n, &d)
+            if k == CEventSlot() {
+                self.ReadMarkers(seg, s, n, d, 0)
+                continue
+            }
+            if k != CTimelineSlot() continue
+            const dd = seg.WeakKey(0x0201)
+            const picture = self.IsPicture(dd)
+            if !picture && !self.IsSound(dd) continue
+            if !rated && n <= 240 * d {
+                self.ApplyRate(s, n, d)
+                rated = true
+            }
+            const list = video.Clone() if picture else audio.Clone()
+            var name = slot2.Text(0x4802, "")
+            if name == "" {
+                name = ("V" if picture else "A") + format.I32(list.Size() + 1)
+            }
+            const t = NewTrack(name, TrackKind.Video if picture else TrackKind.Audio)
+            list.Add(t.Clone())
+            const f = NewFill()
+            f.SetS(s.Clone())
+            f.SetT(t.Clone())
+            f.SetN(n)
+            f.SetD(d)
+            self.Emit(seg, f, 0)
+        }
+        s.Tracks().AddAll(video)
+        s.Tracks().AddAll(audio)
+        Tidy(s)
+        LinkPairs(s)
+    }
+
+    fn ReadMarkers(self, seg RObj, s Sequence, n i32, d i32, depth i32) void {
+        if depth > 8 return
+        const k = self.Kind(seg.Klass())
+        if k == CSequence() {
+            for c in seg.List(0x1001).Items() {
+                self.ReadMarkers(c, s, n, d, depth + 1)
+            }
+            return
+        }
+        if k != CCommentMarker() && k != CDescriptiveMarker() return
+        const m = NewMarker(FromUnits(seg.Number(0x0601, 0), n, d), seg.Text(0x0602, ""))
+        m.SetDuration(FromUnits(values.MaxLong(0, seg.Number(0x0202, 0)), n, d))
+        s.Markers().Add(m.Clone())
+    }
+
+    fn Emit(self, seg RObj, f Fill, depth i32) void {
+        if seg.IsNull() || depth > 32 return
+        const k = self.Kind(seg.Klass())
+        const len = values.MaxLong(0, seg.Number(0x0202, 0))
+        if k == CSequence() {
+            for c in seg.List(0x1001).Items() {
+                self.Emit(c, f, depth + 1)
+            }
+            return
+        }
+        if k == CTransition() {
+            f.SetCursor(f.Cursor() - len)
+            const cut = values.ClampI64(seg.Number(0x1802, len / 2), 0, len)
+            if !f.Prev().IsNull() {
+                const x = f.At(f.Cursor() + cut)
+                if x > f.Prev().Position() {
+                    f.Prev().SetDuration(x - f.Prev().Position())
+                }
+                f.SetPending(len)
+                f.SetCut(cut)
+            }
+            return
+        }
+        if k == COperationGroup() || k == CSelector() || k == CEssenceGroup() {
+            const before = f.Cursor()
+            const child = self.Inner(seg)
+            if !child.IsNull() {
+                self.Emit(child, f, depth + 1)
+            }
+            if child.IsNull() || seg.Has(0x0202) {
+                f.SetCursor(before + len)
+                if !f.Prev().IsNull() && f.Prev().Position() >= f.At(before) {
+                    const end = f.At(before + len)
+                    if end > f.Prev().Position() {
+                        f.Prev().SetDuration(end - f.Prev().Position())
+                    }
+                }
+            }
+            return
+        }
+        if k == CSourceClip() {
+            const c = self.MakeClip(seg, depth)
+            if !c.IsNull() {
+                self.Place(c, f, len)
+                return
+            }
+        }
+        f.SetCursor(f.Cursor() + len)
+        f.SetPrev(NoClip())
+        f.SetPending(-1)
+    }
+
+    fn Place(self, c Clip, f Fill, len i64) void {
+        c.SetTrack(f.T().IdValue())
+        c.SetPosition(f.At(f.Cursor()))
+        c.SetDuration(f.At(f.Cursor() + len) - c.Position())
+        if f.Pending() >= 0 && !f.Prev().IsNull() {
+            const x = f.At(f.Cursor() + f.Cut())
+            const delta = x - c.Position()
+            if delta < c.Duration() {
+                c.SetPosition(x)
+                c.SetInPoint(c.InPoint() + delta)
+                c.SetDuration(c.Duration() - delta)
+                const tr = NewTransition()
+                tr.SetTrack(f.T().IdValue())
+                tr.SetFromClip(f.Prev().IdValue())
+                tr.SetToClip(c.IdValue())
+                tr.SetKind("dissolve")
+                tr.SetDuration(f.At(f.Cursor() + f.Pending()) - f.At(f.Cursor()))
+                tr.SetAlign(1 if f.Cut() == 0 else (-1 if f.Cut() == f.Pending() else 0))
+                if tr.Duration() > 0 {
+                    f.S().Transitions().Add(tr.Clone())
+                }
+            }
+        }
+        if c.Duration() <= 0 {
+            f.SetCursor(f.Cursor() + len)
+            f.SetPrev(NoClip())
+            f.SetPending(-1)
+            return
+        }
+        f.S().Clips().Add(c.Clone())
+        f.SetPrev(c.Clone())
+        f.SetPending(-1)
+        f.SetCursor(f.Cursor() + len)
+    }
+
+    fn SlotOf(self, mob RObj, id u32) RObj {
+        for slot in mob.List(0x4403).Items() {
+            if values.UintOfI64(slot.Number(0x4801, -1)) == id return slot.Clone()
+        }
+        return NoRObj()
+    }
+
+    fn ClipAt(self, seg RObj, at i64, n i32, d i32, &into i64, depth i32) RObj {
+        into = 0
+        if seg.IsNull() || depth > 32 return NoRObj()
+        const k = self.Kind(seg.Klass())
+        if k == CSourceClip() {
+            into = at
+            return seg.Clone()
+        }
+        if k == CSequence() {
+            var pos i64 = 0
+            for c in seg.List(0x1001).Items() {
+                const l = values.MaxLong(0, c.Number(0x0202, 0))
+                if self.Kind(c.Klass()) == CTransition() {
+                    pos -= l
+                    continue
+                }
+                const b = FromUnits(pos, n, d)
+                const e = FromUnits(pos + l, n, d)
+                if at >= b && at < e return self.ClipAt(c, at - b, n, d, &into, depth + 1)
+                pos += l
+            }
+            return NoRObj()
+        }
+        return self.ClipAt(self.Inner(seg), at, n, d, &into, depth + 1)
+    }
+
+    fn Locator(self, mob RObj) String {
+        const desc = mob.Strong(0x4701)
+        if desc.IsNull() return ""
+        for loc in desc.List(0x2f01).Items() {
+            if self.Kind(loc.Klass()) != CNetworkLocator() continue
+            const url = cells.Strip(loc.Text(0x4001, ""))
+            if url != "" return strings.Copy(url)
+        }
+        return ""
+    }
+
+    fn MakeClip(self, sc RObj, depth i32) Clip {
+        const id = sc.MobId(0x1101)
+        if id == "" || !self.Mobs().Has(id) return NoClip()
+        const slotId = values.UintOfI64(sc.Number(0x1102, 0))
+        var start = sc.Number(0x1201, 0)
+        const first = values.ValueOr<RObj>(self.Mobs().Get(id), NoRObj())
+        if self.CompSeqs().Has(id) {
+            const slot = self.SlotOf(first, slotId)
+            var n = 25
+            var d = 1
+            if !slot.IsNull() {
+                self.SlotRate(slot, &n, &d)
+            }
+            const c = NewClip()
+            c.SetKind(ClipKind.Sequence)
+            c.SetSequence(values.ValueOr<Sequence>(self.CompSeqs().Get(id), NoSequence()).IdValue())
+            c.SetInPoint(values.MaxLong(0, FromUnits(start, n, d)))
+            return c
+        }
+        var url = ""
+        var name = ""
+        var offset i64 = 0
+        var length i64 = 0
+        var extra i64 = 0
+        var cur = first.Clone()
+        var sid = slotId
+        var hop = 0
+        while hop < 12 && !cur.IsNull() {
+            const mobName = cur.Text(0x4402, "")
+            if name == "" && mobName != "" {
+                name = strings.Copy(mobName)
+            }
+            const slot = self.SlotOf(cur, sid)
+            if slot.IsNull() break
+            var n = 0
+            var d = 0
+            self.SlotRate(slot, &n, &d)
+            const at = FromUnits(start, n, d) + extra
+            offset = at
+            const seg = slot.Strong(0x4803)
+            if !seg.IsNull() {
+                length = FromUnits(values.MaxLong(0, seg.Number(0x0202, 0)), n, d)
+            }
+            const loc = self.Locator(cur)
+            if loc != "" {
+                url = strings.Copy(loc)
+                break
+            }
+            var into i64 = 0
+            const next = self.ClipAt(seg, at, n, d, &into, depth + 1)
+            if next.IsNull() break
+            const nextId = next.MobId(0x1101)
+            if nextId == "" || !self.Mobs().Has(nextId) break
+            cur = values.ValueOr<RObj>(self.Mobs().Get(nextId), NoRObj())
+            sid = values.UintOfI64(next.Number(0x1102, 0))
+            start = next.Number(0x1201, 0)
+            extra = into
+            hop += 1
+        }
+        if url == "" && name == "" {
+            name = i18n.TrIn("singularity-montage", "Media")
+        }
+        const m = FindOrAdd(self.P(), url, name, length, self.Origin())
+        const c = NewClip()
+        c.SetMedia(m.IdValue())
+        c.SetInPoint(values.MaxLong(0, offset))
+        return c
+    }
+}
+
+fn NoReader() Reader { Reader { cell = cells.NullCell<readerData>() } }
+
+fn readerFields() readerData {
+
+    readerData {
+        cfb = NoCfbReader()
+        origin = platform.NoFile()
+        p = NoProject()
+        mobs = cells.TextMap<RObj>(fn(value RObj) RObj { value.Clone() })
+        compSeqs = cells.TextMap<Sequence>(fn(value Sequence) Sequence { value.Clone() })
+        parents = cells.TextTable()
+        known = cells.TextSet()
+    }
+}
+
+fn freshReader() Reader {
+
+    Reader { cell = cells.NewCell(readerFields()) }
+}
+
+fn NewReader(data values.Octets, origin platform.File) Result<Reader, values.Fault> {
+    const made = freshReader()
+    const got = NewCfbReader(data) else fault { return .Err(fault) }
+    made.SetCfb(got.Clone())
+    made.SetOrigin(origin.Clone())
+    const classes = cells.TextsOf([CComposition(), CMaster(), CSource(), CTimelineSlot(), CEventSlot(), CSequence(), CSourceClip(), CFiller(), CTransition(), COperationGroup(), CSelector(), CEssenceGroup(), CCommentMarker(), CDescriptiveMarker(), CNetworkLocator()])
+    for c in classes.Items() {
+        discard made.Known().Add(strings.Copy(c))
+    }
+    .Ok(made)
+}
+
+struct wPropData {
+    pid u16
+    format u8
+    data values.Octets
+    name String
+    child WObj
+    items cells.List<WObj>
+    keyPid u16
+}
+
+struct WProp implements cells.Handle<WProp> {
+    cell cells.Cell<wPropData>
+
+    fn Clone(self) WProp { WProp { cell = self.cell.Clone() } }
+
+    fn Same(self, other WProp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Pid(self) u16 { cells.Read(self.cell, fn(data wPropData) u16 { data.pid }) }
+
+    fn SetPid(self, value u16) void { self.cell.Edit(fn(&data wPropData) void capture(value) { data.pid = value }) }
+
+    fn Format(self) u8 { cells.Read(self.cell, fn(data wPropData) u8 { data.format }) }
+
+    fn SetFormat(self, value u8) void { self.cell.Edit(fn(&data wPropData) void capture(value) { data.format = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data wPropData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data wPropData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data wPropData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data wPropData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Child(self) WObj { cells.Read(self.cell, fn(data wPropData) WObj { data.child.Clone() }) }
+
+    fn SetChild(self, value WObj) void { self.cell.Edit(fn(&data wPropData) void capture(value) { data.child = value.Clone() }) }
+
+    fn Items(self) cells.List<WObj> { cells.Read(self.cell, fn(data wPropData) cells.List<WObj> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<WObj>) void { self.cell.Edit(fn(&data wPropData) void capture(value) { data.items = value.Clone() }) }
+
+    fn KeyPid(self) u16 { cells.Read(self.cell, fn(data wPropData) u16 { data.keyPid }) }
+
+    fn SetKeyPid(self, value u16) void { self.cell.Edit(fn(&data wPropData) void capture(value) { data.keyPid = value }) }
+}
+
+fn NoWProp() WProp { WProp { cell = cells.NullCell<wPropData>() } }
+
+fn wPropFields() wPropData {
+
+    wPropData {
+        pid = 0
+        format = 0
+        data = values.NewOctets(0)
+        name = ""
+        child = NoWObj()
+        items = cells.NullList<WObj>()
+        keyPid = 0
+    }
+}
+
+fn freshWProp() WProp {
+
+    WProp { cell = cells.NewCell(wPropFields()) }
+}
+
+fn NewWProp() WProp {
+    const made = freshWProp()
+    made
+}
+
+struct wObjData {
+    klass String
+    key values.Octets
+    props cells.List<WProp>
+}
+
+struct WObj implements cells.Handle<WObj> {
+    cell cells.Cell<wObjData>
+
+    fn Clone(self) WObj { WObj { cell = self.cell.Clone() } }
+
+    fn Same(self, other WObj) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Klass(self) String { cells.Read(self.cell, fn(data wObjData) String { strings.Copy(data.klass) }) }
+
+    fn SetKlass(self, value String) void { self.cell.Edit(fn(&data wObjData) void capture(value) { data.klass = strings.Copy(value) }) }
+
+    fn Key(self) values.Octets { cells.Read(self.cell, fn(data wObjData) values.Octets { data.key.Clone() }) }
+
+    fn SetKey(self, value values.Octets) void { self.cell.Edit(fn(&data wObjData) void capture(value) { data.key = value.Clone() }) }
+
+    fn Props(self) cells.List<WProp> { cells.Read(self.cell, fn(data wObjData) cells.List<WProp> { data.props.Clone() }) }
+
+    fn SetProps(self, value cells.List<WProp>) void { self.cell.Edit(fn(&data wObjData) void capture(value) { data.props = value.Clone() }) }
+
+    fn Add(self, pid u16, formatValue u8) WProp {
+        const p = NewWProp()
+        p.SetPid(pid)
+        p.SetFormat(formatValue)
+        self.Props().Add(p.Clone())
+        return p
+    }
+
+    fn Put(self, pid u16, data values.Octets) WProp {
+        const p = self.Add(pid, SfData())
+        p.SetData(data.Copy())
+        return p
+    }
+
+    fn Text(self, pid u16, valueValue String) void {
+        discard self.Put(pid, Utf16z(valueValue))
+    }
+
+    fn Length(self, pid u16, valueValue i64) WProp {
+        const o = NewOut()
+        o.I64(valueValue)
+        return self.Put(pid, o.Take())
+    }
+
+    fn Word(self, pid u16, valueValue u32) void {
+        const o = NewOut()
+        o.U32(valueValue)
+        discard self.Put(pid, o.Take())
+    }
+
+    fn Rate(self, pid u16, n i32, d i32) void {
+        const o = NewOut()
+        o.U32(values.UintOfI32(n))
+        o.U32(values.UintOfI32(d))
+        discard self.Put(pid, o.Take())
+    }
+
+    fn Stamp(self, pid u16, t platform.DateTime) void {
+        const o = NewOut()
+        o.U16(values.UintOfI32(t.GetYear()))
+        o.U8(values.ByteOfI32(t.GetMonth()))
+        o.U8(values.ByteOfI32(t.GetDayOfMonth()))
+        o.U8(values.ByteOfI32(t.GetHour()))
+        o.U8(values.ByteOfI32(t.GetMinute()))
+        o.U8(values.ByteOfI32(t.GetSecond()))
+        o.U8(0)
+        discard self.Put(pid, o.Take())
+    }
+
+    fn Link(self, pid u16, table u16, keyPid u16, key values.Octets) void {
+        const o = NewOut()
+        o.U16(u32.From(table))
+        o.U16(u32.From(keyPid))
+        o.U8(values.ByteOfI32(key.Size()))
+        o.Raw(key)
+        self.Add(pid, SfWeak()).SetData(o.Take())
+    }
+
+    fn Strong(self, pid u16, name String, child WObj) void {
+        const p = self.Add(pid, SfStrong())
+        p.SetName(strings.Copy(name))
+        p.SetChild(child.Clone())
+    }
+
+    fn Vector(self, pid u16, name String, items cells.List<WObj>) void {
+        const p = self.Add(pid, SfVector())
+        p.SetName(strings.Copy(name))
+        p.SetItems(items.Clone())
+    }
+
+    fn Keyed(self, pid u16, name String, keyPid u16, items cells.List<WObj>) void {
+        const p = self.Add(pid, SfSet())
+        p.SetName(strings.Copy(name))
+        p.SetItems(items.Clone())
+        p.SetKeyPid(keyPid)
+    }
+}
+
+fn NoWObj() WObj { WObj { cell = cells.NullCell<wObjData>() } }
+
+fn wObjFields() wObjData {
+
+    wObjData {
+        klass = ""
+        key = values.NewOctets(0)
+        props = cells.Handles<WProp>()
+    }
+}
+
+fn freshWObj() WObj {
+
+    WObj { cell = cells.NewCell(wObjFields()) }
+}
+
+fn NewWObj(klass String) WObj {
+    const made = freshWObj()
+    made.SetKlass(strings.Copy(klass))
+    made
+}
+
+struct mobRefData {
+    id values.Octets
+    vslot u32
+    aslot u32
+    n i32
+    d i32
+    baseLength i64
+    extent i64
+    lengths cells.List<WProp>
+}
+
+struct MobRef implements cells.Handle<MobRef> {
+    cell cells.Cell<mobRefData>
+
+    fn Clone(self) MobRef { MobRef { cell = self.cell.Clone() } }
+
+    fn Same(self, other MobRef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) values.Octets { cells.Read(self.cell, fn(data mobRefData) values.Octets { data.id.Clone() }) }
+
+    fn SetIdValue(self, value values.Octets) void { self.cell.Edit(fn(&data mobRefData) void capture(value) { data.id = value.Clone() }) }
+
+    fn Vslot(self) u32 { cells.Read(self.cell, fn(data mobRefData) u32 { data.vslot }) }
+
+    fn SetVslot(self, value u32) void { self.cell.Edit(fn(&data mobRefData) void capture(value) { data.vslot = value }) }
+
+    fn Aslot(self) u32 { cells.Read(self.cell, fn(data mobRefData) u32 { data.aslot }) }
+
+    fn SetAslot(self, value u32) void { self.cell.Edit(fn(&data mobRefData) void capture(value) { data.aslot = value }) }
+
+    fn N(self) i32 { cells.Read(self.cell, fn(data mobRefData) i32 { data.n }) }
+
+    fn SetN(self, value i32) void { self.cell.Edit(fn(&data mobRefData) void capture(value) { data.n = value }) }
+
+    fn D(self) i32 { cells.Read(self.cell, fn(data mobRefData) i32 { data.d }) }
+
+    fn SetD(self, value i32) void { self.cell.Edit(fn(&data mobRefData) void capture(value) { data.d = value }) }
+
+    fn BaseLength(self) i64 { cells.Read(self.cell, fn(data mobRefData) i64 { data.baseLength }) }
+
+    fn SetBaseLength(self, value i64) void { self.cell.Edit(fn(&data mobRefData) void capture(value) { data.baseLength = value }) }
+
+    fn Extent(self) i64 { cells.Read(self.cell, fn(data mobRefData) i64 { data.extent }) }
+
+    fn SetExtent(self, value i64) void { self.cell.Edit(fn(&data mobRefData) void capture(value) { data.extent = value }) }
+
+    fn Lengths(self) cells.List<WProp> { cells.Read(self.cell, fn(data mobRefData) cells.List<WProp> { data.lengths.Clone() }) }
+
+    fn SetLengths(self, value cells.List<WProp>) void { self.cell.Edit(fn(&data mobRefData) void capture(value) { data.lengths = value.Clone() }) }
+}
+
+fn NoMobRef() MobRef { MobRef { cell = cells.NullCell<mobRefData>() } }
+
+fn mobRefFields() mobRefData {
+
+    mobRefData {
+        id = values.NoOctets()
+        vslot = 0
+        aslot = 0
+        n = 0
+        d = 0
+        baseLength = 0
+        extent = 0
+        lengths = cells.Handles<WProp>()
+    }
+}
+
+fn freshMobRef() MobRef {
+
+    MobRef { cell = cells.NewCell(mobRefFields()) }
+}
+
+fn NewMobRef() MobRef {
+    const made = freshMobRef()
+    made
+}
+
+struct pieceData {
+    clip Clip
+    r MobRef
+    slot u32
+    pos i64
+    end i64
+    src i64
+    room i64
+    lead i64
+    tail i64
+    trans i64
+    busy i64
+}
+
+struct Piece implements cells.Handle<Piece> {
+    cell cells.Cell<pieceData>
+
+    fn Clone(self) Piece { Piece { cell = self.cell.Clone() } }
+
+    fn Same(self, other Piece) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Clip(self) Clip { cells.Read(self.cell, fn(data pieceData) Clip { data.clip.Clone() }) }
+
+    fn SetClip(self, value Clip) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.clip = value.Clone() }) }
+
+    fn R(self) MobRef { cells.Read(self.cell, fn(data pieceData) MobRef { data.r.Clone() }) }
+
+    fn SetR(self, value MobRef) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.r = value.Clone() }) }
+
+    fn Slot(self) u32 { cells.Read(self.cell, fn(data pieceData) u32 { data.slot }) }
+
+    fn SetSlot(self, value u32) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.slot = value }) }
+
+    fn Pos(self) i64 { cells.Read(self.cell, fn(data pieceData) i64 { data.pos }) }
+
+    fn SetPos(self, value i64) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.pos = value }) }
+
+    fn End(self) i64 { cells.Read(self.cell, fn(data pieceData) i64 { data.end }) }
+
+    fn SetEnd(self, value i64) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.end = value }) }
+
+    fn Src(self) i64 { cells.Read(self.cell, fn(data pieceData) i64 { data.src }) }
+
+    fn SetSrc(self, value i64) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.src = value }) }
+
+    fn Room(self) i64 { cells.Read(self.cell, fn(data pieceData) i64 { data.room }) }
+
+    fn SetRoom(self, value i64) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.room = value }) }
+
+    fn Lead(self) i64 { cells.Read(self.cell, fn(data pieceData) i64 { data.lead }) }
+
+    fn SetLead(self, value i64) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.lead = value }) }
+
+    fn Tail(self) i64 { cells.Read(self.cell, fn(data pieceData) i64 { data.tail }) }
+
+    fn SetTail(self, value i64) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.tail = value }) }
+
+    fn Trans(self) i64 { cells.Read(self.cell, fn(data pieceData) i64 { data.trans }) }
+
+    fn SetTrans(self, value i64) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.trans = value }) }
+
+    fn Busy(self) i64 { cells.Read(self.cell, fn(data pieceData) i64 { data.busy }) }
+
+    fn SetBusy(self, value i64) void { self.cell.Edit(fn(&data pieceData) void capture(value) { data.busy = value }) }
+}
+
+fn NoPiece() Piece { Piece { cell = cells.NullCell<pieceData>() } }
+
+fn pieceFields() pieceData {
+
+    pieceData {
+        clip = NoClip()
+        r = NoMobRef()
+        slot = 0
+        pos = 0
+        end = 0
+        src = 0
+        room = -1
+        lead = 0
+        tail = 0
+        trans = 0
+        busy = 0
+    }
+}
+
+fn freshPiece() Piece {
+
+    Piece { cell = cells.NewCell(pieceFields()) }
+}
+
+fn NewPiece() Piece {
+    const made = freshPiece()
+    made
+}
+
+struct aafWriterData {
+    p Project
+    mn i32
+    md i32
+    now platform.DateTime
+    mobs cells.List<WObj>
+    masters cells.Map<String, MobRef>
+    comps cells.Map<String, MobRef>
+    busy cells.Set<String>
+    usage cells.Map<String, i32>
+    scanned cells.Set<String>
+}
+
+struct AafWriter implements cells.Handle<AafWriter> {
+    cell cells.Cell<aafWriterData>
+
+    fn Clone(self) AafWriter { AafWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other AafWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn P(self) Project { cells.Read(self.cell, fn(data aafWriterData) Project { data.p.Clone() }) }
+
+    fn SetP(self, value Project) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.p = value.Clone() }) }
+
+    fn Mn(self) i32 { cells.Read(self.cell, fn(data aafWriterData) i32 { data.mn }) }
+
+    fn SetMn(self, value i32) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.mn = value }) }
+
+    fn Md(self) i32 { cells.Read(self.cell, fn(data aafWriterData) i32 { data.md }) }
+
+    fn SetMd(self, value i32) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.md = value }) }
+
+    fn Now(self) platform.DateTime { cells.Read(self.cell, fn(data aafWriterData) platform.DateTime { data.now.Clone() }) }
+
+    fn SetNow(self, value platform.DateTime) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.now = value.Clone() }) }
+
+    fn Mobs(self) cells.List<WObj> { cells.Read(self.cell, fn(data aafWriterData) cells.List<WObj> { data.mobs.Clone() }) }
+
+    fn SetMobs(self, value cells.List<WObj>) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.mobs = value.Clone() }) }
+
+    fn Masters(self) cells.Map<String, MobRef> { cells.Read(self.cell, fn(data aafWriterData) cells.Map<String, MobRef> { data.masters.Clone() }) }
+
+    fn SetMasters(self, value cells.Map<String, MobRef>) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.masters = value.Clone() }) }
+
+    fn Comps(self) cells.Map<String, MobRef> { cells.Read(self.cell, fn(data aafWriterData) cells.Map<String, MobRef> { data.comps.Clone() }) }
+
+    fn SetComps(self, value cells.Map<String, MobRef>) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.comps = value.Clone() }) }
+
+    fn Busy(self) cells.Set<String> { cells.Read(self.cell, fn(data aafWriterData) cells.Set<String> { data.busy.Clone() }) }
+
+    fn SetBusy(self, value cells.Set<String>) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.busy = value.Clone() }) }
+
+    fn Usage(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data aafWriterData) cells.Map<String, i32> { data.usage.Clone() }) }
+
+    fn SetUsage(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.usage = value.Clone() }) }
+
+    fn Scanned(self) cells.Set<String> { cells.Read(self.cell, fn(data aafWriterData) cells.Set<String> { data.scanned.Clone() }) }
+
+    fn SetScanned(self, value cells.Set<String>) void { self.cell.Edit(fn(&data aafWriterData) void capture(value) { data.scanned = value.Clone() }) }
+
+    fn Scan(self, s Sequence) void {
+        if !self.Scanned().Add(s.IdValue()) return
+        for c in s.Clips().Items() {
+            const t = s.Track(c.Track())
+            if t.IsNull() continue
+            if c.Kind() == ClipKind.Media {
+                const bit = 2 if t.Kind() == TrackKind.Audio else (1 if t.Kind() == TrackKind.Video else 0)
+                self.Usage().Set(c.Media(), (values.ValueOr<i32>(self.Usage().Get(c.Media()), 0) if self.Usage().Has(c.Media()) else 0) | bit)
+            } else {
+                if c.Kind() == ClipKind.Sequence {
+                    const inner = self.P().FindSequence(c.Sequence())
+                    if !inner.IsNull() {
+                        self.Scan(inner)
+                    }
+                }
+            }
+        }
+    }
+
+    fn Mob(self, klass String, id values.Octets, name String) WObj {
+        const m = NewWObj(klass)
+        m.SetKey(id.Copy())
+        discard m.Put(0x4401, id)
+        m.Text(0x4402, name)
+        m.Stamp(0x4404, self.Now())
+        m.Stamp(0x4405, self.Now())
+        return m
+    }
+
+    fn Slot(self, id u32, name String, n i32, d i32, segment WObj, track u32) WObj {
+        const s = NewWObj(CTimelineSlot())
+        s.Word(0x4801, id)
+        if name != "" {
+            s.Text(0x4802, name)
+        }
+        s.Strong(0x4803, "Segment", segment)
+        if track > 0 {
+            s.Word(0x4804, track)
+        }
+        s.Rate(0x4b01, n, d)
+        discard s.Length(0x4b02, 0)
+        return s
+    }
+
+    fn Component(self, klass String, dd String, len i64) WObj {
+        const c = NewWObj(klass)
+        c.Link(0x0201, TableDatadefs(), 0x1b01, Auid(dd))
+        discard c.Length(0x0202, len)
+        return c
+    }
+
+    fn SourceClip(self, dd String, len i64, id values.Octets, slotId u32, start i64) WObj {
+        const c = self.Component(CSourceClip(), dd, len)
+        discard c.Put(0x1101, id)
+        c.Word(0x1102, slotId)
+        discard c.Length(0x1201, start)
+        return c
+    }
+
+    fn Transition(self, dd String, video bool, len i64, cut i64) WObj {
+        const og = self.Component(COperationGroup(), dd, len)
+        og.Link(0x0b01, TableOpdefs(), 0x1b01, Auid(OpVideoDissolve() if video else OpAudioDissolve()))
+        const t = self.Component(CTransition(), dd, len)
+        t.Strong(0x1801, "OperationGroup", og)
+        discard t.Length(0x1802, cut)
+        return t
+    }
+
+    fn Sequence(self, dd String, len i64, items cells.List<WObj>) WObj {
+        const s = self.Component(CSequence(), dd, len)
+        s.Vector(0x1001, "Components", items)
+        return s
+    }
+
+    fn MasterFor(self, m MediaItem) MobRef {
+        if self.Masters().Has(m.IdValue()) return values.ValueOr<MobRef>(self.Masters().Get(m.IdValue()), NoMobRef())
+        const r = NewMobRef()
+        r.SetN(self.Mn())
+        r.SetD(self.Md())
+        const useValue = values.ValueOr<i32>(self.Usage().Get(m.IdValue()), 0) if self.Usage().Has(m.IdValue()) else 0
+        var vid = m.HasVideo() || (useValue & 1) != 0
+        const aud = m.HasAudio() || (useValue & 2) != 0
+        if !vid && !aud {
+            vid = true
+        }
+        r.SetBaseLength(0 if m.Still() || m.Duration() <= 0 else ToUnits(m.Duration(), self.Mn(), self.Md()))
+        const srcId = NewMobId()
+        r.SetIdValue(NewMobId())
+        const src = self.Mob(CSource(), srcId, m.Name())
+        const master = self.Mob(CMaster(), r.IdValue(), m.Name())
+        const desc = NewWObj(CImportDescriptor())
+        const loc = NewWObj(CNetworkLocator())
+        loc.Text(0x4001, m.Uri())
+        desc.Vector(0x2f01, "Locator", ItemsOf(loc, NoWObj()))
+        src.Strong(0x4701, "EssenceDescription", desc)
+        const srcSlots = cells.Handles<WObj>()
+        const masterSlots = cells.Handles<WObj>()
+        var sid u32 = 1
+        const none = values.NewOctets(32)
+        for dd in cells.TextsOf([DdPicture(), DdSound()]).Items() {
+            if !vid if dd == DdPicture() else !aud continue
+            const ownValue = self.SourceClip(dd, r.BaseLength(), none, 0, 0)
+            r.Lengths().Add(ownValue.Props().At(1))
+            srcSlots.Add(self.Slot(sid, "", self.Mn(), self.Md(), ownValue, 0))
+            const link = self.SourceClip(dd, r.BaseLength(), srcId, sid, 0)
+            r.Lengths().Add(link.Props().At(1))
+            masterSlots.Add(self.Slot(sid, "", self.Mn(), self.Md(), link, 0))
+            if dd == DdPicture() {
+                r.SetVslot(sid)
+            } else {
+                r.SetAslot(sid)
+            }
+            sid = values.AddU32(sid, 1)
+        }
+        src.Vector(0x4403, "Slots", srcSlots)
+        master.Vector(0x4403, "Slots", masterSlots)
+        self.Mobs().Add(src.Clone())
+        self.Mobs().Add(master.Clone())
+        self.Masters().Set(m.IdValue(), r.Clone())
+        return r
+    }
+
+    fn CompFor(self, s Sequence) MobRef {
+        if self.Comps().Has(s.IdValue()) return values.ValueOr<MobRef>(self.Comps().Get(s.IdValue()), NoMobRef())
+        if !self.Busy().Add(s.IdValue()) return NoMobRef()
+        const r = NewMobRef()
+        r.SetIdValue(NewMobId())
+        r.SetN(s.FpsN())
+        r.SetD(s.FpsD())
+        const c = self.Mob(CComposition(), r.IdValue(), s.Name())
+        const slots = cells.Handles<WObj>()
+        var sid u32 = 1
+        var vn = 0
+        var an = 0
+        const items = cells.NewList<TrackKind>(fn(value TrackKind) TrackKind { value }, fn(left TrackKind, right TrackKind) bool { left == right })
+        items.Add(TrackKind.Video)
+        items.Add(TrackKind.Audio)
+        for kind in items.Items() {
+            for t in s.TracksOf(kind).Items() {
+                const video = kind == TrackKind.Video
+                const seq = self.TrackSequence(s, t, video)
+                var chosen i32 = 0
+                if video {
+                    vn += 1
+                    chosen = vn
+                } else {
+                    an += 1
+                    chosen = an
+                }
+                slots.Add(self.Slot(sid, t.Name(), s.FpsN(), s.FpsD(), seq, values.UintOfI32(chosen)))
+                if video && r.Vslot() == 0 {
+                    r.SetVslot(sid)
+                }
+                if !video && r.Aslot() == 0 {
+                    r.SetAslot(sid)
+                }
+                sid = values.AddU32(sid, 1)
+            }
+        }
+        if s.Markers().Size() > 0 {
+            const marks = cells.Handles<WObj>()
+            var last i64 = 0
+            const sorted = cells.Handles<Marker>()
+            sorted.AddAll(s.Markers())
+            sorted.Sort(fn(a Marker, b Marker) i32 {
+                -1 if a.Time() < b.Time() else (1 if a.Time() > b.Time() else 0)
+            })
+            for m in sorted.Items() {
+                const pos = ToUnits(m.Time(), s.FpsN(), s.FpsD())
+                const len = ToUnits(m.Duration(), s.FpsN(), s.FpsD())
+                const e = self.Component(CCommentMarker(), DdDescriptive(), len)
+                discard e.Length(0x0601, pos)
+                e.Text(0x0602, m.Name())
+                marks.Add(e.Clone())
+                last = values.MaxLong(last, pos + len)
+            }
+            const ev = NewWObj(CEventSlot())
+            ev.Word(0x4801, sid)
+            ev.Text(0x4802, i18n.TrIn("singularity-montage", "Markers"))
+            ev.Strong(0x4803, "Segment", self.Sequence(DdDescriptive(), last, marks))
+            ev.Rate(0x4901, s.FpsN(), s.FpsD())
+            slots.Add(ev.Clone())
+        }
+        c.Vector(0x4403, "Slots", slots)
+        self.Mobs().Add(c.Clone())
+        discard self.Busy().Remove(s.IdValue())
+        self.Comps().Set(s.IdValue(), r.Clone())
+        return r
+    }
+
+    fn TrackSequence(self, s Sequence, t Track, video bool) WObj {
+        const dd = DdPicture() if video else DdSound()
+        const n = s.FpsN()
+        const d = s.FpsD()
+        const pieces = cells.Handles<Piece>()
+        var last i64 = 0
+        for c in s.OnTrack(t.IdValue()).Items() {
+            var r = NoMobRef()
+            var avail i64 = -1
+            if c.Kind() == ClipKind.Media {
+                const m = self.P().FindMedia(c.Media())
+                if !m.IsNull() && m.Kind() == "file" {
+                    r = self.MasterFor(m)
+                    if !m.Still() && m.Duration() > 0 {
+                        avail = m.Duration()
+                    }
+                }
+            } else {
+                if c.Kind() == ClipKind.Sequence {
+                    const inner = self.P().FindSequence(c.Sequence())
+                    if !inner.IsNull() {
+                        r = self.CompFor(inner)
+                        avail = inner.Duration()
+                    }
+                }
+            }
+            if r.IsNull() continue
+            const slotId u32 = r.Vslot() if video else r.Aslot()
+            if slotId == 0 continue
+            const pc = NewPiece()
+            pc.SetClip(c.Clone())
+            pc.SetR(r.Clone())
+            pc.SetSlot(slotId)
+            pc.SetPos(values.MaxLong(ToUnits(c.Position(), n, d), last))
+            pc.SetEnd(ToUnits(c.End(), n, d))
+            if pc.End() <= pc.Pos() continue
+            pc.SetSrc(values.MaxLong(0, c.InPoint() + FromUnits(pc.Pos(), n, d) - c.Position()))
+            if avail >= 0 {
+                pc.SetRoom(values.MaxLong(0, ToUnits(avail - pc.Src() - FromUnits(pc.End(), n, d) + FromUnits(pc.Pos(), n, d), n, d)))
+            }
+            pc.SetBusy(pc.Pos())
+            pieces.Add(pc.Clone())
+            last = pc.End()
+        }
+        for i in range(1, pieces.Size(), 1) {
+            const a = pieces.At(i - 1)
+            const b = pieces.At(i)
+            if a.End() != b.Pos() continue
+            const tr = s.TransitionBetween(a.Clip().IdValue(), b.Clip().IdValue())
+            if tr.IsNull() continue
+            const start = ToUnits(tr.StartAt(b.Clip().Position()), n, d)
+            const len = ToUnits(tr.Duration(), n, d)
+            const lead = b.Pos() - start
+            const tail = len - lead
+            if len <= 0 || lead < 0 || tail < 0 || start < a.Busy() || tail > b.End() - b.Pos() continue
+            if FromUnits(lead, n, d) > b.Src() + Second() / 1000 continue
+            if a.Room() >= 0 && tail > a.Room() continue
+            b.SetLead(lead)
+            b.SetTrans(len)
+            b.SetBusy(b.Pos() + tail)
+            a.SetTail(tail)
+        }
+        const items = cells.Handles<WObj>()
+        var cursor i64 = 0
+        for pc in pieces.Items() {
+            if pc.Trans() > 0 {
+                items.Add(self.Transition(dd, video, pc.Trans(), pc.Lead()))
+                cursor -= pc.Trans()
+            } else {
+                if pc.Pos() > cursor {
+                    items.Add(self.Component(CFiller(), dd, pc.Pos() - cursor))
+                    cursor = pc.Pos()
+                }
+            }
+            const begin = pc.Pos() - pc.Lead()
+            const len = pc.End() + pc.Tail() - begin
+            const start = values.MaxLong(0, ToUnits(pc.Src() - FromUnits(pc.Lead(), n, d), pc.R().N(), pc.R().D()))
+            items.Add(self.SourceClip(dd, len, pc.R().IdValue(), pc.Slot(), start))
+            pc.R().SetExtent(values.MaxLong(pc.R().Extent(), start + ToUnits(FromUnits(len, n, d), pc.R().N(), pc.R().D())))
+            cursor = begin + len
+        }
+        return self.Sequence(dd, cursor, items)
+    }
+
+    fn Definition(self, klass String, id String, name String, description String) WObj {
+        const o = NewWObj(klass)
+        o.SetKey(Auid(id))
+        discard o.Put(0x1b01, Auid(id))
+        o.Text(0x1b02, name)
+        o.Text(0x1b03, description)
+        return o
+    }
+
+    fn Dictionary(self) WObj {
+        const dict = NewWObj(CDictionary())
+        const datadefs = cells.Handles<WObj>()
+        datadefs.Add(self.Definition(CDatadef(), DdPicture(), "DataDef_Picture", "Picture data"))
+        datadefs.Add(self.Definition(CDatadef(), DdSound(), "DataDef_Sound", "Sound data"))
+        datadefs.Add(self.Definition(CDatadef(), DdDescriptive(), "DataDef_DescriptiveMetadata", "Descriptive metadata"))
+        dict.Keyed(0x2605, "DataDefinitions", 0x1b01, datadefs)
+        const opdefs = cells.Handles<WObj>()
+        const vd = self.Definition(COpdef(), OpVideoDissolve(), "VideoDissolve_2", "Video Dissolve")
+        vd.Link(0x1e01, TableDatadefs(), 0x1b01, Auid(DdPicture()))
+        vd.Word(0x1e07, 2)
+        opdefs.Add(vd.Clone())
+        const ad = self.Definition(COpdef(), OpAudioDissolve(), "MonoAudioDissolve", "Mono Audio Dissolve")
+        ad.Link(0x1e01, TableDatadefs(), 0x1b01, Auid(DdSound()))
+        ad.Word(0x1e07, 2)
+        opdefs.Add(ad.Clone())
+        dict.Keyed(0x2603, "OperationDefinitions", 0x1b01, opdefs)
+        return dict
+    }
+
+    fn Build(self, s Sequence) Result<values.Octets, values.Fault> {
+        self.Scan(s)
+        discard self.CompFor(s)
+        for r in self.Masters().Values().Items() {
+            const len = values.MaxLong(r.BaseLength(), r.Extent())
+            const o = NewOut()
+            o.I64(len)
+            const data = o.Take()
+            for prop in r.Lengths().Items() {
+                prop.SetData(data.Copy())
+            }
+        }
+        const content = NewWObj(CContent())
+        content.Keyed(0x1901, "Mobs", 0x4401, self.Mobs())
+        const ident = NewWObj(CIdentification())
+        ident.Text(0x3c01, "Singularity")
+        ident.Text(0x3c02, "Montage")
+        ident.Text(0x3c04, "1.0")
+        discard ident.Put(0x3c05, Auid(ProductId()))
+        ident.Stamp(0x3c06, self.Now())
+        ident.Text(0x3c08, "Linux")
+        discard ident.Put(0x3c09, Auid(values.NewUuid()))
+        const header = NewWObj(CHeader())
+        const bo = NewOut()
+        bo.U16(0x4949)
+        discard header.Put(0x3b01, bo.Take())
+        header.Stamp(0x3b02, self.Now())
+        header.Strong(0x3b03, "Content", content)
+        header.Strong(0x3b04, "Dictionary", self.Dictionary())
+        const version = values.OctetsOfInts([1, 2])
+        discard header.Put(0x3b05, version)
+        header.Vector(0x3b06, "IdentificationList", ItemsOf(ident, NoWObj()))
+        header.Word(0x3b07, 1)
+        discard header.Put(0x3b09, Auid(EditProtocol()))
+        const root = NewWObj(RootClass())
+        const meta = NewWObj(CMeta())
+        meta.Keyed(0x0003, "ClassDefinitions", 0x0005, cells.Handles<WObj>())
+        meta.Keyed(0x0004, "TypeDefinitions", 0x0005, cells.Handles<WObj>())
+        root.Strong(0x0001, "MetaDictionary", meta)
+        root.Strong(0x0002, "Header", header)
+        const tree = NewCfbNode("Root Entry", true)
+        const done = Store(root, tree) else fault { return .Err(fault) }
+        discard done
+        const refs = NewOut()
+        const items = cells.NewList<u16>(fn(value u16) u16 { value }, fn(left u16, right u16) bool { left == right })
+        items.Add(0x0002)
+        items.Add(0x3b04)
+        items.Add(0x2605)
+        items.Add(0)
+        const datadefs = items.Clone()
+        const items2 = cells.NewList<u16>(fn(value u16) u16 { value }, fn(left u16, right u16) bool { left == right })
+        items2.Add(0x0002)
+        items2.Add(0x3b04)
+        items2.Add(0x2603)
+        items2.Add(0)
+        const opdefs = items2.Clone()
+        refs.U8(0x4c)
+        refs.U16(2)
+        refs.U32(values.UintOfI32(datadefs.Size() + opdefs.Size()))
+        for v in datadefs.Items() {
+            refs.U16(u32.From(v))
+        }
+        for v2 in opdefs.Items() {
+            refs.U16(u32.From(v2))
+        }
+        tree.Stream("referenced properties", refs.Take())
+        const got = Compound(tree) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoAafWriter() AafWriter { AafWriter { cell = cells.NullCell<aafWriterData>() } }
+
+fn aafWriterFields() aafWriterData {
+
+    aafWriterData {
+        p = NoProject()
+        mn = 0
+        md = 0
+        now = platform.DateTimeNowUtc()
+        mobs = cells.Handles<WObj>()
+        masters = cells.TextMap<MobRef>(fn(value MobRef) MobRef { value.Clone() })
+        comps = cells.TextMap<MobRef>(fn(value MobRef) MobRef { value.Clone() })
+        busy = cells.TextSet()
+        usage = cells.TextMap<i32>(fn(value i32) i32 { value })
+        scanned = cells.TextSet()
+    }
+}
+
+fn freshAafWriter() AafWriter {
+
+    AafWriter { cell = cells.NewCell(aafWriterFields()) }
+}
+
+fn NewAafWriter(p Project, s Sequence) AafWriter {
+    const made = freshAafWriter()
+    made.SetP(p.Clone())
+    made.SetMn(s.FpsN())
+    made.SetMd(s.FpsD())
+    made
+}
+
+fn Freesect() u32 { 0xFFFFFFFF }
+
+fn Endofchain() u32 { 0xFFFFFFFE }
+
+fn Fatsect() u32 { 0xFFFFFFFD }
+
+fn Difsect() u32 { 0xFFFFFFFC }
+
+fn Nostream() u32 { 0xFFFFFFFF }
+
+fn Maxregsect() u32 { 0xFFFFFFFA }
+
+fn MiniCutoff() i32 { 4096 }
+
+fn Sector() i32 { 512 }
+
+fn SfData() u8 { 0x82 }
+
+fn SfStrong() u8 { 0x22 }
+
+fn SfVector() u8 { 0x32 }
+
+fn SfSet() u8 { 0x3A }
+
+fn SfWeak() u8 { 0x02 }
+
+fn RootClass() String { "b3b398a5-1c90-11d4-8053-080036210804" }
+
+fn FileClass() String { "42464141-000d-4d4f-060e-2b34010101ff" }
+
+fn CMeta() String { "0d010101-0225-0000-060e-2b3402060101" }
+
+fn CHeader() String { "0d010101-0101-2f00-060e-2b3402060101" }
+
+fn CContent() String { "0d010101-0101-1800-060e-2b3402060101" }
+
+fn CDictionary() String { "0d010101-0101-2200-060e-2b3402060101" }
+
+fn CIdentification() String { "0d010101-0101-3000-060e-2b3402060101" }
+
+fn CDatadef() String { "0d010101-0101-1b00-060e-2b3402060101" }
+
+fn COpdef() String { "0d010101-0101-1c00-060e-2b3402060101" }
+
+fn CComposition() String { "0d010101-0101-3500-060e-2b3402060101" }
+
+fn CMaster() String { "0d010101-0101-3600-060e-2b3402060101" }
+
+fn CSource() String { "0d010101-0101-3700-060e-2b3402060101" }
+
+fn CTimelineSlot() String { "0d010101-0101-3b00-060e-2b3402060101" }
+
+fn CEventSlot() String { "0d010101-0101-3900-060e-2b3402060101" }
+
+fn CSequence() String { "0d010101-0101-0f00-060e-2b3402060101" }
+
+fn CSourceClip() String { "0d010101-0101-1100-060e-2b3402060101" }
+
+fn CFiller() String { "0d010101-0101-0900-060e-2b3402060101" }
+
+fn CTransition() String { "0d010101-0101-1700-060e-2b3402060101" }
+
+fn COperationGroup() String { "0d010101-0101-0a00-060e-2b3402060101" }
+
+fn CSelector() String { "0d010101-0101-0e00-060e-2b3402060101" }
+
+fn CEssenceGroup() String { "0d010101-0101-0500-060e-2b3402060101" }
+
+fn CCommentMarker() String { "0d010101-0101-0800-060e-2b3402060101" }
+
+fn CDescriptiveMarker() String { "0d010101-0101-4100-060e-2b3402060101" }
+
+fn CImportDescriptor() String { "0d010101-0101-4a00-060e-2b3402060101" }
+
+fn CNetworkLocator() String { "0d010101-0101-3200-060e-2b3402060101" }
+
+fn DdPicture() String { "01030202-0100-0000-060e-2b3404010101" }
+
+fn DdSound() String { "01030202-0200-0000-060e-2b3404010101" }
+
+fn DdDescriptive() String { "01030201-1000-0000-060e-2b3404010101" }
+
+fn DdLegacyPicture() String { "6f3c8ce1-6cef-11d2-807d-006008143e6f" }
+
+fn DdLegacySound() String { "78e1ebe1-6cef-11d2-807d-006008143e6f" }
+
+fn DdPictureMatte() String { "05cba732-1daa-11d3-80ad-006008143e6f" }
+
+fn OpVideoDissolve() String { "0c3bea40-fc05-11d2-8a29-0050040ef7d2" }
+
+fn OpAudioDissolve() String { "0c3bea41-fc05-11d2-8a29-0050040ef7d2" }
+
+fn EditProtocol() String { "0d011201-0100-0000-060e-2b3404010105" }
+
+fn ProductId() String { "7a1e3c52-9b1f-4d0e-a6f2-3f8c5d21b904" }
+
+fn TableDatadefs() u16 { 0 }
+
+fn TableOpdefs() u16 { 1 }
+
+fn Rd16(d values.Octets, i i64) u16 {
+    if i < 0 || i + 2 > i64.From(d.Size()) return 0
+    const k = values.IntOfI64(i)
+    return values.UshortOfI32(i32.From(d.At(k)) | (i32.From(d.At(k + 1)) << 8))
+}
+
+fn Rd32(d values.Octets, i i64, fallback u32) u32 {
+    if i < 0 || i + 4 > i64.From(d.Size()) return fallback
+    const k = values.IntOfI64(i)
+    return ((u32.From(d.At(k)) | (u32.From(d.At(k + 1)) << 8)) | (u32.From(d.At(k + 2)) << 16)) | (u32.From(d.At(k + 3)) << 24)
+}
+
+fn Rd64(d values.Octets, i i64) i64 {
+    return values.LongOfU64(u64.From(Rd32(d, i, 0)) | values.ShlU64(u64.From(Rd32(d, i + 4, 0)), 32))
+}
+
+fn Utf16z(s String) values.Octets {
+    const o = NewOut()
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(s, &i, &c) {
+        if c >= 0x10000 {
+            const v = values.SubU32(c, 0x10000)
+            o.U16(values.AddU32(u32.From(0xD800), v >> 10))
+            o.U16(values.AddU32(u32.From(0xDC00), v & 0x3FF))
+        } else {
+            o.U16(c)
+        }
+    }
+    o.U16(0)
+    return o.Take()
+}
+
+fn Utf16Units(s String) i32 {
+    var n = 0
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(s, &i, &c) {
+        n += 2 if c >= 0x10000 else 1
+    }
+    return n
+}
+
+fn Utf16Text(d values.Octets, start i32, len i32) String {
+    const sb = cells.NewWriter()
+    const end = numeric.MinInt(d.Size(), start + len)
+    var i = start
+    while i + 1 < end {
+        var u = values.UintOfI32(i32.From(d.At(i)) | (i32.From(d.At(i + 1)) << 8))
+        if u == 0 break
+        if u >= 0xD800 && u < 0xDC00 && i + 3 < end {
+            const lo = values.UintOfI32(i32.From(d.At(i + 2)) | (i32.From(d.At(i + 3)) << 8))
+            if lo >= 0xDC00 && lo < 0xE000 {
+                sb.AppendChar(values.AddU32(values.AddU32(u32.From(0x10000), values.ShlU32(values.SubU32(u, 0xD800), 10)), values.SubU32(lo, 0xDC00)))
+                i += 2
+                i += 2
+                continue
+            }
+        }
+        if u >= 0xD800 && u < 0xE000 {
+            u = 0xFFFD
+        }
+        sb.AppendChar(u)
+        i += 2
+    }
+    return sb.Text()
+}
+
+fn Auid(text String) values.Octets {
+    const hex = values.Replaced(text, "-", "")
+    const c = values.NewOctets(16)
+    var i = 0
+    while i < 16 && i * 2 + 1 < cells.Length(hex) {
+        c.Set(i, values.ByteOfI32(values.ShlI32(values.HexDigitValue(values.UintOfI8(values.SmallOfU8(cells.ByteAt(hex, i * 2)))), 4) | values.HexDigitValue(values.UintOfI8(values.SmallOfU8(cells.ByteAt(hex, i * 2 + 1))))))
+        i += 1
+    }
+    const le = values.OctetsOfInts([i32.From(c.At(3)), i32.From(c.At(2)), i32.From(c.At(1)), i32.From(c.At(0)), i32.From(c.At(5)), i32.From(c.At(4)), i32.From(c.At(7)), i32.From(c.At(6)), i32.From(c.At(8)), i32.From(c.At(9)), i32.From(c.At(10)), i32.From(c.At(11)), i32.From(c.At(12)), i32.From(c.At(13)), i32.From(c.At(14)), i32.From(c.At(15))])
+    return le.Copy()
+}
+
+fn AuidText(b values.Octets, o i32) String {
+    if o < 0 || o + 16 > b.Size() return ""
+    return values.Hex(u64.From(b.At(o + 3)), 2) + values.Hex(u64.From(b.At(o + 2)), 2) + values.Hex(u64.From(b.At(o + 1)), 2) + values.Hex(u64.From(b.At(o)), 2) + "-" + values.Hex(u64.From(b.At(o + 5)), 2) + values.Hex(u64.From(b.At(o + 4)), 2) + "-" + values.Hex(u64.From(b.At(o + 7)), 2) + values.Hex(u64.From(b.At(o + 6)), 2) + "-" + values.Hex(u64.From(b.At(o + 8)), 2) + values.Hex(u64.From(b.At(o + 9)), 2) + "-" + values.Hex(u64.From(b.At(o + 10)), 2) + values.Hex(u64.From(b.At(o + 11)), 2) + values.Hex(u64.From(b.At(o + 12)), 2) + values.Hex(u64.From(b.At(o + 13)), 2) + values.Hex(u64.From(b.At(o + 14)), 2) + values.Hex(u64.From(b.At(o + 15)), 2)
+}
+
+fn HexOf(b values.Octets) String {
+    const sb = cells.NewWriter()
+    var any = false
+    for v in b.Items() {
+        sb.Append(values.Hex(u64.From(v), 2))
+        if i32.From(v) != 0 {
+            any = true
+        }
+    }
+    return sb.Text() if any else ""
+}
+
+fn NewMobId() values.Octets {
+    const label = values.OctetsOfInts([0x06, 0x0a, 0x2b, 0x34, 0x01, 0x01, 0x01, 0x05, 0x01, 0x01, 0x0f, 0x20, 0x13, 0x00, 0x00, 0x00])
+    const o = NewOut()
+    o.Raw(label)
+    o.Raw(Auid(values.NewUuid()))
+    return o.Take()
+}
+
+fn ToUnits(t i64, n i32, d i32) i64 {
+    if n <= 0 || d <= 0 return 0
+    return values.LongOfF64(numeric.Round(values.RealOfI64(t) * f64.From(n) / (f64.From(d) * values.RealOfI64(Second()))))
+}
+
+fn FromUnits(u i64, n i32, d i32) i64 {
+    if n <= 0 || d <= 0 return 0
+    return values.LongOfF64(numeric.Round(values.RealOfI64(u) * f64.From(d) * values.RealOfI64(Second()) / f64.From(n)))
+}
+
+fn NameOrder(a String, b String) i32 {
+    const la = Utf16Units(a)
+    const lb = Utf16Units(b)
+    if la != lb {
+        return -1 if la < lb else 1
+    }
+    return strings.Compare(values.Up(a), values.Up(b))
+}
+
+fn Mangle(name String, pid u32, size i32) String {
+    const h = values.Hex(u64.From(pid), 0)
+    const max = size - cells.Length(h) - 2
+    var n = strings.Copy(name)
+    if cells.Length(n) > max {
+        const half = max / 2
+        const sb = cells.NewWriter()
+        for i in range(0, max, 1) {
+            if i < half {
+                sb.Append(values.ByteText(cells.ByteAt(n, i)))
+            } else {
+                if i == half {
+                    sb.AppendChar(45)
+                } else {
+                    sb.Append(values.ByteText(cells.ByteAt(n, cells.Length(n) - (max - i))))
+                }
+            }
+        }
+        n = sb.Text()
+    }
+    return n + "-" + h
+}
+
+fn Gather(n CfbNode, all cells.List<CfbNode>) Result<bool, values.Fault> {
+    if Utf16Units(n.Name()) > 31 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "An AAF storage name is too long.")))
+    }
+    n.SetIdValue(all.Size())
+    all.Add(n.Clone())
+    for k in n.Kids().Items() {
+        const done = Gather(k, all) else fault { return .Err(fault) }
+        discard done
+    }
+    .Ok(true)
+}
+
+fn Balance(sorted cells.List<CfbNode>, lo i32, hi i32, depth i32, &deepest i32) i32 {
+    if lo > hi return -1
+    const mid = (lo + hi) / 2
+    const n = sorted.At(mid)
+    n.SetDepth(depth)
+    if depth > deepest {
+        deepest = depth
+    }
+    n.SetLeft(Balance(sorted, lo, mid - 1, depth + 1, &deepest))
+    n.SetRight(Balance(sorted, mid + 1, hi, depth + 1, &deepest))
+    return n.IdValue()
+}
+
+fn Alloc(body Out, fat cells.List<u32>, d values.Octets) u32 {
+    const start = values.UintOfI32(fat.Size())
+    const n = numeric.MaxInt(1, (d.Size() + Sector() - 1) / Sector())
+    for i in range(0, n, 1) {
+        fat.Add(values.AddU32(values.AddU32(start, values.UintOfI32(i)), 1) if i + 1 < n else Endofchain())
+    }
+    body.Raw(d)
+    body.Fill(n * Sector() - d.Size(), 0)
+    return start
+}
+
+fn DirEntry(o Out, n CfbNode) void {
+    const name = Utf16z(n.Name())
+    const block = values.NewOctets(64)
+    block.Write(0, name, 0, numeric.MinInt(64, name.Size()))
+    o.Raw(block)
+    o.U16(values.UintOfI32(name.Size()))
+    o.U8(5 if n.IdValue() == 0 else values.ByteOfI32(1 if n.IsStorage() else 2))
+    o.U8(0 if n.Red() else 1)
+    o.U32(Nostream() if n.Left() < 0 else values.UintOfI32(n.Left()))
+    o.U32(Nostream() if n.Right() < 0 else values.UintOfI32(n.Right()))
+    o.U32(Nostream() if n.Child() < 0 else values.UintOfI32(n.Child()))
+    o.Raw(n.Clsid().Copy() if n.IsStorage() else values.NewOctets(16))
+    o.U32(0)
+    o.Fill(16, 0)
+    o.U32(0 if n.IsStorage() && n.IdValue() != 0 else n.Start())
+    o.U32(values.UintOfI64(n.Size()))
+    o.U32(0)
+}
+
+fn EmptyEntry(o Out) void {
+    o.Fill(66, 0)
+    o.U8(0)
+    o.U8(0)
+    o.U32(Nostream())
+    o.U32(Nostream())
+    o.U32(Nostream())
+    o.Fill(16 + 4 + 16 + 4 + 8, 0)
+}
+
+fn Compound(root CfbNode) Result<values.Octets, values.Fault> {
+    const all = cells.Handles<CfbNode>()
+    const done = Gather(root, all) else fault { return .Err(fault) }
+    discard done
+    for n in all.Items() {
+        if !n.IsStorage() || n.Kids().Size() == 0 continue
+        const sorted = cells.Handles<CfbNode>()
+        sorted.AddAll(n.Kids())
+        sorted.Sort(fn(a CfbNode, b CfbNode) i32 {
+            NameOrder(a.Name(), b.Name())
+        })
+        for i in range(1, sorted.Size(), 1) {
+            if NameOrder(sorted.At(i - 1).Name(), sorted.At(i).Name()) == 0 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "The AAF document has duplicated entries.")))
+            }
+        }
+        var deepest = 0
+        n.SetChild(Balance(sorted, 0, sorted.Size() - 1, 0, &deepest))
+        for k in sorted.Items() {
+            k.SetRed(deepest > 0 && k.Depth() == deepest)
+        }
+    }
+    const body = NewOut()
+    const fat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    for n2 in all.Items() {
+        if n2.IsStorage() || n2.Data().Size() < MiniCutoff() continue
+        n2.SetSize(i64.From(n2.Data().Size()))
+        n2.SetStart(Alloc(body, fat, n2.Data()))
+    }
+    const mini = NewOut()
+    const minifat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    for n3 in all.Items() {
+        if n3.IsStorage() || n3.Data().Size() == 0 || n3.Data().Size() >= MiniCutoff() continue
+        n3.SetSize(i64.From(n3.Data().Size()))
+        n3.SetStart(values.UintOfI32(minifat.Size()))
+        const count = (n3.Data().Size() + 63) / 64
+        for k in range(0, count, 1) {
+            minifat.Add(values.AddU32(values.AddU32(n3.Start(), values.UintOfI32(k)), 1) if k + 1 < count else Endofchain())
+        }
+        mini.Raw(n3.Data())
+        mini.Pad(64, 0)
+    }
+    root.SetSize(i64.From(mini.Size()))
+    root.SetStart(Alloc(body, fat, mini.Take()) if mini.Size() > 0 else Endofchain())
+    var minifatStart = Endofchain()
+    var minifatCount = 0
+    if minifat.Size() > 0 {
+        const mf = NewOut()
+        for v in minifat.Items() {
+            mf.U32(v)
+        }
+        mf.Pad(Sector(), 0xff)
+        minifatCount = mf.Size() / Sector()
+        minifatStart = Alloc(body, fat, mf.Take())
+    }
+    const dir = NewOut()
+    for n4 in all.Items() {
+        DirEntry(dir, n4)
+    }
+    while dir.Size() % Sector() != 0 {
+        EmptyEntry(dir)
+    }
+    const dirStart = Alloc(body, fat, dir.Take())
+    const used = fat.Size()
+    var nfat = 0
+    var ndif = 0
+    while true {
+        const total = used + nfat + ndif
+        const f2 = (total + 127) / 128
+        const d2 = (f2 - 109 + 126) / 127 if f2 > 109 else 0
+        if f2 == nfat && d2 == ndif break
+        nfat = f2
+        ndif = d2
+    }
+    for i in range(0, nfat, 1) {
+        fat.Add(Fatsect())
+    }
+    for i in range(0, ndif, 1) {
+        fat.Add(Difsect())
+    }
+    const fo = NewOut()
+    for v in fat.Items() {
+        fo.U32(v)
+    }
+    while fo.Size() < nfat * Sector() {
+        fo.U32(Freesect())
+    }
+    const dif = NewOut()
+    for j in range(0, ndif, 1) {
+        for k in range(0, 127, 1) {
+            const idx = 109 + j * 127 + k
+            dif.U32(values.UintOfI32(used + idx) if idx < nfat else Freesect())
+        }
+        dif.U32(values.UintOfI32(used + nfat + j + 1) if j + 1 < ndif else Endofchain())
+    }
+    const h = NewOut()
+    const magic = values.OctetsOfInts([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+    h.Raw(magic)
+    h.Raw(Auid(FileClass()))
+    h.U16(0x3e)
+    h.U16(3)
+    h.U16(0xfffe)
+    h.U16(9)
+    h.U16(6)
+    h.Fill(6, 0)
+    h.U32(0)
+    h.U32(values.UintOfI32(nfat))
+    h.U32(dirStart)
+    h.U32(0)
+    h.U32(values.UintOfI32(MiniCutoff()))
+    h.U32(minifatStart)
+    h.U32(values.UintOfI32(minifatCount))
+    h.U32(values.UintOfI32(used + nfat) if ndif > 0 else Endofchain())
+    h.U32(values.UintOfI32(ndif))
+    for i in range(0, 109, 1) {
+        h.U32(values.UintOfI32(used + i) if i < nfat else Freesect())
+    }
+    h.Raw(body.Take())
+    h.Raw(fo.Take())
+    h.Raw(dif.Take())
+    return .Ok(h.Take())
+}
+
+fn Store(o WObj, dir CfbNode) Result<bool, values.Fault> {
+    dir.SetClsid(Auid(o.Klass()))
+    const head = NewOut()
+    const body = NewOut()
+    head.U8(0x4c)
+    head.U8(32)
+    head.U16(values.UintOfI32(o.Props().Size()))
+    for p in o.Props().Items() {
+        var data = p.Data().Copy()
+        if i32.From(p.Format()) == i32.From(SfStrong()) {
+            const n = Mangle(p.Name(), u32.From(p.Pid()), 32)
+            data = Utf16z(n)
+            const done = Store(p.Child(), dir.Storage(n)) else fault { return .Err(fault) }
+            discard done
+        } else {
+            if i32.From(p.Format()) == i32.From(SfVector()) || i32.From(p.Format()) == i32.From(SfSet()) {
+                const n = Mangle(p.Name(), u32.From(p.Pid()), 22)
+                data = Utf16z(n)
+                const idx = NewOut()
+                idx.U32(values.UintOfI32(p.Items().Size()))
+                idx.U32(values.UintOfI32(p.Items().Size()))
+                idx.U32(Freesect())
+                if i32.From(p.Format()) == i32.From(SfSet()) {
+                    idx.U16(u32.From(p.KeyPid()))
+                    idx.U8(values.ByteOfI32(p.Items().At(0).Key().Size() if p.Items().Size() > 0 else 16))
+                }
+                var i = 0
+                while i < p.Items().Size() {
+                    idx.U32(values.UintOfI32(i))
+                    if i32.From(p.Format()) == i32.From(SfSet()) {
+                        idx.U32(1)
+                        idx.Raw(p.Items().At(i).Key())
+                    }
+                    const done = Store(p.Items().At(i), dir.Storage(n + "{" + values.Hex(values.UlongOfI32(i), 0) + "}")) else fault { return .Err(fault) }
+                    discard done
+                    i += 1
+                }
+                dir.Stream(n + " index", idx.Take())
+            }
+        }
+        if data.Size() > 0xFFFF {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "An AAF property is too large.")))
+        }
+        head.U16(u32.From(p.Pid()))
+        head.U16(u32.From(p.Format()))
+        head.U16(values.UintOfI32(data.Size()))
+        body.Raw(data)
+    }
+    head.Raw(body.Take())
+    dir.Stream("properties", head.Take())
+    .Ok(true)
+}
+
+fn ItemsOf(first WObj, second WObj) cells.List<WObj> {
+    const r = cells.Handles<WObj>()
+    r.Add(first.Clone())
+    if !second.IsNull() {
+        r.Add(second.Clone())
+    }
+    return r
+}
+
+fn AafRead(data values.Octets, origin platform.File) Result<Project, values.Fault> {
+    const got = NewReader(data, origin) else fault { return .Err(fault) }
+    const got2 = got.Run() else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}
+
+fn AafWrite(p Project, s Sequence, file platform.File) Result<bool, values.Fault> {
+    const got = NewAafWriter(p, s).Build(s) else fault { return .Err(fault) }
+    const bytes = got.Clone()
+    const got2 = file.ReplaceContents(bytes) else fault { return .Err(fault) }
+    .Ok(true)
+}

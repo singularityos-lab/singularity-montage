@@ -1,0 +1,753 @@
+package main
+
+import sinty.cells
+import sinty.fibers
+import montage
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.sounds
+import sinty.values
+import sit
+import std.text as strings
+
+struct playbackTrimPreview {
+    left Option<sit.Texture>
+    right Option<sit.Texture>
+}
+
+struct renderedFrameData {
+    time i64
+    texture Option<sit.Texture>
+    image rasters.FloatImage
+}
+
+struct RenderedFrame implements cells.Handle<RenderedFrame> {
+    cell cells.Cell<renderedFrameData>
+
+    fn Clone(self) RenderedFrame { RenderedFrame { cell = self.cell.Clone() } }
+
+    fn Same(self, other RenderedFrame) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data renderedFrameData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data renderedFrameData) void capture(value) { data.time = value }) }
+
+    fn Texture(self) sit.Texture { cells.Read(self.cell, fn(data renderedFrameData) sit.Texture { values.Must(data.texture) }) }
+
+    fn SetTexture(self, value sit.Texture) void { self.cell.Edit(fn(&data renderedFrameData) void capture(value) { data.texture = .Some(value) }) }
+
+    fn Image(self) rasters.FloatImage { cells.Read(self.cell, fn(data renderedFrameData) rasters.FloatImage { data.image.Clone() }) }
+
+    fn SetImage(self, value rasters.FloatImage) void { self.cell.Edit(fn(&data renderedFrameData) void capture(value) { data.image = value.Clone() }) }
+}
+
+fn NoRenderedFrame() RenderedFrame { RenderedFrame { cell = cells.NullCell<renderedFrameData>() } }
+
+fn renderedFrameFields() renderedFrameData {
+
+    renderedFrameData {
+        time = 0
+        texture = .None
+        image = rasters.NoFloatImage()
+    }
+}
+
+fn freshRenderedFrame() RenderedFrame {
+
+    RenderedFrame { cell = cells.NewCell(renderedFrameFields()) }
+}
+
+fn NewRenderedFrame() RenderedFrame {
+    const made = freshRenderedFrame()
+    made
+}
+
+struct audioOutData {
+    pipeline Unported_Gst_Pipeline_
+    src Unported_Gst_App_Src_
+    rate i32
+    available bool
+}
+
+struct AudioOut implements cells.Handle<AudioOut> {
+    cell cells.Cell<audioOutData>
+
+    fn Clone(self) AudioOut { AudioOut { cell = self.cell.Clone() } }
+
+    fn Same(self, other AudioOut) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Pipeline(self) Unported_Gst_Pipeline_ { cells.Read(self.cell, fn(data audioOutData) Unported_Gst_Pipeline_ { data.pipeline }) }
+
+    fn SetPipeline(self, value Unported_Gst_Pipeline_) void { self.cell.Edit(fn(&data audioOutData) void capture(value) { data.pipeline = value }) }
+
+    fn Src(self) Unported_Gst_App_Src_ { cells.Read(self.cell, fn(data audioOutData) Unported_Gst_App_Src_ { data.src }) }
+
+    fn SetSrc(self, value Unported_Gst_App_Src_) void { self.cell.Edit(fn(&data audioOutData) void capture(value) { data.src = value }) }
+
+    fn Rate(self) i32 { cells.Read(self.cell, fn(data audioOutData) i32 { data.rate }) }
+
+    fn SetRate(self, value i32) void { self.cell.Edit(fn(&data audioOutData) void capture(value) { data.rate = value }) }
+
+    fn Available(self) bool { cells.Read(self.cell, fn(data audioOutData) bool { data.available }) }
+
+    fn SetAvailable(self, value bool) void { self.cell.Edit(fn(&data audioOutData) void capture(value) { data.available = value }) }
+
+    fn Start(self) bool {
+        if !self.Available() return false
+        unported("ui_playback:31", "call Gst.Element.set_state on Gst.Pipeline?")
+        if unported("ui_playback:32", "call Gst.Element.set_state on Gst.Pipeline?").Same(unported("ui_playback:32", "enum value Gst.StateChangeReturn.FAILURE")) {
+            self.SetAvailable(false)
+            return false
+        }
+        return true
+    }
+
+    fn Push(self, data samples.Singles, frames i32, pts i64) bool {
+        if self.Src().IsNone() return false
+        const bytes = values.NewOctets(frames * 8)
+        unported("ui_playback:42", "function GLib.Memory.copy")
+        const buf = unported("ui_playback:43", "new Gst.Buffer (Gst.Buffer.wrapped)")
+        unported("ui_playback:44", "assignment to Gst.Buffer.pts")
+        unported("ui_playback:45", "assignment to Gst.Buffer.duration")
+        return unported("ui_playback:46", "call Gst.App.Src.push_buffer on Gst.App.Src?").Same(unported("ui_playback:46", "enum value Gst.FlowReturn.OK"))
+    }
+
+    fn Position(self) i64 {
+        var p i64 = 0
+        if !Pipeline().IsNone() && unported("ui_playback:51", "call Gst.Element.query_position on Gst.Pipeline?") return p
+        return -1
+    }
+
+    fn Stop(self) void {
+        if !Pipeline().IsNone() {
+            unported("ui_playback:56", "call Gst.Element.set_state on Gst.Pipeline?")
+        }
+    }
+
+    fn SetVolume(self, v f64) void {
+        if Pipeline().IsNone() return
+        unported("ui_playback:61", "call GLib.Object.set on Gst.Element?")
+    }
+}
+
+fn NoAudioOut() AudioOut { AudioOut { cell = cells.NullCell<audioOutData>() } }
+
+fn audioOutFields() audioOutData {
+
+    audioOutData {
+        pipeline = .None
+        src = .None
+        rate = 48000
+        available = false
+    }
+}
+
+fn freshAudioOut() AudioOut {
+
+    AudioOut { cell = cells.NewCell(audioOutFields()) }
+}
+
+fn NewAudioOut() AudioOut {
+    const made = freshAudioOut()
+    const desc = cells.Or(values.EnvironmentText("MONTAGE_AUDIO_SINK"), "autoaudiosink")
+    var failure Option<values.Fault> = .None
+    while true {
+        SetAudioOutPipeline(.Some(unported("ui_playback:19", "cast from Gst.Element? to Gst.Pipeline")))
+        made.SetSrc(.Some(unported("ui_playback:20", "cast from Gst.Element? to Gst.App.Src")))
+        unported("ui_playback:21", "assignment to Gst.App.Src.caps")
+        unported("ui_playback:22", "assignment to Gst.App.Src.max_bytes")
+        made.SetAvailable(true)
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Warn("audio output: " + e.Message)
+        }
+        None: {}
+    }
+    made
+}
+
+struct playbackData {
+    project montage.Project
+    custom montage.Sequence
+    previewScale f64
+    cache montage.FrameCache
+    proxies bool
+    keepImages bool
+    loopEnd i64
+    mutex i32
+    cond Option<Unported_GLib_Cond>
+    generation i32
+    requestTime i64
+    requestRate f64
+    snapshot montage.Project
+    snapshotSeq montage.Sequence
+    snapshotRevision i32
+    quit bool
+    queue cells.List<RenderedFrame>
+    playOrigin i64
+    clockOrigin i64
+    tickId u32
+    audio AudioOut
+    worker Unported_GLib_Thread_void___
+    audioWorker Unported_GLib_Thread_void___
+    audioGeneration i32
+    audioLock i32
+    liveMixer montage.AudioMixer
+    renderedFrames i64
+    droppedFrames i64
+    renderedCount i32
+    position i64
+    rate f64
+    frameEvent cells.Signal<RenderedFrame>
+    positionChangedEvent cells.Signal<i64>
+    stateChangedEvent cells.Signal<bool>
+    trimPreviewEvent cells.Signal<playbackTrimPreview>
+    noticeEvent cells.Signal<String>
+}
+
+struct Playback implements cells.Handle<Playback> {
+    cell cells.Cell<playbackData>
+
+    fn Clone(self) Playback { Playback { cell = self.cell.Clone() } }
+
+    fn Same(self, other Playback) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Project(self) montage.Project { cells.Read(self.cell, fn(data playbackData) montage.Project { data.project.Clone() }) }
+
+    fn SetProject(self, value montage.Project) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Custom(self) montage.Sequence { cells.Read(self.cell, fn(data playbackData) montage.Sequence { data.custom.Clone() }) }
+
+    fn SetCustom(self, value montage.Sequence) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.custom = value.Clone() }) }
+
+    fn PreviewScale(self) f64 { cells.Read(self.cell, fn(data playbackData) f64 { data.previewScale }) }
+
+    fn SetPreviewScale(self, value f64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.previewScale = value }) }
+
+    fn Cache(self) montage.FrameCache { cells.Read(self.cell, fn(data playbackData) montage.FrameCache { data.cache.Clone() }) }
+
+    fn SetCache(self, value montage.FrameCache) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.cache = value.Clone() }) }
+
+    fn Proxies(self) bool { cells.Read(self.cell, fn(data playbackData) bool { data.proxies }) }
+
+    fn SetProxies(self, value bool) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.proxies = value }) }
+
+    fn KeepImages(self) bool { cells.Read(self.cell, fn(data playbackData) bool { data.keepImages }) }
+
+    fn SetKeepImages(self, value bool) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.keepImages = value }) }
+
+    fn LoopEnd(self) i64 { cells.Read(self.cell, fn(data playbackData) i64 { data.loopEnd }) }
+
+    fn SetLoopEnd(self, value i64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.loopEnd = value }) }
+
+    fn Mutex(self) i32 { cells.Read(self.cell, fn(data playbackData) i32 { data.mutex }) }
+
+    fn SetMutex(self, value i32) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.mutex = value }) }
+
+    fn Cond(self) Unported_GLib_Cond { cells.Read(self.cell, fn(data playbackData) Unported_GLib_Cond { values.Must(data.cond) }) }
+
+    fn SetCond(self, value Unported_GLib_Cond) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.cond = .Some(value) }) }
+
+    fn Generation(self) i32 { cells.Read(self.cell, fn(data playbackData) i32 { data.generation }) }
+
+    fn SetGeneration(self, value i32) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.generation = value }) }
+
+    fn RequestTime(self) i64 { cells.Read(self.cell, fn(data playbackData) i64 { data.requestTime }) }
+
+    fn SetRequestTime(self, value i64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.requestTime = value }) }
+
+    fn RequestRate(self) f64 { cells.Read(self.cell, fn(data playbackData) f64 { data.requestRate }) }
+
+    fn SetRequestRate(self, value f64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.requestRate = value }) }
+
+    fn Snapshot(self) montage.Project { cells.Read(self.cell, fn(data playbackData) montage.Project { data.snapshot.Clone() }) }
+
+    fn SetSnapshot(self, value montage.Project) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.snapshot = value.Clone() }) }
+
+    fn SnapshotSeq(self) montage.Sequence { cells.Read(self.cell, fn(data playbackData) montage.Sequence { data.snapshotSeq.Clone() }) }
+
+    fn SetSnapshotSeq(self, value montage.Sequence) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.snapshotSeq = value.Clone() }) }
+
+    fn SnapshotRevision(self) i32 { cells.Read(self.cell, fn(data playbackData) i32 { data.snapshotRevision }) }
+
+    fn SetSnapshotRevision(self, value i32) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.snapshotRevision = value }) }
+
+    fn Quit(self) bool { cells.Read(self.cell, fn(data playbackData) bool { data.quit }) }
+
+    fn SetQuit(self, value bool) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.quit = value }) }
+
+    fn Queue(self) cells.List<RenderedFrame> { cells.Read(self.cell, fn(data playbackData) cells.List<RenderedFrame> { data.queue.Clone() }) }
+
+    fn SetQueue(self, value cells.List<RenderedFrame>) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.queue = value.Clone() }) }
+
+    fn PlayOrigin(self) i64 { cells.Read(self.cell, fn(data playbackData) i64 { data.playOrigin }) }
+
+    fn SetPlayOrigin(self, value i64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.playOrigin = value }) }
+
+    fn ClockOrigin(self) i64 { cells.Read(self.cell, fn(data playbackData) i64 { data.clockOrigin }) }
+
+    fn SetClockOrigin(self, value i64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.clockOrigin = value }) }
+
+    fn TickId(self) u32 { cells.Read(self.cell, fn(data playbackData) u32 { data.tickId }) }
+
+    fn SetTickId(self, value u32) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.tickId = value }) }
+
+    fn Audio(self) AudioOut { cells.Read(self.cell, fn(data playbackData) AudioOut { data.audio.Clone() }) }
+
+    fn SetAudio(self, value AudioOut) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.audio = value.Clone() }) }
+
+    fn Worker(self) Unported_GLib_Thread_void___ { cells.Read(self.cell, fn(data playbackData) Unported_GLib_Thread_void___ { data.worker }) }
+
+    fn SetWorker(self, value Unported_GLib_Thread_void___) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.worker = value }) }
+
+    fn AudioWorker(self) Unported_GLib_Thread_void___ { cells.Read(self.cell, fn(data playbackData) Unported_GLib_Thread_void___ { data.audioWorker }) }
+
+    fn SetAudioWorker(self, value Unported_GLib_Thread_void___) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.audioWorker = value }) }
+
+    fn AudioGeneration(self) i32 { cells.Read(self.cell, fn(data playbackData) i32 { data.audioGeneration }) }
+
+    fn SetAudioGeneration(self, value i32) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.audioGeneration = value }) }
+
+    fn AudioLock(self) i32 { cells.Read(self.cell, fn(data playbackData) i32 { data.audioLock }) }
+
+    fn SetAudioLock(self, value i32) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.audioLock = value }) }
+
+    fn LiveMixer(self) montage.AudioMixer { cells.Read(self.cell, fn(data playbackData) montage.AudioMixer { data.liveMixer.Clone() }) }
+
+    fn SetLiveMixer(self, value montage.AudioMixer) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.liveMixer = value.Clone() }) }
+
+    fn RenderedFrames(self) i64 { cells.Read(self.cell, fn(data playbackData) i64 { data.renderedFrames }) }
+
+    fn SetRenderedFrames(self, value i64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.renderedFrames = value }) }
+
+    fn DroppedFrames(self) i64 { cells.Read(self.cell, fn(data playbackData) i64 { data.droppedFrames }) }
+
+    fn SetDroppedFrames(self, value i64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.droppedFrames = value }) }
+
+    fn RenderedCount(self) i32 { cells.Read(self.cell, fn(data playbackData) i32 { data.renderedCount }) }
+
+    fn SetRenderedCount(self, value i32) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.renderedCount = value }) }
+
+    fn Position(self) i64 { cells.Read(self.cell, fn(data playbackData) i64 { data.position }) }
+
+    fn SetPosition(self, value i64) void {
+        if self.Position() == value return
+        self.cell.Edit(fn(&data playbackData) void capture(value) { data.position = value })
+        self.EmitNotice("position")
+    }
+
+    fn Rate(self) f64 { cells.Read(self.cell, fn(data playbackData) f64 { data.rate }) }
+
+    fn SetRate(self, value f64) void { self.cell.Edit(fn(&data playbackData) void capture(value) { data.rate = value }) }
+
+    fn OnFrame(self, $handler fn(RenderedFrame) void) u64 { cells.Read(self.cell, fn(data playbackData) cells.Signal<RenderedFrame> { data.frameEvent.Clone() }).Connect($handler) }
+
+    fn EmitFrame(self, f RenderedFrame) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<RenderedFrame> { data.frameEvent.Clone() }).Emit(f) }
+
+    fn ForgetFrame(self, id u64) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<RenderedFrame> { data.frameEvent.Clone() }).Disconnect(id) }
+
+    fn OnPositionChanged(self, $handler fn(i64) void) u64 { cells.Read(self.cell, fn(data playbackData) cells.Signal<i64> { data.positionChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitPositionChanged(self, time i64) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<i64> { data.positionChangedEvent.Clone() }).Emit(time) }
+
+    fn ForgetPositionChanged(self, id u64) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<i64> { data.positionChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStateChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data playbackData) cells.Signal<bool> { data.stateChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitStateChanged(self) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<bool> { data.stateChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetStateChanged(self, id u64) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<bool> { data.stateChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnTrimPreview(self, $handler fn(Option<sit.Texture>, Option<sit.Texture>) void) u64 { cells.Read(self.cell, fn(data playbackData) cells.Signal<playbackTrimPreview> { data.trimPreviewEvent.Clone() }).Connect(fn(value playbackTrimPreview) void capture($handler) { handler(value.left, value.right) }) }
+
+    fn EmitTrimPreview(self, left Option<sit.Texture>, right Option<sit.Texture>) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<playbackTrimPreview> { data.trimPreviewEvent.Clone() }).Emit(playbackTrimPreview { left = left right = right }) }
+
+    fn ForgetTrimPreview(self, id u64) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<playbackTrimPreview> { data.trimPreviewEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data playbackData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data playbackData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data playbackData) cells.Signal<RenderedFrame> { data.frameEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data playbackData) cells.Signal<i64> { data.positionChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data playbackData) cells.Signal<bool> { data.stateChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data playbackData) cells.Signal<playbackTrimPreview> { data.trimPreviewEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data playbackData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Playing(self) bool {
+        return self.Rate() != 0.0
+    }
+
+    fn Sequence(self) montage.Sequence {
+        const found = self.Custom()
+        return found.Clone() if !found.IsNull() else self.Project().Sequence()
+    }
+
+    fn FramesRendered(self) i32 {
+        return unported("ui_playback:374", "function GLib.AtomicInt.get")
+    }
+
+    fn Shutdown(self) void {
+        discard 0
+        self.SetQuit(true)
+        self.SetGeneration(self.Generation() + 1)
+        unported("ui_playback:119", "call GLib.Cond.broadcast on GLib.Cond")
+        discard 0
+        self.StopAudio()
+        if self.TickId() != 0 {
+            discard sit.RemoveSource(self.TickId())
+        }
+        self.SetTickId(0)
+        PlaybackRelease(self.Worker())
+        self.SetWorker(.None)
+    }
+
+    fn TakeSnapshot(self) montage.Project {
+        if !self.Custom().IsNull() {
+            const p = self.Project().Duplicate()
+            p.Sequences().Add(self.Custom().Copy())
+            p.SetActive(self.Custom().IdValue())
+            return p
+        }
+        if self.Snapshot().IsNull() || self.SnapshotRevision() != self.Project().Revision() || self.Snapshot().Active() != self.Project().Active() {
+            self.SetSnapshot(self.Project().Duplicate())
+            self.SetSnapshotRevision(self.Project().Revision())
+        }
+        return self.Snapshot()
+    }
+
+    fn Invalidate(self) void {
+        self.SetSnapshotRevision(-1)
+        if !self.Playing() {
+            self.Seek(self.Position())
+        } else {
+            self.Play(self.Rate())
+        }
+    }
+
+    fn Seek(self, t i64) void {
+        var t2 = t
+        const seq = self.Sequence()
+        t2 = values.ClampI64(t2, 0, values.MaxLong(0, seq.Duration()))
+        self.SetPosition(t2)
+        self.EmitPositionChanged(t2)
+        if self.Playing() {
+            self.Play(self.Rate())
+            return
+        }
+        const snap = self.TakeSnapshot()
+        discard 0
+        self.SetGeneration(self.Generation() + 1)
+        self.SetRequestTime(t2)
+        self.SetRequestRate(0.0)
+        self.SetSnapshotSeq(snap.Sequence())
+        self.SetSnapshot(snap.Clone())
+        self.Queue().Clear()
+        unported("ui_playback:173", "call GLib.Cond.broadcast on GLib.Cond")
+        discard 0
+    }
+
+    fn Play(self, newRate f64) void {
+        if newRate == 0.0 {
+            self.Pause()
+            return
+        }
+        const seq = self.Sequence()
+        if newRate > 0.0 && self.Position() >= seq.Duration() - seq.Frame() {
+            self.SetPosition(0)
+        }
+        const snap = self.TakeSnapshot()
+        self.StopAudio()
+        discard 0
+        self.SetGeneration(self.Generation() + 1)
+        self.SetRequestTime(self.Position())
+        self.SetRequestRate(newRate)
+        self.SetSnapshot(snap.Clone())
+        self.SetSnapshotSeq(snap.Sequence())
+        self.Queue().Clear()
+        unported("ui_playback:193", "call GLib.Cond.broadcast on GLib.Cond")
+        discard 0
+        self.SetRate(newRate)
+        self.SetPlayOrigin(self.Position())
+        self.SetClockOrigin(values.MonotonicMicros())
+        if newRate == 1.0 && self.Audio().Available() {
+            self.StartAudio(snap, self.Position())
+        }
+        if self.TickId() == 0 {
+            const owner = self.Clone()
+            self.SetTickId(sit.AddTimeout(0, 8, fn() bool capture($owner) { owner.Tick() }))
+        }
+        self.EmitStateChanged()
+    }
+
+    fn Pause(self) void {
+        if !self.Playing() return
+        self.SetRate(0.0)
+        self.StopAudio()
+        if self.TickId() != 0 {
+            discard sit.RemoveSource(self.TickId())
+        }
+        self.SetTickId(0)
+        discard 0
+        self.SetGeneration(self.Generation() + 1)
+        self.SetRequestTime(self.Position())
+        self.SetRequestRate(0.0)
+        self.Queue().Clear()
+        unported("ui_playback:214", "call GLib.Cond.broadcast on GLib.Cond")
+        discard 0
+        self.EmitStateChanged()
+    }
+
+    fn Toggle(self) void {
+        if self.Playing() {
+            self.Pause()
+        } else {
+            self.Play(1.0)
+        }
+    }
+
+    fn ClockNow(self) i64 {
+        if self.Rate() == 1.0 && self.AudioGeneration() > 0 {
+            const p = self.Audio().Position()
+            if p >= 0 return self.PlayOrigin() + p
+        }
+        return self.PlayOrigin() + values.LongOfF64(values.RealOfI64((values.MonotonicMicros() - self.ClockOrigin()) * 1000) * self.Rate())
+    }
+
+    fn Tick(self) bool {
+        if !self.Playing() {
+            self.SetTickId(0)
+            return false
+        }
+        const now = self.ClockNow()
+        const seq = self.Sequence()
+        const end i64 = self.LoopEnd() if self.LoopEnd() > 0 else seq.Duration()
+        if self.Rate() > 0.0 && now >= end || self.Rate() < 0.0 && now <= 0 {
+            self.SetPosition(values.MaxLong(0, end - seq.Frame()) if self.Rate() > 0.0 else 0)
+            self.Pause()
+            self.Seek(self.Position())
+            return false
+        }
+        var show = NoRenderedFrame()
+        discard 0
+        while self.Queue().Size() > 0 {
+            const head = self.Queue().First()
+            const due = head.Time() <= now if self.Rate() > 0.0 else head.Time() >= now
+            if !due break
+            if !show.IsNull() {
+                self.SetDroppedFrames(self.DroppedFrames() + 1)
+            }
+            show = self.Queue().RemoveAt(0)
+        }
+        unported("ui_playback:255", "call GLib.Cond.broadcast on GLib.Cond")
+        discard 0
+        self.SetPosition(values.ClampI64(now, 0, seq.Duration()))
+        if !show.IsNull() {
+            self.EmitFrame(show)
+        }
+        self.EmitPositionChanged(self.Position())
+        return true
+    }
+
+    fn StartAudio(self, snap montage.Project, from i64) void {
+        if !self.Audio().Start() return
+        self.SetAudioGeneration(self.AudioGeneration() + 1)
+        const my = self.AudioGeneration()
+        const seq = snap.Sequence()
+        const mixer = montage.NewAudioMixer(snap, seq, self.Audio().Rate(), self.Proxies())
+        mixer.SetMeter(sounds.NewLoudnessMeter(f64.From(self.Audio().Rate()), 2))
+        self.SetLiveMixer(mixer.Clone())
+        const sample = values.NewVar<i64>(mixer.ToSample(from), fn(value i64) i64 { value })
+        const end = mixer.ToSample(seq.Duration())
+        self.SetAudioWorker(.Some(unported("ui_playback:273", "new GLib.Thread<void*> (GLib.Thread)")))
+    }
+
+    fn StopAudio(self) void {
+        if self.AudioWorker().IsNone() return
+        unported("ui_playback:292", "function GLib.AtomicInt.inc")
+        self.Audio().Stop()
+        discard 0
+        discard 0
+        PlaybackRelease(self.AudioWorker())
+        self.SetAudioWorker(.None)
+    }
+
+    fn SetVolume(self, v f64) void {
+        self.Audio().SetVolume(v)
+    }
+
+    fn RunWorker(self) Unported_void_ {
+        var renderer = montage.NoRenderer()
+        var rendererProject = montage.NoProject()
+        while true {
+            discard 0
+            while !self.Quit() && self.RequestTime() < 0 {
+                unported("ui_playback:309", "call GLib.Cond.wait on GLib.Cond")
+            }
+            if self.Quit() {
+                discard 0
+                break
+            }
+            const gen = self.Generation()
+            const t = self.RequestTime()
+            const r = self.RequestRate()
+            const snap = self.Snapshot()
+            self.SetRequestTime(-1)
+            discard 0
+            if snap.IsNull() continue
+            if renderer.IsNull() || !rendererProject.Same(snap) {
+                if !renderer.IsNull() {
+                    renderer.Close()
+                }
+                renderer = montage.NewRenderer(snap, snap.Sequence(), self.PreviewScale(), self.Proxies())
+                renderer.SetCache(self.Cache())
+                rendererProject = snap.Clone()
+            }
+            const seq = snap.Sequence()
+            if r == 0.0 {
+                const f = self.Render(renderer, t)
+                discard 0
+                const current = gen == self.Generation()
+                discard 0
+                if current {
+                    const owner = self.Clone()
+                    const f2 = f.Clone()
+                    discard sit.AddIdle(200, fn() bool capture($owner, $f2) {
+                        owner.EmitFrame(f2)
+                        return false
+                    })
+                }
+                continue
+            }
+            var step = values.LongOfF64(values.RealOfI64(seq.Frame()) * numeric.Abs(r))
+            if numeric.Abs(r) > 1.0 {
+                step = values.LongOfF64(values.RealOfI64(seq.Frame()) * numeric.Ceil(numeric.Abs(r)))
+            }
+            var frameT = seq.Snap(t)
+            while true {
+                discard 0
+                while !self.Quit() && gen == self.Generation() && self.Queue().Size() >= 6 {
+                    unported("ui_playback:344", "call GLib.Cond.wait_until on GLib.Cond")
+                }
+                const stale = self.Quit() || gen != self.Generation()
+                discard 0
+                if stale break
+                if frameT < 0 || frameT > seq.Duration() break
+                const f = self.Render(renderer, frameT)
+                discard 0
+                if gen == self.Generation() {
+                    self.Queue().Add(f.Clone())
+                }
+                discard 0
+                frameT += step if r > 0.0 else -step
+            }
+        }
+        if !renderer.IsNull() {
+            renderer.Close()
+        }
+        unported("", "no empty value for void*?")
+    }
+
+    fn Render(self, renderer montage.Renderer, t i64) RenderedFrame {
+        const img = renderer.Render(t)
+        const bytes = montage.ColorPipelineEncodeRgba8(img, true)
+        const f = NewRenderedFrame()
+        f.SetTime(t)
+        f.SetTexture(unported("ui_playback:365", "new Sit.MemoryTexture (Sit.MemoryTexture)"))
+        if self.KeepImages() {
+            f.SetImage(img.Clone())
+        }
+        unported("ui_playback:367", "function GLib.AtomicInt.inc")
+        return f
+    }
+}
+
+fn NoPlayback() Playback { Playback { cell = cells.NullCell<playbackData>() } }
+
+fn playbackFields() playbackData {
+
+    playbackData {
+        project = montage.NoProject()
+        custom = montage.NoSequence()
+        previewScale = 0.5
+        cache = montage.NoFrameCache()
+        proxies = true
+        keepImages = false
+        loopEnd = -1
+        mutex = 0
+        cond = .None
+        generation = 0
+        requestTime = -1
+        requestRate = 0.0
+        snapshot = montage.NoProject()
+        snapshotSeq = montage.NoSequence()
+        snapshotRevision = -1
+        quit = false
+        queue = cells.Handles<RenderedFrame>()
+        playOrigin = 0
+        clockOrigin = 0
+        tickId = 0
+        audio = NoAudioOut()
+        worker = .None
+        audioWorker = .None
+        audioGeneration = 0
+        audioLock = 0
+        liveMixer = montage.NoAudioMixer()
+        renderedFrames = 0
+        droppedFrames = 0
+        renderedCount = 0
+        position = 0
+        rate = 0.0
+        frameEvent = cells.NewSignal<RenderedFrame>()
+        positionChangedEvent = cells.NewSignal<i64>()
+        stateChangedEvent = cells.NewSignal<bool>()
+        trimPreviewEvent = cells.NewSignal<playbackTrimPreview>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshPlayback() Playback {
+
+    Playback { cell = cells.NewCell(playbackFields()) }
+}
+
+fn NewPlayback(project montage.Project) Playback {
+    const made = freshPlayback()
+    made.SetProject(project.Clone())
+    made.SetAudio(NewAudioOut())
+    made.SetWorker(.Some(unported("ui_playback:104", "new GLib.Thread<void*> (GLib.Thread)")))
+    made
+}
+
+fn PlaybackRelease(thread Unported_GLib_Thread_void___) void {
+    if thread.IsNone() return
+    fibers.Start(fn() void capture(thread) {
+        unported("ui_playback:131", "call GLib.Thread.join on GLib.Thread<void*>?")
+        return
+    })
+}

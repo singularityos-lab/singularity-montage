@@ -1,0 +1,627 @@
+package montage
+
+import sinty.cells
+import sinty.keyframes
+import sinty.numeric
+import sinty.platform
+import sinty.rasters
+import sinty.samples
+import sinty.sounds
+import sinty.values
+import std.format
+import std.text as strings
+
+fn S() i64 { 1000000000 }
+
+fn RedAt(img rasters.FloatImage, x i32, y i32) f64 {
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 0.0
+    img.GetPixel(x, y, &r, &g, &b, &a)
+    return values.Single(Encode(r) * 255.0)
+}
+
+fn AlphaAt(img rasters.FloatImage, x i32, y i32) f64 {
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 0.0
+    img.GetPixel(x, y, &r, &g, &b, &a)
+    return a
+}
+
+fn ProjectWith(uri String, &media MediaItem) Result<Project, values.Fault> {
+    const p = NewProject()
+    const s = p.Sequence()
+    s.SetWidth(320)
+    s.SetHeight(180)
+    s.SetFpsN(25)
+    const got = Probe(uri) else fault { return .Err(fault) }
+    media = got.Clone()
+    p.Media().Add(media.Clone())
+    return .Ok(p)
+}
+
+fn TestProbeAndDecoder() Result<bool, values.Fault> {
+    const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
+    const uri = platform.FileForPath(got).GetUri()
+    const got2 = Probe(uri) else fault { return .Err(fault) }
+    const m = got2.Clone()
+    Check(m.HasVideo() && m.HasAudio() && m.Width() == 160 && m.Height() == 90, "probe reads streams")
+    CloseTo(values.RealOfI64(m.Duration()) / values.RealOfI64(S()), 3.0, 0.05, "probe reads duration")
+    Check(m.FpsN() == 25 && m.FpsD() == 1, "probe reads frame rate")
+    const reader = NewVideoReader(uri, 160, 90, false)
+    const order = cells.IntsOf([0, 1, 2, 40, 41, 10, 74, 3, 60, 59])
+    for i in order.Items() {
+        const got3 = reader.FrameAt(i64.From(i) * 40000000 + 5000000) else fault { return .Err(fault) }
+        const f = got3.Clone()
+        Check(!f.IsNull(), "frame " + format.I32(i) + " decoded")
+        if f.IsNull() continue
+        const r = i32.From(f.Bytes().At((45 * 160 + 80) * 4))
+        Check(values.AbsI32(r - i32.From(FrameRed(i))) <= 6 && values.AbsI32(i32.From(f.Bytes().At((45 * 160 + 80) * 4 + 1)) - i32.From(FrameGreen(i))) <= 6, "frame " + format.I32(i) + " is exact after seeking (red " + format.I32(r) + " expected " + format.U8(FrameRed(i)) + ")")
+    }
+    reader.Close()
+    const audio = NewAudioReader(uri, 48000)
+    const buf = samples.NewSingles(48000 * 2)
+    const done = audio.Read(24000, 48000, buf) else fault { return .Err(fault) }
+    discard done
+    var rms = 0.0
+    for i2 in range(0, 48000, 1) {
+        rms += values.Single(buf.At(i2 * 2) * buf.At(i2 * 2))
+    }
+    rms = numeric.Sqrt(rms / 48000.0)
+    CloseTo(rms, 0.25 / 1.4142135623730951, 0.02, "audio reader returns the tone")
+    audio.Close()
+    .Ok(true)
+}
+
+fn TestRender() Result<bool, values.Fault> {
+    const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
+    const uri = platform.FileForPath(got).GetUri()
+    var m = NoMediaItem()
+    const got2 = ProjectWith(uri, &m) else fault { return .Err(fault) }
+    const p = got2.Clone()
+    const e = NewEdits(p)
+    const v1 = p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()
+    const v2 = p.Sequence().TracksOf(TrackKind.Video).At(1).IdValue()
+    const a = e.MakeMediaClips(m, 500000000, 2500000000, .Some(strings.Copy(v1)), .None)
+    const done = e.Place(a, S(), false) else fault { return .Err(fault) }
+    discard done
+    var r = NewRenderer(p, p.Sequence(), 1.0, false)
+    var img = r.Render(1500000000)
+    Check(img.Width() == 320 && img.Height() == 180, "canvas size")
+    CloseTo(RedAt(img, 160, 90), f64.From(FrameRed(25)), 6.0, "timeline maps to the right source frame")
+    Check(AlphaAt(img, 160, 90) > 0.99, "media is opaque")
+    const empty = r.Render(200000000)
+    Check(AlphaAt(empty, 160, 90) == 0.0, "gap renders transparent")
+    const b = e.MakeMediaClips(m, 0, S(), .Some(strings.Copy(v2)), .None)
+    const done2 = e.Place(b, S(), false) else fault { return .Err(fault) }
+    discard done2
+    b.At(0).Params().Ensure("scale", 100.0).SetValue(50.0)
+    b.At(0).Params().Ensure("x", 0.0).SetValue(80.0)
+    b.At(0).Params().Ensure("opacity", 100.0).SetValue(100.0)
+    r = NewRenderer(p, p.Sequence(), 1.0, false)
+    img = r.Render(1200000000)
+    CloseTo(RedAt(img, 240, 90), f64.From(FrameRed(5)), 6.0, "scaled picture in picture shows its own frame")
+    CloseTo(RedAt(img, 20, 20), f64.From(FrameRed(17)), 6.0, "background stays outside the inset")
+    SavePng(img, "engine-pip.png")
+    b.At(0).Params().Ensure("opacity", 100.0).SetValue(50.0)
+    r = NewRenderer(p, p.Sequence(), 1.0, false)
+    img = r.Render(1200000000)
+    const linMix = values.Single(values.Single(Decode(values.Single(f64.From(FrameRed(5)) / 255.0)) + Decode(values.Single(f64.From(FrameRed(17)) / 255.0))) / 2.0)
+    CloseTo(RedAt(img, 240, 90), values.Single(Encode(values.Single(linMix)) * 255.0), 8.0, "opacity mixes in linear light")
+    b.At(0).Params().Ensure("opacity", 100.0).SetValue(100.0)
+    b.At(0).Params().Ensure("rotation", 0.0).SetValue(45.0)
+    r = NewRenderer(p, p.Sequence(), 1.0, false)
+    img = r.Render(1200000000)
+    SavePng(img, "engine-rotation.png")
+    Check(AlphaAt(img, 240, 90) > 0.99, "rotated inset still covers its centre")
+    r.Close()
+    .Ok(true)
+}
+
+fn TestTransitionAndTitle() Result<bool, values.Fault> {
+    const p = NewProject()
+    const s = p.Sequence()
+    s.SetWidth(320)
+    s.SetHeight(180)
+    const e = NewEdits(p)
+    const v1 = s.TracksOf(TrackKind.Video).At(0).IdValue()
+    const red = NewClip()
+    red.SetKind(ClipKind.Color)
+    red.SetColor("#ff0000ff")
+    red.SetTrack(strings.Copy(v1))
+    red.SetDuration(i64.From(2) * S())
+    const blue = NewClip()
+    blue.SetKind(ClipKind.Color)
+    blue.SetColor("#0000ffff")
+    blue.SetTrack(strings.Copy(v1))
+    blue.SetPosition(i64.From(2) * S())
+    blue.SetDuration(i64.From(2) * S())
+    blue.SetInPoint(0)
+    const list = cells.Handles<Clip>()
+    list.Add(red.Clone())
+    list.Add(blue.Clone())
+    const done = e.Place(list, 0, false) else fault { return .Err(fault) }
+    discard done
+    const got = e.AddTransition(red.IdValue(), true, "dissolve", S(), 0) else fault { return .Err(fault) }
+    var r = NewRenderer(p, s, 1.0, false)
+    var img = r.Render(i64.From(2) * S())
+    var rr = 0.0
+    var gg = 0.0
+    var bb = 0.0
+    var aa = 0.0
+    img.GetPixel(160, 90, &rr, &gg, &bb, &aa)
+    CloseTo(rr, 0.5, 0.03, "dissolve midpoint has half red in linear light")
+    CloseTo(bb, 0.5, 0.03, "dissolve midpoint has half blue")
+    s.Transitions().At(0).SetKind("wipe")
+    s.Transitions().At(0).SetSoftness(0.0)
+    r = NewRenderer(p, s, 1.0, false)
+    img = r.Render(i64.From(2) * S())
+    img.GetPixel(40, 90, &rr, &gg, &bb, &aa)
+    Check(bb > 0.9, "wipe reveals the next clip on the left")
+    img.GetPixel(280, 90, &rr, &gg, &bb, &aa)
+    Check(rr > 0.9, "wipe keeps the old clip on the right")
+    SavePng(img, "engine-wipe.png")
+    const title = NewClip()
+    title.SetKind(ClipKind.Title)
+    title.SetTrack(s.TracksOf(TrackKind.Video).At(1).IdValue())
+    title.SetDuration(i64.From(4) * S())
+    const tpl = Builtin().At(2)
+    title.SetTitle(tpl.Data().Copy())
+    title.Title().Fields().Set("title", "Montage")
+    title.Title().Fields().Set("subtitle", "Engine check")
+    const tl = cells.Handles<Clip>()
+    tl.Add(title.Clone())
+    const done2 = e.Place(tl, 0, false) else fault { return .Err(fault) }
+    discard done2
+    r = NewRenderer(p, s, 1.0, false)
+    img = r.Render(S())
+    SavePng(img, "engine-title.png")
+    var white = 0
+    for x in range(0, 320, 1) {
+        var r2 = 0.0
+        var g2 = 0.0
+        var b2 = 0.0
+        var a2 = 0.0
+        img.GetPixel(x, 81, &r2, &g2, &b2, &a2)
+        if r2 > 0.9 && g2 > 0.9 && b2 > 0.9 {
+            white += 1
+        }
+    }
+    Check(white > 10, "title text is drawn over the picture (" + format.I32(white) + " white pixels)")
+    const credits = NewTitleData()
+    const layer = NewTitleLayer()
+    layer.SetText("A\nB\nC")
+    credits.Layers().Add(layer.Clone())
+    credits.SetMode("roll")
+    const early = TitlesRender(credits, 320, 180, 0.3, 0, i64.From(10) * S())
+    const late = TitlesRender(credits, 320, 180, 0.3, i64.From(5) * S(), i64.From(10) * S())
+    var ea = 0.0
+    var la = 0.0
+    for y in range(0, 180, 1) {
+        for x in range(0, 320, 1) {
+            ea += AlphaAt(early, x, y)
+            la += AlphaAt(late, x, y)
+        }
+    }
+    Check(ea < 1.0 && la > 50.0, "rolling credits start below the frame and scroll in")
+    .Ok(true)
+}
+
+fn TestColorAndKeying() Result<bool, values.Fault> {
+    const img = rasters.NewFloatImageFilled(8, 8, 0.20000000298023224, 0.20000000298023224, 0.20000000298023224, 1.0)
+    const stateValue = NewFxState()
+    const ctx = NewFxContext(stateValue)
+    const primary = CatalogFind("color.primary").Create()
+    values.ValueOr<keyframes.AnimatedValue>(primary.Params().Values().Get("exposure"), keyframes.NoAnimatedValue()).SetValue(1.0)
+    Apply(primary, img, ctx)
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 0.0
+    img.GetPixel(0, 0, &r, &g, &b, &a)
+    CloseTo(r, 0.4, 0.001, "exposure +1 doubles linear light")
+    values.ValueOr<keyframes.AnimatedValue>(primary.Params().Values().Get("exposure"), keyframes.NoAnimatedValue()).SetValue(0.0)
+    values.ValueOr<keyframes.AnimatedValue>(primary.Params().Values().Get("saturation"), keyframes.NoAnimatedValue()).SetValue(0.0)
+    const colored = rasters.NewFloatImageFilled(4, 4, 0.800000011920929, 0.10000000149011612, 0.10000000149011612, 1.0)
+    Apply(primary, colored, ctx)
+    colored.GetPixel(0, 0, &r, &g, &b, &a)
+    Check(numeric.Abs(values.Single(r - g)) < 1e-4 && numeric.Abs(values.Single(g - b)) < 1e-4, "saturation 0 gives grey")
+    const cube = TestKitPath("invert.cube")
+    const sb = cells.NewWriterWith("TITLE \"invert\"\nLUT_3D_SIZE 2\n")
+    for bi in range(0, 2, 1) {
+        for gi in range(0, 2, 1) {
+            for ri in range(0, 2, 1) {
+                sb.Append(format.I32(1 - ri) + " " + format.I32(1 - gi) + " " + format.I32(1 - bi) + "\n")
+            }
+        }
+    }
+    const done = values.WriteFile(cube, values.OctetsOfText(sb.Text())) else fault { return .Err(fault) }
+    discard done
+    const lut = CatalogFind("color.lut").Create()
+    lut.Params().Texts().Set("file", strings.Copy(cube))
+    const grey = rasters.NewFloatImageFilled(4, 4, Decode(0.25), Decode(0.5), Decode(1.0), 1.0)
+    Apply(lut, grey, ctx)
+    grey.GetPixel(0, 0, &r, &g, &b, &a)
+    CloseTo(Encode(r), 0.75, 0.01, "cube LUT inverts red")
+    CloseTo(Encode(b), 0.0, 0.01, "cube LUT inverts blue")
+    const table3dl = TestKitPath("identity.3dl")
+    const sb2 = cells.NewWriterWith("0 1023\n")
+    for ri in range(0, 2, 1) {
+        for gi in range(0, 2, 1) {
+            for bi in range(0, 2, 1) {
+                sb2.Append(format.I32(ri * 1023) + " " + format.I32(gi * 1023) + " " + format.I32(bi * 1023) + "\n")
+            }
+        }
+    }
+    const done2 = values.WriteFile(table3dl, values.OctetsOfText(sb2.Text())) else fault { return .Err(fault) }
+    discard done2
+    const got = Lut3DLoad(table3dl) else fault { return .Err(fault) }
+    const l3 = got.Clone()
+    var o1 = 0.0
+    var o2 = 0.0
+    var o3 = 0.0
+    l3.Apply(0.30000001192092896, 0.6000000238418579, 0.8999999761581421, &o1, &o2, &o3)
+    CloseTo(o1, 0.3, 0.002, "3dl identity red")
+    CloseTo(o3, 0.9, 0.002, "3dl identity blue")
+    const screen = rasters.NewFloatImage(16, 8)
+    for y in range(0, 8, 1) {
+        for x in range(0, 16, 1) {
+            if x < 8 {
+                screen.SetPixel(x, y, Decode(0.10000000149011612), Decode(0.8500000238418579), Decode(0.15000000596046448), 1.0)
+            } else {
+                screen.SetPixel(x, y, Decode(0.800000011920929), Decode(0.6000000238418579), Decode(0.5), 1.0)
+            }
+        }
+    }
+    const key = CatalogFind("key.chroma").Create()
+    values.ValueOr<keyframes.AnimatedValue>(key.Params().Values().Get("feather"), keyframes.NoAnimatedValue()).SetValue(0.0)
+    Apply(key, screen, ctx)
+    Check(AlphaAt(screen, 2, 4) < 0.05, "green screen becomes transparent")
+    Check(AlphaAt(screen, 13, 4) > 0.95, "skin tone stays opaque")
+    const curves = CatalogFind("color.curves").Create()
+    curves.Params().Texts().Set("master", "0,0;0.5,0.75;1,1")
+    const mid = rasters.NewFloatImageFilled(2, 2, Decode(0.5), Decode(0.5), Decode(0.5), 1.0)
+    Apply(curves, mid, ctx)
+    mid.GetPixel(0, 0, &r, &g, &b, &a)
+    CloseTo(Encode(r), 0.75, 0.01, "master curve lifts midtones")
+    const wheels = CatalogFind("color.wheels").Create()
+    values.ValueOr<keyframes.AnimatedValue>(wheels.Params().Values().Get("gain-r"), keyframes.NoAnimatedValue()).SetValue(0.5)
+    const w = rasters.NewFloatImageFilled(2, 2, Decode(0.5), Decode(0.5), Decode(0.5), 1.0)
+    Apply(wheels, w, ctx)
+    w.GetPixel(0, 0, &r, &g, &b, &a)
+    Check(Encode(r) > 0.7 && numeric.Abs(Encode(g) - 0.5) < 0.01, "gain wheel warms highlights")
+    const mask = CatalogFind("mask").Create()
+    values.ValueOr<keyframes.AnimatedValue>(mask.Params().Values().Get("feather"), keyframes.NoAnimatedValue()).SetValue(0.0)
+    const masked = rasters.NewFloatImageFilled(100, 100, 1.0, 1.0, 1.0, 1.0)
+    Apply(mask, masked, ctx)
+    Check(AlphaAt(masked, 50, 50) > 0.99 && AlphaAt(masked, 5, 5) < 0.01, "rectangular mask keeps only its inside")
+    const pq = NitsToPq(203.0)
+    CloseTo(PqToNits(pq), 203.0, 0.01, "PQ round trip")
+    CloseTo(pq, 0.58, 0.01, "203 nits in PQ")
+    CloseTo(HlgToScene(SceneToHlg(0.26)), 0.26, 1e-6, "HLG round trip")
+    .Ok(true)
+}
+
+fn TestMixer() Result<bool, values.Fault> {
+    const p = NewProject()
+    const s = p.Sequence()
+    const e = NewEdits(p)
+    const got = MakeWav("tone.wav", 4.0, 1000.0, 0.5) else fault { return .Err(fault) }
+    const uri = platform.FileForPath(got).GetUri()
+    const got2 = Probe(uri) else fault { return .Err(fault) }
+    const m = got2.Clone()
+    p.Media().Add(m.Clone())
+    const a1 = s.TracksOf(TrackKind.Audio).At(0)
+    const clips = e.MakeMediaClips(m, 0, i64.From(4) * S(), .None, .Some(a1.IdValue()))
+    const done = e.Place(clips, 0, false) else fault { return .Err(fault) }
+    discard done
+    const mixer = NewAudioMixer(p, s, 48000, false)
+    const buf = samples.NewSingles(48000 * 2)
+    mixer.Render(48000, 48000, buf)
+    var rms = 0.0
+    for i in range(0, 48000, 1) {
+        rms += values.Single(buf.At(i * 2) * buf.At(i * 2))
+    }
+    rms = numeric.Sqrt(rms / 48000.0)
+    CloseTo(rms, 0.5 / 1.4142135623730951, 0.01, "mixer passes a centred clip at unity")
+    clips.At(0).Params().Ensure("volume", 0.0).SetValue(-6.0)
+    a1.Volume().SetValue(-6.0)
+    mixer.Render(48000, 48000, buf)
+    rms = 0.0
+    for i in range(0, 48000, 1) {
+        rms += values.Single(buf.At(i * 2) * buf.At(i * 2))
+    }
+    rms = numeric.Sqrt(rms / 48000.0)
+    CloseTo(sounds.GainToDb(rms / (0.5 / 1.4142135623730951)), -12.0, 0.2, "clip and track gain add up")
+    values.ValueOr<keyframes.AnimatedValue>(clips.At(0).Params().Values().Get("volume"), keyframes.NoAnimatedValue()).SetValue(0.0)
+    a1.Volume().SetValue(0.0)
+    a1.Pan().SetValue(100.0)
+    mixer.Render(48000, 4800, buf)
+    var left = 0.0
+    var right = 0.0
+    for i in range(0, 4800, 1) {
+        left += numeric.Abs(buf.At(i * 2))
+        right += numeric.Abs(buf.At(i * 2 + 1))
+    }
+    Check(left < right * 0.01, "hard right pan silences the left channel")
+    a1.Pan().SetValue(0.0)
+    a1.SetMuted(true)
+    mixer.Render(0, 4800, buf)
+    var sum = 0.0
+    for i in range(0, 9600, 1) {
+        sum += numeric.Abs(buf.At(i))
+    }
+    Check(sum == 0.0, "muted track is silent")
+    a1.SetMuted(false)
+    const comp = CatalogFind("audio.limiter").Create()
+    values.ValueOr<keyframes.AnimatedValue>(comp.Params().Values().Get("ceiling"), keyframes.NoAnimatedValue()).SetValue(-12.0)
+    a1.Effects().Add(comp.Clone())
+    mixer.Render(48000, 24000, buf)
+    var peak = 0.0
+    for i in range(4000, 48000, 1) {
+        peak = values.Single(numeric.Max(peak, numeric.Abs(buf.At(i))))
+    }
+    Check(peak <= values.Single(sounds.DbToGain(-12.0)) + 1e-3, "track limiter holds the ceiling (peak " + values.Fixed(peak, 3) + ")")
+    a1.Effects().Clear()
+    const tr = NewTransition()
+    tr.SetTrack(a1.IdValue())
+    tr.SetFromClip("")
+    tr.SetToClip(clips.At(0).IdValue())
+    tr.SetKind("constant-gain")
+    tr.SetDuration(S())
+    tr.SetAlign(1)
+    s.Transitions().Add(tr.Clone())
+    const fresh = NewAudioMixer(p, s, 48000, false)
+    fresh.Render(0, 48000, buf)
+    var first = 0.0
+    var last = 0.0
+    for i in range(0, 4800, 1) {
+        first += values.Single(buf.At(i * 2) * buf.At(i * 2))
+    }
+    for i in range(43200, 48000, 1) {
+        last += values.Single(buf.At(i * 2) * buf.At(i * 2))
+    }
+    Check(first < last * 0.1, "fade in starts quiet")
+    fresh.Close()
+    mixer.Close()
+    .Ok(true)
+}
+
+fn TestFrameCacheAndComposition() Result<bool, values.Fault> {
+    const cache = NewFrameCache(platform.FileForPath(TestKitPath("cache")))
+    const img = rasters.NewFloatImageFilled(32, 16, 0.5, 0.25, 0.10000000149011612, 1.0)
+    cache.Store("abcdef", img, true)
+    cache.ClearMemory()
+    const back = cache.Lookup("abcdef", 32, 16)
+    Check(!back.IsNull(), "disk cache returns the frame")
+    if !back.IsNull() {
+        var r = 0.0
+        var g = 0.0
+        var b = 0.0
+        var a = 0.0
+        back.GetPixel(3, 3, &r, &g, &b, &a)
+        CloseTo(r, 0.5, 0.01, "cached frame keeps its colour")
+    }
+    Check(cache.DiskHits() == 1, "the second level was used")
+    const comp = "{\"format\":\"keyframe-composition\",\"width\":320,\"height\":180,\"duration\":2000000000,\n      \"layers\":[{\"type\":\"rect\",\"fill\":\"#ff0000ff\",\"props\":{\"x\":{\"value\":0,\"keys\":[{\"t\":0,\"v\":0,\"i\":\"linear\"},{\"t\":1000000000,\"v\":320,\"i\":\"linear\"}]},\"y\":90,\"width\":40,\"height\":40}}]}"
+    const file = TestKitPath("moving.json")
+    const done = values.WriteFile(file, values.OctetsOfText(comp)) else fault { return .Err(fault) }
+    discard done
+    const got = CompositionLoad(platform.FileForPath(file)) else fault { return .Err(fault) }
+    const c = got.Clone()
+    const frame = c.Render(500000000, 320, 180)
+    Check(AlphaAt(frame, 160, 90) > 0.99 && AlphaAt(frame, 20, 90) < 0.01, "composition animates its layer")
+    .Ok(true)
+}
+
+fn TestMediaCache() Result<bool, values.Fault> {
+    const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
+    const uri = platform.FileForPath(got).GetUri()
+    const thumb = MediaCacheComputeThumb(uri, Second())
+    Check(!thumb.IsNull() && thumb.Height() == 72, "thumbnail is generated")
+    const peaks = MediaCacheComputePeaks(uri)
+    Check(!peaks.IsNull() && peaks.Values().Size() >= 290 && peaks.Values().Size() < 420, "waveform peaks cover the media (" + format.I32(peaks.Values().Size() if !peaks.IsNull() else 0) + ")")
+    if !peaks.IsNull() {
+        CloseTo(peaks.At(1.5), 0.25, 0.03, "peak level matches the tone")
+    }
+    .Ok(true)
+}
+
+fn TestReaderSequence() Result<bool, values.Fault> {
+    const media = values.EnvironmentText("MONTAGE_EXTRA_MEDIA")
+    if media.IsNone() return .Ok(true)
+    const uri = platform.FileForPath(cells.OrEmpty(media)).GetUri()
+    const p = NewProject()
+    const got = Probe(uri) else fault { return .Err(fault) }
+    const m = got.Clone()
+    p.Media().Add(m.Clone())
+    const e = NewEdits(p)
+    const done = e.Place(e.MakeMediaClips(m, 0, m.Duration(), .Some(p.Sequence().TracksOf(TrackKind.Video).At(0).IdValue()), .None), 0, false) else fault { return .Err(fault) }
+    discard done
+    ImportingMatch(p, m)
+    const r = NewRenderer(p, p.Sequence(), 0.5, false)
+    r.SetCache(NewFrameCache(platform.NoFile()))
+    const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    items.Add(0)
+    items.Add(3000000000)
+    items.Add(0)
+    items.Add(3000000000)
+    items.Add(6000000000)
+    for t in items.Items() {
+        const img = r.Render(t)
+        SavePng(img, "seq-" + format.I64(t / 1000000000) + ".png")
+    }
+    const fresh = NewRenderer(p, p.Sequence(), 0.5, false)
+    SavePng(fresh.RenderUncached(3000000000), "fresh-3.png")
+    const cold = NewRenderer(p, p.Sequence(), 0.5, true)
+    SavePng(cold.Render(5000000000), "fresh-5.png")
+    .Ok(true)
+}
+
+fn ImportingMatch(p Project, m MediaItem) void {
+    p.Sequence().SetWidth(m.Width())
+    p.Sequence().SetHeight(m.Height())
+    p.Sequence().SetFpsN(m.FpsN())
+    p.Sequence().SetFpsD(m.FpsD())
+}
+
+fn TestInstalledFilters() Result<bool, values.Fault> {
+    const list = CatalogInstalledFilters()
+    var balance = false
+    for f in list.Items() {
+        if f.Type() == "gst:videobalance" {
+            balance = true
+        }
+    }
+    Check(list.Size() > 5 && balance, "installed GStreamer video filters are listed (" + format.I32(list.Size()) + ")")
+    const e = CatalogFind("gst:videobalance").Create()
+    e.Params().Texts().Set("props", "saturation=0")
+    const img = rasters.NewFloatImageFilled(32, 16, Decode(0.800000011920929), Decode(0.20000000298023224), Decode(0.20000000298023224), 1.0)
+    const ctx = NewFxContext(NewFxState())
+    Apply(e, img, ctx)
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 0.0
+    img.GetPixel(4, 4, &r, &g, &b, &a)
+    Check(numeric.Abs(values.Single(r - g)) < 0.03 && numeric.Abs(values.Single(g - b)) < 0.03, "a GStreamer filter runs as an effect (desaturated)")
+    .Ok(true)
+}
+
+fn TestShowcase() Result<bool, values.Fault> {
+    const got = MakeVideo("count.webm", 75, 25, 160, 90, true, 440.0, "") else fault { return .Err(fault) }
+    const uri = platform.FileForPath(got).GetUri()
+    const p = NewProject()
+    const s = p.Sequence()
+    const got2 = Probe(uri) else fault { return .Err(fault) }
+    const m = got2.Clone()
+    p.Media().Add(m.Clone())
+    const e = NewEdits(p)
+    const v1 = s.TracksOf(TrackKind.Video).At(0).IdValue()
+    const v2 = s.TracksOf(TrackKind.Video).At(1).IdValue()
+    const baseClip = e.MakeMediaClips(m, 0, i64.From(3) * S(), .Some(strings.Copy(v1)), .None)
+    const done = e.Place(baseClip, 0, false) else fault { return .Err(fault) }
+    discard done
+    const grade = CatalogFind("color.wheels").Create()
+    values.ValueOr<keyframes.AnimatedValue>(grade.Params().Values().Get("gain-b"), keyframes.NoAnimatedValue()).SetValue(0.3)
+    values.ValueOr<keyframes.AnimatedValue>(grade.Params().Values().Get("lift-r"), keyframes.NoAnimatedValue()).SetValue(0.1)
+    baseClip.At(0).Effects().Add(grade.Clone())
+    const vig = CatalogFind("vignette").Create()
+    values.ValueOr<keyframes.AnimatedValue>(vig.Params().Values().Get("amount"), keyframes.NoAnimatedValue()).SetValue(60.0)
+    baseClip.At(0).Effects().Add(vig.Clone())
+    const inset = e.MakeMediaClips(m, S(), i64.From(3) * S(), .Some(strings.Copy(v2)), .None)
+    const done2 = e.Place(inset, 0, false) else fault { return .Err(fault) }
+    discard done2
+    inset.At(0).Params().Ensure("scale", 100.0).SetValue(40.0)
+    inset.At(0).Params().Ensure("x", 0.0).SetValue(520.0)
+    inset.At(0).Params().Ensure("y", 0.0).SetValue(-260.0)
+    inset.At(0).Params().Ensure("rotation", 0.0).SetValue(-6.0)
+    const t3 = e.AddTrack(TrackKind.Video)
+    const title = NewClip()
+    title.SetKind(ClipKind.Title)
+    title.SetTrack(t3.IdValue())
+    title.SetDuration(i64.From(3) * S())
+    title.SetTitle(Builtin().At(1).Data().Copy())
+    title.Title().Fields().Set("name", "Montage")
+    title.Title().Fields().Set("role", "Multitrack engine, linear light")
+    const tl = cells.Handles<Clip>()
+    tl.Add(title.Clone())
+    const done3 = e.Place(tl, 0, false) else fault { return .Err(fault) }
+    discard done3
+    var r = NewRenderer(p, s, 0.5, false)
+    SavePng(r.Render(1500000000), "showcase-composite.png")
+    const big = NewClip()
+    big.SetKind(ClipKind.Title)
+    big.SetTrack(t3.IdValue())
+    big.SetDuration(i64.From(2) * S())
+    big.SetTitle(Builtin().At(2).Data().Copy())
+    big.Title().Fields().Set("title", "MONTAGE")
+    big.Title().Fields().Set("subtitle", "Titles with outline and shadow")
+    const bl = cells.Handles<Clip>()
+    bl.Add(big.Clone())
+    const done4 = e.Place(bl, i64.From(4) * S(), false) else fault { return .Err(fault) }
+    discard done4
+    const c1 = NewClip()
+    c1.SetKind(ClipKind.Color)
+    c1.SetColor("#204070ff")
+    c1.SetTrack(strings.Copy(v1))
+    c1.SetDuration(i64.From(2) * S())
+    const cl = cells.Handles<Clip>()
+    cl.Add(c1.Clone())
+    const done5 = e.Place(cl, i64.From(4) * S(), false) else fault { return .Err(fault) }
+    discard done5
+    r = NewRenderer(p, s, 0.5, false)
+    SavePng(r.Render(i64.From(5) * S()), "showcase-title.png")
+    const got3 = e.AddTransition(baseClip.At(0).IdValue(), true, "iris", i64.From(2) * S(), 0) else fault { return .Err(fault) }
+    r = NewRenderer(p, s, 0.5, false)
+    SavePng(r.Render(2900000000), "showcase-iris.png")
+    .Ok(true)
+}
+
+fn Main(args cells.List<String>) i32 {
+    TestKitInit(args)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = TestProbeAndDecoder() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = TestRender() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = TestTransitionAndTitle() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = TestColorAndKeying() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        const done5 = TestMixer() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done5
+        const done6 = TestFrameCacheAndComposition() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done6
+        const done7 = TestShowcase() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done7
+        const done8 = TestInstalledFilters() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done8
+        const done9 = TestMediaCache() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done9
+        const done10 = TestReaderSequence() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done10
+        break
+    }
+    match failure {
+        Some(e): {
+            Check(false, "unexpected error: " + e.Message)
+        }
+        None: {}
+    }
+    return Finish("engine")
+}

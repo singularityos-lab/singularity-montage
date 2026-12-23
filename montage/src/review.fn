@@ -1,0 +1,212 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.streams
+import sinty.values
+
+fn CommentsJson(s Sequence) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    S(b, "format", "montage-review")
+    I(b, "version", 1)
+    S(b, "sequence", s.Name())
+    D(b, "fps", f64.From(s.FpsN()) / f64.From(s.FpsD()))
+    b.SetMemberName("comments")
+    b.BeginArray()
+    for c in s.Comments().Items() {
+        c.Write(b)
+    }
+    b.EndArray()
+    b.EndObject()
+    return JsWrite(b.GetRoot(), true)
+}
+
+fn ReviewMerge(p Project, s Sequence, text String) Result<i32, values.Fault> {
+    const got = JsParse(text) else fault { return .Err(fault) }
+    const o = got.Clone()
+    if Str(o, "format", "") != "montage-review" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "This is not a Montage review file.")))
+    }
+    var added = 0
+    p.Checkpoint(i18n.TrIn("singularity-montage", "Import Review Comments"))
+    for co in Objects(o, "comments").Items() {
+        const incoming = ReviewCommentRead(co)
+        var existing = NoReviewComment()
+        for c in s.Comments().Items() {
+            if c.IdValue() == incoming.IdValue() {
+                existing = c.Clone()
+            }
+        }
+        if existing.IsNull() {
+            s.Comments().Add(incoming.Clone())
+            added += 1
+            continue
+        }
+        if incoming.Resolved() {
+            existing.SetResolved(true)
+        }
+        for r in incoming.Replies().Items() {
+            var known = false
+            for er in existing.Replies().Items() {
+                if er.Author() == r.Author() && er.Text() == r.Text() && er.Created() == r.Created() {
+                    known = true
+                }
+            }
+            if !known {
+                existing.Replies().Add(r.Clone())
+                added += 1
+            }
+        }
+    }
+    s.Comments().Sort(fn(a ReviewComment, b ReviewComment) i32 {
+        -1 if a.Time() < b.Time() else (1 if a.Time() > b.Time() else 0)
+    })
+    p.Commit()
+    return .Ok(added)
+}
+
+fn Html(s Sequence, videoName String) String {
+    const data = values.Replaced(CommentsJson(s), "</", "<\\/")
+    return "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Review: " + cells.EscapeMarkup(s.Name()) + "</title>\n<style>\n:root { color-scheme: light dark; --bg: #f6f5f4; --fg: #1d1d1f; --card: #ffffff; --accent: #1c71d8; }\n@media (prefers-color-scheme: dark) { :root { --bg: #18181b; --fg: #f2f2f2; --card: #26262a; --accent: #78aeed; } }\nbody { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg); }\nmain { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }\n@media (max-width: 760px) { main { grid-template-columns: 1fr; } }\nvideo { width: 100%; border-radius: 10px; background: #000; }\nsection { background: var(--card); border-radius: 10px; padding: 12px; }\n.c { padding: 8px 0; border-bottom: 1px solid rgba(127,127,127,.25); cursor: pointer; }\n.t { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }\n.done { opacity: .55; }\ntextarea, input { width: 100%; box-sizing: border-box; margin: 4px 0; font: inherit; padding: 6px; border-radius: 6px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; }\nbutton { font: inherit; padding: 6px 14px; border-radius: 99px; border: 0; background: var(--accent); color: #fff; margin-top: 4px; }\n</style></head><body><main>\n<div><video id=\"v\" controls src=\"" + cells.EscapeMarkup(platform.UriEscape(videoName, "", true)) + "\"></video><h1>" + cells.EscapeMarkup(s.Name()) + "</h1></div>\n<section><h2>Comments</h2><div id=\"list\"></div>\n<input id=\"author\" placeholder=\"Your name\"><textarea id=\"text\" rows=\"3\" placeholder=\"Comment at the current time\"></textarea>\n<button id=\"add\">Add Comment</button> <button id=\"save\">Download Comments</button></section>\n</main>\n<script>\nconst data = " + data + ";\nconst fps = data.fps || 25;\nconst v = document.getElementById('v');\nfunction tc(ns) { const s = ns / 1e9; const f = Math.floor((s % 1) * fps); const t = Math.floor(s); return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60, f].map(n => String(n).padStart(2, '0')).join(':'); }\nfunction render() {\n  const list = document.getElementById('list'); list.textContent = '';\n  data.comments.sort((a, b) => a.time - b.time).forEach(c => {\n    const d = document.createElement('div'); d.className = 'c' + (c.resolved ? ' done' : '');\n    const head = document.createElement('div'); head.innerHTML = '<span class=\"t\"></span> <b></b>';\n    head.children[0].textContent = tc(c.time); head.children[1].textContent = c.author || '';\n    const body = document.createElement('div'); body.textContent = c.text;\n    d.append(head, body);\n    (c.replies || []).forEach(r => { const rr = document.createElement('div'); rr.textContent = (r.author ? r.author + ': ' : '') + r.text; rr.style.marginLeft = '14px'; d.append(rr); });\n    d.onclick = () => { v.currentTime = c.time / 1e9; };\n    list.append(d);\n  });\n}\ndocument.getElementById('add').onclick = () => {\n  const text = document.getElementById('text').value.trim(); if (!text) return;\n  data.comments.push({ id: 'r' + Math.random().toString(36).slice(2), time: Math.round(v.currentTime * 1e9), duration: 0,\n    author: document.getElementById('author').value.trim(), text, resolved: false, created: Math.floor(Date.now() / 1000), replies: [] });\n  document.getElementById('text').value = ''; render();\n};\ndocument.getElementById('save').onclick = () => {\n  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));\n  a.download = 'review-comments.json'; a.click();\n};\nrender();\n</script></body></html>\n"
+}
+
+fn Me() String {
+    return values.UserName() + "@" + unported("io_review:107", "function GLib.Environment.get_host_name")
+}
+
+fn LockDir(project platform.File) platform.File {
+    return project.GetParent().GetChild("." + cells.OrEmpty(project.GetBasename()) + ".locks")
+}
+
+fn Holder(project platform.File, seqId String) Option<String> {
+    const f = LockDir(project).GetChild(seqId + ".lock")
+    var failure Option<values.Fault> = .None
+    while true {
+        var text Option<String> = .None
+        const got = values.ReadFile(cells.OrEmpty(f.GetPath())) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(got.Text())
+        if !true return .None
+        return .Some(cells.Split(cells.Strip(cells.OrEmpty(text)), "\n", 0).At(0))
+    }
+    match failure {
+        Some(e): {
+            return .None
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn IsMine(holder String) bool {
+    return holder == Me()
+}
+
+fn Acquire(project platform.File, seqId String) Result<bool, values.Fault> {
+    const dir = LockDir(project)
+    if !dir.QueryExists() {
+        const got = platform.MakeDirectory(dir) else fault { return .Err(fault) }
+    }
+    const f = dir.GetChild(seqId + ".lock")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = streams.CreateFile(cells.OrEmpty(f.GetPath())) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const stream = got.Clone()
+        const got2 = stream.Write(values.OctetsOfText(Me() + "\n" + platform.DateTimeNowUtc().FormatIso8601() + "\n"), streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got3 = stream.Close(streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.IOError.EXISTS") {
+                const e = raised.Clone()
+                const h = Holder(project, seqId)
+                if !h.IsNone() && !IsMine(cells.OrEmpty(h)) {
+                    return .Err(values.NewFault("GLib.IOError.BUSY", i18n.Fill1(i18n.TrIn("singularity-montage", "%s is editing this sequence."), cells.OrEmpty(h))))
+                }
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    .Ok(true)
+}
+
+fn Release(project platform.File, seqId String) Result<bool, values.Fault> {
+    const f = LockDir(project).GetChild(seqId + ".lock")
+    const h = Holder(project, seqId)
+    if !h.IsNone() && IsMine(cells.OrEmpty(h)) {
+        const got = f.Delete() else fault { return .Err(fault) }
+    }
+    .Ok(true)
+}
+
+fn CanEdit(project platform.File, seqId String) bool {
+    if project.IsNull() return true
+    const h = Holder(project, seqId)
+    return h.IsNone() || IsMine(cells.OrEmpty(h))
+}
+
+fn Shared(project platform.File) bool {
+    return !project.IsNull() && LockDir(project).QueryExists()
+}
+
+fn RefreshLocks(p Project, origin platform.File) void {
+    p.ForeignLocks().Clear()
+    if origin.IsNull() return
+    for s in p.Sequences().Items() {
+        const h = Holder(origin, s.IdValue())
+        if !h.IsNone() && !IsMine(cells.OrEmpty(h)) {
+            discard p.ForeignLocks().Add(s.IdValue())
+        }
+    }
+}
+
+fn MergeFromDisk(mine Project, project platform.File) Result<i32, values.Fault> {
+    if !project.QueryExists() return .Ok(0)
+    const got = Load(project) else fault { return .Err(fault) }
+    const theirs = got.Clone()
+    var taken = 0
+    for s in theirs.Sequences().Items() {
+        const h = Holder(project, s.IdValue())
+        const mineLocked = !h.IsNone() && IsMine(cells.OrEmpty(h))
+        const local = mine.FindSequence(s.IdValue())
+        if local.IsNull() {
+            mine.Sequences().Add(s.Clone())
+            taken += 1
+        } else {
+            if !mineLocked && !h.IsNone() {
+                const i = mine.Sequences().IndexOf(local)
+                mine.Sequences().Set(i, s.Clone())
+                taken += 1
+            }
+        }
+    }
+    for m in theirs.Media().Items() {
+        if mine.FindMedia(m.IdValue()).IsNull() && mine.MediaByUri(m.Uri()).IsNull() {
+            mine.Media().Add(m.Clone())
+            taken += 1
+        }
+    }
+    for b in theirs.Bins().Items() {
+        if mine.FindBin(b.IdValue()).IsNull() {
+            mine.Bins().Add(b.Clone())
+        }
+    }
+    return .Ok(taken)
+}

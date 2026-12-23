@@ -1,0 +1,195 @@
+package main
+
+import sinty.cells
+import montage
+import sinty.values
+import sit
+import std.text as strings
+
+fn CustomFile() String {
+    return values.JoinPath([values.UserConfigDirectory(), "singularity-montage", "keys.json"])
+}
+
+fn Put(map cells.Map<String, String>, actionValue String, accel String) void {
+    map.Set(strings.Copy(actionValue), strings.Copy(accel))
+}
+
+fn Preset(name String) cells.Map<String, String> {
+    const m = cells.TextTable()
+    Put(m, "app.quit", "<Control>q")
+    Put(m, "app.settings", "<Control>comma")
+    Put(m, "win.open", "<Control>o")
+    Put(m, "win.save", "<Control>s")
+    Put(m, "win.save-as", "<Control><Shift>s")
+    Put(m, "win.new-project", "<Control><Alt>n")
+    Put(m, "win.new-sequence", "<Control>n")
+    Put(m, "win.import", "<Control>i")
+    Put(m, "win.export", "<Control>m")
+    Put(m, "win.print", "<Control>p")
+    Put(m, "win.undo", "<Control>z")
+    Put(m, "win.redo", "<Control><Shift>z")
+    Put(m, "win.close-project", "<Control>w")
+    Put(m, "win.play-pause", "space")
+    Put(m, "win.shuttle-back", "j")
+    Put(m, "win.shuttle-stop", "k")
+    Put(m, "win.shuttle-forward", "l")
+    Put(m, "win.frame-back", "Left")
+    Put(m, "win.frame-forward", "Right")
+    Put(m, "win.go-start", "Home")
+    Put(m, "win.go-end", "End")
+    Put(m, "win.zoom-in", "equal")
+    Put(m, "win.zoom-out", "minus")
+    Put(m, "win.zoom-fit", "backslash")
+    Put(m, "win.toggle-sidebar", "F9")
+    Put(m, "win.toggle-inspector", "F10")
+    Put(m, "win.shortcuts", "<Control>question")
+    Put(m, "win.workspace::edit", "<Alt>1")
+    Put(m, "win.workspace::color", "<Alt>2")
+    Put(m, "win.workspace::audio", "<Alt>3")
+    Put(m, "win.workspace::captions", "<Alt>4")
+    Put(m, "win.workspace::review", "<Alt>5")
+    if name == "finalcut" {
+        Put(m, "win.mark-in", "i")
+        Put(m, "win.mark-out", "o")
+        Put(m, "win.split", "<Control>b")
+        Put(m, "win.tool::razor", "b")
+        Put(m, "win.tool::select", "a")
+        Put(m, "win.tool::ripple", "t")
+        Put(m, "win.tool::roll", "<Shift>t")
+        Put(m, "win.tool::slip", "<Alt>t")
+        Put(m, "win.tool::slide", "<Control>t")
+        Put(m, "win.insert", "w")
+        Put(m, "win.overwrite", "d")
+        Put(m, "win.append", "e")
+        Put(m, "win.lift", "<Shift>Delete")
+        Put(m, "win.ripple-delete", "Delete")
+        Put(m, "win.add-marker", "m")
+        Put(m, "win.add-chapter", "<Alt>m")
+        Put(m, "win.next-edit", "Down")
+        Put(m, "win.previous-edit", "Up")
+        Put(m, "win.snapping", "n")
+        Put(m, "win.add-transition", "<Control>t")
+    }
+    if name == "avid" {
+        Put(m, "win.mark-in", "e")
+        Put(m, "win.mark-out", "r")
+        Put(m, "win.split", "<Control>e")
+        Put(m, "win.tool::razor", "<Shift>e")
+        Put(m, "win.tool::select", "<Shift>s")
+        Put(m, "win.tool::ripple", "u")
+        Put(m, "win.tool::roll", "<Shift>u")
+        Put(m, "win.tool::slip", "<Alt>u")
+        Put(m, "win.tool::slide", "<Control>u")
+        Put(m, "win.insert", "v")
+        Put(m, "win.overwrite", "b")
+        Put(m, "win.lift-range", "z")
+        Put(m, "win.extract-range", "x")
+        Put(m, "win.lift", "Delete")
+        Put(m, "win.ripple-delete", "<Shift>Delete")
+        Put(m, "win.add-marker", "F5")
+        Put(m, "win.add-chapter", "<Shift>F5")
+        Put(m, "win.next-edit", "s")
+        Put(m, "win.previous-edit", "a")
+        Put(m, "win.snapping", "<Control>n")
+        Put(m, "win.add-transition", "<Control>d")
+    }
+    if name != "finalcut" && name != "avid" {
+        Put(m, "win.mark-in", "i")
+        Put(m, "win.mark-out", "o")
+        Put(m, "win.split", "<Control>k")
+        Put(m, "win.tool::razor", "c")
+        Put(m, "win.tool::select", "v")
+        Put(m, "win.tool::ripple", "b")
+        Put(m, "win.tool::roll", "n")
+        Put(m, "win.tool::slip", "y")
+        Put(m, "win.tool::slide", "u")
+        Put(m, "win.insert", "comma")
+        Put(m, "win.overwrite", "period")
+        Put(m, "win.lift", "Delete")
+        Put(m, "win.ripple-delete", "<Shift>Delete")
+        Put(m, "win.lift-range", "semicolon")
+        Put(m, "win.extract-range", "apostrophe")
+        Put(m, "win.ripple-trim-previous", "q")
+        Put(m, "win.ripple-trim-next", "w")
+        Put(m, "win.add-marker", "m")
+        Put(m, "win.add-chapter", "<Shift>m")
+        Put(m, "win.next-edit", "Down")
+        Put(m, "win.previous-edit", "Up")
+        Put(m, "win.snapping", "s")
+        Put(m, "win.add-transition", "<Control>d")
+        Put(m, "win.nest", "<Control><Alt>n")
+        Put(m, "win.link", "<Control>l")
+        Put(m, "win.speed", "<Control>r")
+    }
+    return m
+}
+
+fn Current(app MontageApp) cells.Map<String, String> {
+    const map = Preset(app.GetStr("keymap", "montage"))
+    var failure Option<values.Fault> = .None
+    while true {
+        var text Option<String> = .None
+        const got = values.ReadFile(CustomFile()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(got.Text())
+        if true {
+            const got2 = montage.JsParse(cells.OrEmpty(text)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const o = got2.Clone()
+            for name in o.GetMembers().Items() {
+                const accel = montage.Str(o, name, "")
+                var key u32 = 0
+                var mods u32 = 0
+                if accel == "" {
+                    discard map.Unset(name)
+                } else {
+                    const found = sit.AcceleratorParse(accel)
+                    match found {
+                        Some(place): {
+                            key = place.AcceleratorKey
+                            mods = place.AcceleratorMods
+                        }
+                        None: {}
+                    }
+                    if !found.IsNone() {
+                        map.Set(strings.Copy(name), strings.Copy(accel))
+                    }
+                }
+            }
+        }
+        break
+    }
+    return map
+}
+
+fn KeymapInstall(app MontageApp) void {
+    const map = Current(app)
+    for key in map.Keys().Items() {
+        const entry = map.At(key)
+        app.base().SetAccelsForAction(key, [entry])
+    }
+    app.base().SetAccelsForAction("win.redo", [cells.Or(map.Get("win.redo"), "<Control><Shift>z"), "<Control>y"])
+    if !app.Settings().IsNull() {
+        const app2 = app.Clone()
+        discard app.Settings().OnChanged("keymap", fn(key2 String) void capture($app2) {
+            const found = app2.base().Native.ListActionDescriptions()
+            const each = cells.NewList<String>(fn(value String) String { value })
+            for at in range(0, found.Len()) {
+                const taken = found.At(at, fn(value String) String { value }) else { break }
+                each.Add(taken)
+            }
+            for name in each.Items() {
+                app2.base().SetAccelsForAction(name, [])
+            }
+            const again = Current(app2)
+            for key3 in again.Keys().Items() {
+                const entry2 = again.At(key3)
+                app2.base().SetAccelsForAction(key3, [entry2])
+            }
+        })
+    }
+}

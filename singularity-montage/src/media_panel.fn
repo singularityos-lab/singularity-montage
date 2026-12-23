@@ -1,0 +1,532 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.jsondoc
+import montage
+import sinty.numeric
+import sinty.rasters
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct mediaBinData {
+    ctl Controller
+    sequences Option<sit.Box>
+    bins Option<sit.Box>
+    labels Option<sit.Box>
+    items Option<sit.Box>
+    emptyBox Option<sit.Box>
+    mediaLabel Option<sit.Box>
+    thumbRefresh u32
+    search Option<sinty.SearchBubble>
+    query String
+    labelFilter i32
+    currentBin String
+    selectedMedia Option<String>
+    mediaActivatedEvent cells.Signal<montage.MediaItem>
+    requestImportEvent cells.Signal<bool>
+}
+
+struct MediaBin implements cells.Handle<MediaBin> {
+    native Option<sinty.AppSidebar>
+    cell cells.Cell<mediaBinData>
+
+    fn Clone(self) MediaBin { MediaBin { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MediaBin) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppSidebar { values.Must(self.native) }
+
+    fn Ctl(self) Controller { cells.Read(self.cell, fn(data mediaBinData) Controller { data.ctl.Clone() }) }
+
+    fn SetCtl(self, value Controller) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.ctl = value.Clone() }) }
+
+    fn Sequences(self) sit.Box { cells.Read(self.cell, fn(data mediaBinData) sit.Box { values.Must(data.sequences) }) }
+
+    fn SetSequences(self, value sit.Box) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.sequences = .Some(value) }) }
+
+    fn Bins(self) sit.Box { cells.Read(self.cell, fn(data mediaBinData) sit.Box { values.Must(data.bins) }) }
+
+    fn SetBins(self, value sit.Box) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.bins = .Some(value) }) }
+
+    fn Labels(self) sit.Box { cells.Read(self.cell, fn(data mediaBinData) sit.Box { values.Must(data.labels) }) }
+
+    fn SetLabels(self, value sit.Box) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.labels = .Some(value) }) }
+
+    fn Items(self) sit.Box { cells.Read(self.cell, fn(data mediaBinData) sit.Box { values.Must(data.items) }) }
+
+    fn SetItems(self, value sit.Box) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.items = .Some(value) }) }
+
+    fn EmptyBox(self) sit.Box { cells.Read(self.cell, fn(data mediaBinData) sit.Box { values.Must(data.emptyBox) }) }
+
+    fn SetEmptyBox(self, value sit.Box) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.emptyBox = .Some(value) }) }
+
+    fn MediaLabel(self) sit.Box { cells.Read(self.cell, fn(data mediaBinData) sit.Box { values.Must(data.mediaLabel) }) }
+
+    fn SetMediaLabel(self, value sit.Box) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.mediaLabel = .Some(value) }) }
+
+    fn ThumbRefresh(self) u32 { cells.Read(self.cell, fn(data mediaBinData) u32 { data.thumbRefresh }) }
+
+    fn SetThumbRefresh(self, value u32) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.thumbRefresh = value }) }
+
+    fn Search(self) sinty.SearchBubble { cells.Read(self.cell, fn(data mediaBinData) sinty.SearchBubble { values.Must(data.search) }) }
+
+    fn SetSearch(self, value sinty.SearchBubble) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.search = .Some(value) }) }
+
+    fn Query(self) String { cells.Read(self.cell, fn(data mediaBinData) String { strings.Copy(data.query) }) }
+
+    fn SetQuery(self, value String) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.query = strings.Copy(value) }) }
+
+    fn LabelFilter(self) i32 { cells.Read(self.cell, fn(data mediaBinData) i32 { data.labelFilter }) }
+
+    fn SetLabelFilter(self, value i32) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.labelFilter = value }) }
+
+    fn CurrentBin(self) String { cells.Read(self.cell, fn(data mediaBinData) String { strings.Copy(data.currentBin) }) }
+
+    fn SetCurrentBin(self, value String) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.currentBin = strings.Copy(value) }) }
+
+    fn SelectedMedia(self) Option<String> { cells.Read(self.cell, fn(data mediaBinData) Option<String> { cells.CopyOption(data.selectedMedia) }) }
+
+    fn SetSelectedMedia(self, value Option<String>) void { self.cell.Edit(fn(&data mediaBinData) void capture(value) { data.selectedMedia = cells.CopyOption(value) }) }
+
+    fn OnMediaActivated(self, $handler fn(montage.MediaItem) void) u64 { cells.Read(self.cell, fn(data mediaBinData) cells.Signal<montage.MediaItem> { data.mediaActivatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitMediaActivated(self, m montage.MediaItem) void { cells.Read(self.cell, fn(data mediaBinData) cells.Signal<montage.MediaItem> { data.mediaActivatedEvent.Clone() }).Emit(m) }
+
+    fn ForgetMediaActivated(self, id u64) void { cells.Read(self.cell, fn(data mediaBinData) cells.Signal<montage.MediaItem> { data.mediaActivatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnRequestImport(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data mediaBinData) cells.Signal<bool> { data.requestImportEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitRequestImport(self) void { cells.Read(self.cell, fn(data mediaBinData) cells.Signal<bool> { data.requestImportEvent.Clone() }).Emit(true) }
+
+    fn ForgetRequestImport(self, id u64) void { cells.Read(self.cell, fn(data mediaBinData) cells.Signal<bool> { data.requestImportEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data mediaBinData) cells.Signal<montage.MediaItem> { data.mediaActivatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data mediaBinData) cells.Signal<bool> { data.requestImportEvent.Clone() }).Disconnect(id)
+    }
+
+    fn FocusSearch(self) void {
+        self.Search().GrabFocusEntry()
+    }
+
+    fn AddBin(self) void {
+        self.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "New Bin"))
+        const b = montage.NewBin(i18n.Fill1(i18n.TrIn("singularity-montage", "Bin %d"), format.I32(self.Ctl().Project().Bins().Size() + 1)))
+        self.Ctl().Project().Bins().Add(b.Clone())
+        self.SetCurrentBin(b.IdValue())
+        self.Ctl().Project().Commit()
+    }
+
+    fn Clear(self, box sit.Box) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = box.GetFirstChild()
+            if !(!c.IsNone()) break
+            box.Remove(values.Must(c))
+        }
+    }
+
+    fn BinRow(self, icon String, name String, id String) sinty.SidebarRow {
+        const row = sinty.NewSidebarRow(icon, name)
+        row.SetActive(self.CurrentBin() == id)
+        const owner = self.Clone()
+        const id2 = strings.Copy(id)
+        discard row.Button.OnClicked(fn() void capture($owner, $id2) {
+            owner.SetCurrentBin(strings.Copy(id2))
+            owner.Rebuild()
+        })
+        return row
+    }
+
+    fn Rebuild(self) void {
+        self.Clear(self.Sequences())
+        for s in self.Ctl().Project().Sequences().Items() {
+            const seq = s.Clone()
+            const row = sinty.NewSidebarRow("video-display-symbolic", seq.Name())
+            row.SetActive(seq.IdValue() == self.Ctl().Project().Active())
+            const info = sit.NewLabel(format.I32(seq.Width()) + " × " + format.I32(seq.Height()))
+            info.AddCssClass("dim-label")
+            info.AddCssClass("caption")
+            info.AddCssClass("numeric")
+            values.Must(values.Must(row.Button.GetChild()).AsBox()).Append(info)
+            row.Button.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-montage", "Open %s in the timeline"), seq.Name()))
+            const owner = self.Clone()
+            const seq2 = seq.Clone()
+            discard row.Button.OnClicked(fn() void capture($owner, $seq2) {
+                if strings.Equal(owner.Ctl().Project().Active(), seq2.IdValue()) return
+                owner.Ctl().Project().SetActive(seq2.IdValue())
+                owner.Ctl().Selection().Clear()
+                owner.Ctl().Project().Commit()
+            })
+            const source = sit.NewDragSource()
+            source.SetActions(sit.DragActionCopy())
+            const seq3 = seq.Clone()
+            discard source.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture($seq3) {
+                .Some(sit.NewContentProviderForValue("sequence:" + seq3.IdValue()))
+            })
+            row.Button.AddController(source)
+            self.Sequences().Append(row.Button)
+        }
+        self.Clear(self.Bins())
+        if self.Ctl().Project().Bins().Size() > 0 {
+            self.Bins().Append(unported("ui_media_panel:112", "widget from Singularity.Widgets.SidebarSectionLabel"))
+            self.Bins().Append(self.BinRow("view-grid-symbolic", i18n.TrIn("singularity-montage", "All Media"), "*").Button)
+            self.Bins().Append(self.BinRow("folder-symbolic", i18n.TrIn("singularity-montage", "Unsorted"), "").Button)
+            for b in self.Ctl().Project().Bins().Items() {
+                const bin = b.Clone()
+                const row = self.BinRow("folder-symbolic", bin.Name(), bin.IdValue())
+                const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionCopy())
+                const owner = self.Clone()
+                const bin2 = bin.Clone()
+                discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner, $bin2) {
+                    const m = owner.Ctl().Project().FindMedia(valueValue.GetString())
+                    if m.IsNull() return false
+                    owner.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Move to Bin"))
+                    m.SetBin(bin2.IdValue())
+                    owner.Ctl().Project().Commit()
+                    return true
+                })
+                row.Button.AddController(drop)
+                self.Bins().Append(row.Button)
+            }
+        } else {
+            self.SetCurrentBin("*")
+        }
+        self.Clear(self.Labels())
+        const used = cells.IntSet()
+        for m in self.Ctl().Project().Media().Items() {
+            if m.Label() > 0 {
+                discard used.Add(m.Label())
+            }
+        }
+        if !used.Has(self.LabelFilter()) {
+            self.SetLabelFilter(0)
+        }
+        if used.Size() > 0 {
+            self.Labels().Append(unported("ui_media_panel:138", "widget from Singularity.Widgets.SidebarSectionLabel"))
+            var i = 1
+            while i < MediaBinLabelNames().Size() {
+                if used.Has(i) {
+                    self.Labels().Append(self.LabelRow(i))
+                }
+                i += 1
+            }
+        }
+        self.RebuildItems()
+    }
+
+    fn LabelRow(self, label i32) sit.WidgetRef {
+        const row = sit.NewButton()
+        row.SetHasFrame(false)
+        row.AddCssClass("flat")
+        row.AddCssClass("singularity-sidebar-row")
+        if label == self.LabelFilter() {
+            row.AddCssClass("sidebar-nav-active")
+        }
+        const box = sit.NewBox(sit.Orientation.Horizontal, 12)
+        box.Append(self.LabelDot(label))
+        const name = sit.NewLabel(MediaBinLabelNames().At(label))
+        name.SetXalign(0)
+        name.SetHexpand(true)
+        box.Append(name)
+        row.SetChild(box)
+        row.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-montage", "Show only media with the %s label"), MediaBinLabelNames().At(label)))
+        const owner = self.Clone()
+        discard row.OnClicked(fn() void capture($owner, label) {
+            owner.SetLabelFilter(0 if owner.LabelFilter() == label else label)
+            owner.Rebuild()
+        })
+        return row.AsWidget()
+    }
+
+    fn LabelDot(self, label i32) sit.WidgetRef {
+        const dot = sit.NewDrawingArea()
+        dot.SetSizeRequest(16, 16)
+        dot.SetValign(sit.Align.Center)
+        const hex = self.LabelColor(label)
+        const hex2 = strings.Copy(hex)
+        dot.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($hex2) {
+            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba(hex2)
+            match parsed {
+                Some(color): { c = color }
+                None: {}
+            }
+            discard parsed.IsSome()
+            cr.SetSourceRgba(c.Red, c.Green, c.Blue, 1.0)
+            cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 5.0, 0.0, 2.0 * numeric.Pi())
+            cr.Fill()
+        })
+        return dot.AsWidget()
+    }
+
+    fn LabelColor(self, label i32) String {
+        const colors = cells.TextsOf(["", "#bf616a", "#d08770", "#ebcb8b", "#a3be8c", "#b48ead", "#88c0d0", "#e5739f"])
+        return colors.At(numeric.ClampInt(label, 0, 7))
+    }
+
+    fn Thumbnail(self, m montage.MediaItem) sit.WidgetRef {
+        const frame = sit.NewBox(sit.Orientation.Horizontal, 0)
+        frame.SetOverflow(sit.Overflow.Hidden)
+        frame.SetSizeRequest(56, 32)
+        frame.SetValign(sit.Align.Center)
+        var pix = drawing.NoPicture()
+        if m.HasVideo() && m.Kind() != "multicam" {
+            pix = self.Ctl().MediaCache().GetThumb(m.Uri(), m.MarkIn() if m.MarkIn() > 0 else 0)
+        }
+        if !pix.IsNull() {
+            frame.AddCssClass("montage-thumb")
+            const tw = 56
+            const th = 32
+            const scale = numeric.Max(f64.From(tw) / f64.From(pix.Width()), f64.From(th) / f64.From(pix.Height()))
+            const fitted = unported("ui_media_panel:196", "new Gdk.Pixbuf (Gdk.Pixbuf)")
+            unported("ui_media_panel:197", "call Gdk.Pixbuf.scale on Gdk.Pixbuf?")
+            const picture = sit.NewPictureForPaintable(rasters.TextureFromPixbuf(fitted))
+            picture.SetCanShrink(true)
+            picture.SetSizeRequest(56, 32)
+            picture.SetContentFit(sit.ContentFit.Cover)
+            frame.Append(picture)
+        } else {
+            const icon = "video-x-generic" if m.HasVideo() || m.Kind() == "multicam" else ("image-x-generic" if m.Still() else "audio-x-generic")
+            const image = sit.NewImageFromIconName(icon)
+            image.SetPixelSize(32)
+            image.SetMarginStart(12)
+            frame.Append(image)
+        }
+        return frame.AsWidget()
+    }
+
+    fn MediaRow(self, m montage.MediaItem) sit.WidgetRef {
+        const row = sit.NewButton()
+        row.SetHasFrame(false)
+        row.AddCssClass("flat")
+        row.AddCssClass("singularity-sidebar-row")
+        row.AddCssClass("montage-media-row")
+        if cells.IsText(self.SelectedMedia(), m.IdValue()) {
+            row.AddCssClass("sidebar-nav-active")
+        }
+        const box = sit.NewBox(sit.Orientation.Horizontal, 10)
+        box.Append(self.Thumbnail(m))
+        const labels = sit.NewBox(sit.Orientation.Vertical, 1)
+        labels.SetHexpand(true)
+        labels.SetValign(sit.Align.Center)
+        const name = sit.NewLabel(m.Name())
+        name.SetXalign(0)
+        name.SetEllipsize(sit.EllipsizeMode.Middle)
+        labels.Append(name)
+        var info = i18n.TrIn("singularity-montage", "Picture") if m.Still() else montage.Clock(m.Duration())
+        if m.Kind() == "multicam" {
+            info = i18n.Fill1(i18n.TrIn("singularity-montage", "Multicamera, %d angles"), format.I32(m.Angles().Size()))
+        }
+        if m.ProxyState() == "ready" {
+            info += ", " + i18n.TrIn("singularity-montage", "Proxy")
+        } else {
+            if m.ProxyState() == "running" || m.ProxyState() == "queued" {
+                info += ", " + i18n.TrIn("singularity-montage", "Making proxy")
+            }
+        }
+        if m.Offline() {
+            info += ", " + i18n.TrIn("singularity-montage", "Offline")
+        }
+        const sub = sit.NewLabel(info)
+        sub.SetXalign(0)
+        sub.SetEllipsize(sit.EllipsizeMode.End)
+        sub.AddCssClass("caption")
+        sub.AddCssClass("dim-label")
+        sub.AddCssClass("numeric")
+        labels.Append(sub)
+        box.Append(labels)
+        if m.Label() > 0 {
+            box.Append(self.LabelDot(m.Label()))
+        }
+        row.SetChild(box)
+        row.SetTooltipText(m.Name())
+        const id = m.IdValue()
+        const owner = self.Clone()
+        const id2 = strings.Copy(id)
+        discard row.OnClicked(fn() void capture($owner, $id2) {
+            const item = owner.Ctl().Project().FindMedia(id2)
+            if item.IsNull() return
+            owner.SetSelectedMedia(.Some(strings.Copy(id2)))
+            var c = owner.Items().GetFirstChild()
+            while !c.IsNone() {
+                if cells.IsText(sinty.WidgetData(values.Must(c), "media-id"), id2) {
+                    values.Must(c).AddCssClass("sidebar-nav-active")
+                } else {
+                    values.Must(c).RemoveCssClass("sidebar-nav-active")
+                }
+                c = values.Must(c).GetNextSibling()
+            }
+            owner.EmitMediaActivated(item)
+        })
+        sinty.SetWidgetData(row, "media-id", id)
+        const source = sit.NewDragSource()
+        source.SetActions(sit.DragActionCopy())
+        const id3 = strings.Copy(id)
+        discard source.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture($id3) {
+            .Some(sit.NewContentProviderForValue(strings.Copy(id3)))
+        })
+        row.AddController(source)
+        return row.AsWidget()
+    }
+
+    fn RebuildItems(self) void {
+        self.Clear(self.Items())
+        self.Clear(self.EmptyBox())
+        const list = self.Ctl().Project().Search(self.Query(), self.CurrentBin(), self.LabelFilter())
+        unported("ui_media_panel:268", "assignment to Sit.Widget.visible")
+        if list.Size() == 0 {
+            if self.Ctl().Project().Media().Size() == 0 {
+                self.EmptyBox().Append(self.ImportPage())
+            } else {
+                self.EmptyBox().Append(self.NoResults())
+            }
+            return
+        }
+        for m in list.Items() {
+            self.Items().Append(self.MediaRow(m))
+        }
+    }
+
+    fn ImportPage(self) sit.WidgetRef {
+        const page = sinty.NewWelcomePage("", "", "")
+        unported("ui_media_panel:279", "assignment to Singularity.Widgets.WelcomePage.is_section")
+        page.SetCompact(true)
+        page.SetEmbedded(true)
+        page.Root.SetVexpand(false)
+        page.Root.SetValign(sit.Align.Start)
+        unported("ui_media_panel:284", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        page.SetTitle(i18n.TrIn("singularity-montage", "No Media"))
+        page.SetSubtitle(i18n.TrIn("singularity-montage", "Bring in the clips, music and pictures for this project."))
+        const owner = self.Clone()
+        page.AddAction("video-x-generic", i18n.TrIn("singularity-montage", "Import Media"), i18n.TrIn("singularity-montage", "Video, audio, pictures"), fn() void capture($owner) {
+            owner.EmitRequestImport()
+        })
+        const owner2 = self.Clone()
+        page.AddAction("folder", i18n.TrIn("singularity-montage", "Import Folder"), i18n.TrIn("singularity-montage", "All files in a folder"), fn() void capture($owner2) {
+            unported("ui_media_panel:288", "call Sit.Widget.activate_action")
+        })
+        const owner3 = self.Clone()
+        page.AddAction("media-removable", i18n.TrIn("singularity-montage", "From a Camera"), i18n.TrIn("singularity-montage", "Copy from a card"), fn() void capture($owner3) {
+            unported("ui_media_panel:289", "call Sit.Widget.activate_action")
+        })
+        return page.AsWidget()
+    }
+
+    fn NoResults(self) sit.WidgetRef {
+        const page = sinty.NewStatusPage("", "", "")
+        page.SetCompact(true)
+        page.SetIconName("edit-find")
+        page.SetTitle(i18n.TrIn("singularity-montage", "No Results"))
+        page.SetDescription(i18n.Fill1(i18n.TrIn("singularity-montage", "No media has the %s label."), MediaBinLabelNames().At(self.LabelFilter())) if self.LabelFilter() > 0 && self.Query() == "" else i18n.TrIn("singularity-montage", "No media matches the search."))
+        const clearBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Show All Media"))
+        clearBtn.AddCssClass("pill")
+        clearBtn.SetHalign(sit.Align.Center)
+        const owner = self.Clone()
+        discard clearBtn.OnClicked(fn() void capture($owner) {
+            owner.SetLabelFilter(0)
+            owner.SetCurrentBin("*")
+            owner.Rebuild()
+        })
+        page.SetChild(.Some(clearBtn.AsWidget()))
+        return page.AsWidget()
+    }
+}
+
+fn NoMediaBin() MediaBin { MediaBin { native = .None cell = cells.NullCell<mediaBinData>() } }
+
+fn mediaBinFields() mediaBinData {
+
+    mediaBinData {
+        ctl = NoController()
+        sequences = .Some(sit.NewBox(sit.Orientation.Vertical, 2))
+        bins = .Some(sit.NewBox(sit.Orientation.Vertical, 2))
+        labels = .Some(sit.NewBox(sit.Orientation.Vertical, 2))
+        items = .Some(sit.NewBox(sit.Orientation.Vertical, 2))
+        emptyBox = .Some(sit.NewBox(sit.Orientation.Vertical, 0))
+        mediaLabel = .None
+        thumbRefresh = 0
+        search = .None
+        query = ""
+        labelFilter = 0
+        currentBin = "*"
+        selectedMedia = .None
+        mediaActivatedEvent = cells.NewSignal<montage.MediaItem>()
+        requestImportEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshMediaBin() MediaBin {
+    const base = unported("src_ui_media_panel.vala", "base widget Singularity.Widgets.AppSidebar")
+    MediaBin { native = .Some(base) cell = cells.NewCell(mediaBinFields()) }
+}
+
+fn NewMediaBin(ctl Controller) MediaBin {
+    const made = freshMediaBin()
+    unported("ui_media_panel:24", "base constructor")
+    made.SetCtl(ctl.Clone())
+    made.base().Root.AddCssClass("sx-media-bin")
+    SetMediaBinLabelNames(cells.TextsOf([i18n.TrIn("singularity-montage", "Any Label"), i18n.TrIn("singularity-montage", "Red"), i18n.TrIn("singularity-montage", "Orange"), i18n.TrIn("singularity-montage", "Yellow"), i18n.TrIn("singularity-montage", "Green"), i18n.TrIn("singularity-montage", "Violet"), i18n.TrIn("singularity-montage", "Cyan"), i18n.TrIn("singularity-montage", "Pink")]))
+    const owner = made.Clone()
+    discard made.base().AddBubbleIcon("list-add-symbolic", i18n.TrIn("singularity-montage", "Import Media"), fn() void capture($owner) {
+        owner.EmitRequestImport()
+    })
+    const owner2 = made.Clone()
+    discard made.base().AddBubbleIcon("folder-new-symbolic", i18n.TrIn("singularity-montage", "New Bin"), fn() void capture($owner2) {
+        owner2.AddBin()
+    })
+    const owner3 = made.Clone()
+    made.SetSearch(made.base().AddBubbleSearch(i18n.TrIn("singularity-montage", "Search Media (Ctrl+F)"), fn(text String) void capture($owner3) {
+        owner3.SetQuery(strings.Copy(text))
+        owner3.RebuildItems()
+    }))
+    made.base().Content.Append(unported("ui_media_panel:34", "widget from Singularity.Widgets.SidebarSectionLabel"))
+    made.base().Content.Append(made.Sequences())
+    made.base().Content.Append(made.Bins())
+    made.base().Content.Append(made.Labels())
+    made.SetMediaLabel(sinty.NewSidebarSectionLabel(i18n.TrIn("singularity-montage", "Media")))
+    made.base().Content.Append(unported("ui_media_panel:39", "widget from Singularity.Widgets.SidebarSectionLabel"))
+    made.base().Content.Append(made.Items())
+    made.EmptyBox().SetMarginTop(8)
+    made.base().Content.Append(made.EmptyBox())
+    const owner5 = made.Clone()
+    discard ctl.MediaCache().OnReady(fn() void capture($owner5) {
+        if owner5.ThumbRefresh() != 0 return
+        const owner4 = owner5.Clone()
+        owner5.SetThumbRefresh(sit.AddTimeout(0, 400, fn() bool capture($owner4) {
+            owner4.SetThumbRefresh(0)
+            owner4.RebuildItems()
+            return false
+        }))
+    })
+    const owner6 = made.Clone()
+    discard ctl.Project().OnChanged(fn() void capture($owner6) { discard owner6.Rebuild() })
+    const owner7 = made.Clone()
+    discard ctl.Project().OnMediaChanged(fn() void capture($owner7) { discard owner7.Rebuild() })
+    const owner8 = made.Clone()
+    discard ctl.Proxies().OnProgress(fn(id String, f f64) void capture($owner8) {
+        if f >= 0.999 || values.IntOfF64(f * 100.0) % 5 == 0 {
+            owner8.RebuildItems()
+        }
+    })
+    made.Rebuild()
+    made
+}
+
+@threadlocal
+var mediaBinLabelNamesKept cells.List<String> = cells.NullList<String>()
+
+fn MediaBinLabelNames() cells.List<String> { mediaBinLabelNamesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn SetMediaBinLabelNames(fresh cells.List<String>) void {
+    mediaBinLabelNamesKept.Edit(fn(&value cells.List<String>) void capture(fresh) { value = fresh.Clone() })
+}

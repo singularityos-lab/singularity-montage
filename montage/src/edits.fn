@@ -1,0 +1,1132 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.keyframes
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+enum TrimMode {
+    Normal
+    Ripple
+    Roll
+    Slip
+    Slide
+}
+
+methods TrimMode {
+    fn Value(self) i32 {
+        match self {
+            Normal: 0
+            Ripple: 1
+            Roll: 2
+            Slip: 3
+            Slide: 4
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Ripple: {
+                return i18n.TrIn("singularity-montage", "Ripple")
+            }
+            Roll: {
+                return i18n.TrIn("singularity-montage", "Roll")
+            }
+            Slip: {
+                return i18n.TrIn("singularity-montage", "Slip")
+            }
+            Slide: {
+                return i18n.TrIn("singularity-montage", "Slide")
+            }
+            _: {
+                return i18n.TrIn("singularity-montage", "Selection")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn TrimModeOf(value i32) TrimMode {
+    if value == 1 return TrimMode.Ripple
+    if value == 2 return TrimMode.Roll
+    if value == 3 return TrimMode.Slip
+    if value == 4 return TrimMode.Slide
+    TrimMode.Normal
+}
+
+struct editsData {
+    project Project
+    relinks cells.Map<String, String>
+}
+
+struct Edits implements cells.Handle<Edits> {
+    cell cells.Cell<editsData>
+
+    fn Clone(self) Edits { Edits { cell = self.cell.Clone() } }
+
+    fn Same(self, other Edits) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Project(self) Project { cells.Read(self.cell, fn(data editsData) Project { data.project.Clone() }) }
+
+    fn SetProject(self, value Project) void { self.cell.Edit(fn(&data editsData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Relinks(self) cells.Map<String, String> { cells.Read(self.cell, fn(data editsData) cells.Map<String, String> { data.relinks.Clone() }) }
+
+    fn SetRelinks(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data editsData) void capture(value) { data.relinks = value.Clone() }) }
+
+    fn Seq(self) Sequence {
+        return self.Project().Sequence()
+    }
+
+    fn Relink(self, link String, at i64) String {
+        const key = link + "@" + format.I64(at)
+        if !self.Relinks().Has(key) {
+            self.Relinks().Set(strings.Copy(key), NewId())
+        }
+        return cells.OrEmpty(self.Relinks().Get(key))
+    }
+
+    fn EnsureUnlocked(self, c Clip) Result<bool, values.Fault> {
+        if self.Project().ForeignLocks().Has(self.Seq().IdValue()) {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Fill1(i18n.TrIn("singularity-montage", "Someone else is editing %s. Ask them to release it."), self.Seq().Name())))
+        }
+        const t = self.Seq().Track(c.Track())
+        if t.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "The clip has no track.")))
+        }
+        if t.Locked() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Fill1(i18n.TrIn("singularity-montage", "Unlock the track %s before editing."), t.Name())))
+        }
+        .Ok(true)
+    }
+
+    fn TrimHeadRaw(self, c Clip, delta i64) void {
+        const sd = EditsSourceDelta(c, delta)
+        c.SetPosition(c.Position() + delta)
+        c.SetDuration(c.Duration() - delta)
+        if !c.Reverse() {
+            c.SetInPoint(c.InPoint() + sd)
+            c.Params().Shift(sd - delta)
+        }
+        for m in c.Markers().Items() {
+            m.SetTime(m.Time() - delta)
+        }
+    }
+
+    fn TrimTailRaw(self, c Clip, delta i64) void {
+        c.SetDuration(c.Duration() + delta)
+        if c.Reverse() {
+            c.SetInPoint(c.InPoint() - EditsSourceDelta(c, delta))
+        }
+    }
+
+    fn RemoveClip(self, c Clip) void {
+        discard self.Seq().Clips().Remove(c)
+        const dead = cells.Handles<Transition>()
+        for t in self.Seq().Transitions().Items() {
+            if t.FromClip() == c.IdValue() || t.ToClip() == c.IdValue() {
+                dead.Add(t.Clone())
+            }
+        }
+        for t2 in dead.Items() {
+            discard self.Seq().Transitions().Remove(t2)
+        }
+    }
+
+    fn ClearRange(self, trackId String, start i64, end i64, keep cells.List<Clip>) void {
+        if end <= start return
+        for c in self.Seq().OnTrack(trackId).Items() {
+            if !keep.IsNull() && keep.Contains(c) continue
+            if c.End() <= start || c.Position() >= end continue
+            if c.Position() >= start && c.End() <= end {
+                self.RemoveClip(c)
+            } else {
+                if c.Position() < start && c.End() > end {
+                    const right = c.Copy()
+                    right.SetIdValue(NewId())
+                    if c.Link() != "" {
+                        right.SetLink(self.Relink(c.Link(), end))
+                    }
+                    self.TrimHeadRaw(right, end - c.Position())
+                    c.SetDuration(start - c.Position())
+                    self.Seq().Clips().Add(right.Clone())
+                    for t in self.Seq().Transitions().Items() {
+                        if t.FromClip() == c.IdValue() {
+                            t.SetFromClip(right.IdValue())
+                        }
+                    }
+                } else {
+                    if c.Position() < start {
+                        c.SetDuration(start - c.Position())
+                        self.DropTransitionAfter(c)
+                    } else {
+                        self.TrimHeadRaw(c, end - c.Position())
+                        self.DropTransitionBefore(c)
+                    }
+                }
+            }
+        }
+    }
+
+    fn DropTransitionAfter(self, c Clip) void {
+        const dead = cells.Handles<Transition>()
+        for t in self.Seq().Transitions().Items() {
+            if t.FromClip() == c.IdValue() {
+                dead.Add(t.Clone())
+            }
+        }
+        for t2 in dead.Items() {
+            discard self.Seq().Transitions().Remove(t2)
+        }
+    }
+
+    fn DropTransitionBefore(self, c Clip) void {
+        const dead = cells.Handles<Transition>()
+        for t in self.Seq().Transitions().Items() {
+            if t.ToClip() == c.IdValue() {
+                dead.Add(t.Clone())
+            }
+        }
+        for t2 in dead.Items() {
+            discard self.Seq().Transitions().Remove(t2)
+        }
+    }
+
+    fn RippleTracks(self, tracks cells.List<String>) cells.Set<String> {
+        const r = cells.TextSet()
+        values.AddKeys(r, tracks)
+        for t in self.Seq().Tracks().Items() {
+            if t.SyncLock() && !t.Locked() {
+                discard r.Add(t.IdValue())
+            }
+        }
+        return r
+    }
+
+    fn SplitTrackAt(self, trackId String, t i64) void {
+        const c = self.Seq().ClipAt(trackId, t)
+        if c.IsNull() || c.Position() == t return
+        discard self.SplitClip(c, t)
+    }
+
+    fn SplitClip(self, c Clip, t i64) Clip {
+        const right = c.Copy()
+        right.SetIdValue(NewId())
+        if c.Link() != "" {
+            right.SetLink(self.Relink(c.Link(), t))
+        }
+        self.TrimHeadRaw(right, t - c.Position())
+        const tail = c.End() - t
+        c.SetDuration(c.Duration() - tail)
+        if c.Reverse() {
+            c.SetInPoint(c.InPoint() + EditsSourceDelta(c, tail))
+        }
+        const keep = cells.Handles<Marker>()
+        for m in c.Markers().Items() {
+            if m.Time() < c.Duration() {
+                keep.Add(m.Clone())
+            }
+        }
+        c.SetMarkers(keep.Clone())
+        const rightMarkers = cells.Handles<Marker>()
+        for m2 in right.Markers().Items() {
+            if m2.Time() >= 0 {
+                rightMarkers.Add(m2.Clone())
+            }
+        }
+        right.SetMarkers(rightMarkers.Clone())
+        self.Seq().Clips().Add(right.Clone())
+        for tr in self.Seq().Transitions().Items() {
+            if tr.FromClip() == c.IdValue() {
+                tr.SetFromClip(right.IdValue())
+            }
+        }
+        return right
+    }
+
+    fn ShiftAfter(self, tracks cells.List<String>, at i64, delta i64, skip cells.List<Clip>) void {
+        for c in self.Seq().Clips().Items() {
+            if !tracks.Contains(c.Track()) || c.Position() < at continue
+            if !skip.IsNull() && skip.Contains(c) continue
+            c.SetPosition(c.Position() + delta)
+        }
+        for m in self.Seq().Markers().Items() {
+            if m.Time() >= at && delta != 0 && tracks.Size() >= self.Seq().Tracks().Size() {
+                m.SetTime(m.Time() + delta)
+            }
+        }
+    }
+
+    fn Place(self, clips cells.List<Clip>, at i64, insert bool) Result<bool, values.Fault> {
+        if clips.Size() == 0 return .Ok(true)
+        var first i64 = 9223372036854775807
+        var last i64 = 0
+        const tracks = cells.TextSet()
+        for c in clips.Items() {
+            const t = self.Seq().Track(c.Track())
+            if t.IsNull() {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "Choose a destination track.")))
+            }
+            if t.Locked() {
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Fill1(i18n.TrIn("singularity-montage", "Unlock the track %s before editing."), t.Name())))
+            }
+            first = values.MinLong(first, c.Position())
+            last = values.MaxLong(last, c.End())
+            discard tracks.Add(c.Track())
+        }
+        const offset = at - first
+        const span = last - first
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Insert") if insert else i18n.TrIn("singularity-montage", "Overwrite"))
+        if insert {
+            const affected = self.RippleTracks(tracks)
+            for tid in affected.Keys().Items() {
+                self.SplitTrackAt(tid, at)
+            }
+            self.ShiftAfter(affected, at, span, cells.NullList<Clip>())
+        }
+        for c2 in clips.Items() {
+            c2.SetPosition(c2.Position() + offset)
+            if !insert {
+                self.ClearRange(c2.Track(), c2.Position(), c2.End(), cells.NullList<Clip>())
+            }
+            self.Seq().Clips().Add(c2.Clone())
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn MakeMediaClips(self, m MediaItem, inPoint i64, outPoint i64, videoTrack Option<String>, audioTrack Option<String>) cells.List<Clip> {
+        const r = cells.Handles<Clip>()
+        const link = NewId() if m.HasVideo() && m.HasAudio() && !videoTrack.IsNone() && !audioTrack.IsNone() else ""
+        const length i64 = outPoint - inPoint if m.Still() else values.MinLong(outPoint, m.Duration()) - inPoint
+        if length <= 0 return r
+        if m.Kind() == "multicam" {
+            if !videoTrack.IsNone() {
+                const c = NewClip()
+                c.SetKind(ClipKind.Multicam)
+                c.SetMedia(m.IdValue())
+                c.SetTrack(cells.OrEmpty(videoTrack))
+                c.SetInPoint(inPoint)
+                c.SetDuration(length)
+                c.SetLink(strings.Copy(link))
+                r.Add(c.Clone())
+            }
+            if !audioTrack.IsNone() {
+                const a = NewClip()
+                a.SetKind(ClipKind.Multicam)
+                a.SetMedia(m.IdValue())
+                a.SetTrack(cells.OrEmpty(audioTrack))
+                a.SetInPoint(inPoint)
+                a.SetDuration(length)
+                a.SetLink(strings.Copy(link))
+                r.Add(a.Clone())
+            }
+            return r
+        }
+        if m.HasVideo() && !videoTrack.IsNone() {
+            const c = NewClip()
+            c.SetMedia(m.IdValue())
+            c.SetTrack(cells.OrEmpty(videoTrack))
+            c.SetInPoint(inPoint)
+            c.SetDuration(length)
+            c.SetLink(strings.Copy(link))
+            r.Add(c.Clone())
+        }
+        if m.HasAudio() && !audioTrack.IsNone() {
+            const c = NewClip()
+            c.SetMedia(m.IdValue())
+            c.SetTrack(cells.OrEmpty(audioTrack))
+            c.SetInPoint(inPoint)
+            c.SetDuration(length)
+            c.SetLink(strings.Copy(link))
+            r.Add(c.Clone())
+        }
+        return r
+    }
+
+    fn SelectionWithLinks(self, ids cells.List<String>, followLinks bool) cells.List<Clip> {
+        const r = cells.Handles<Clip>()
+        const seen = cells.TextSet()
+        for id in ids.Items() {
+            const c = self.Seq().Clip(id)
+            if c.IsNull() continue
+            const group = self.Seq().Linked(c) if followLinks else cells.Handles<Clip>()
+            if !followLinks {
+                group.Add(c.Clone())
+            }
+            for g in group.Items() {
+                if seen.Add(g.IdValue()) {
+                    r.Add(g.Clone())
+                }
+            }
+        }
+        return r
+    }
+
+    fn Split(self, t i64, ids cells.List<String>) Result<bool, values.Fault> {
+        var t2 = t
+        t2 = self.Seq().Snap(t2)
+        const targets = cells.Handles<Clip>()
+        if ids.Size() > 0 {
+            for c in self.SelectionWithLinks(ids, true).Items() {
+                if t2 > c.Position() && t2 < c.End() {
+                    targets.Add(c.Clone())
+                }
+            }
+        } else {
+            for c in self.Seq().Clips().Items() {
+                const tr = self.Seq().Track(c.Track())
+                if !tr.IsNull() && !tr.Locked() && t2 > c.Position() && t2 < c.End() {
+                    targets.Add(c.Clone())
+                }
+            }
+        }
+        if targets.Size() == 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "Place the playhead over a clip to split it.")))
+        }
+        for c in targets.Items() {
+            const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
+            discard done
+        }
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Split"))
+        const links = cells.TextTable()
+        for c2 in targets.Items() {
+            const right = self.SplitClip(c2, t2)
+            if c2.Link() != "" {
+                if !links.Has(c2.Link()) {
+                    links.Set(c2.Link(), NewId())
+                }
+                right.SetLink(cells.OrEmpty(links.Get(c2.Link())))
+            }
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn Lift(self, ids cells.List<String>) Result<bool, values.Fault> {
+        const clips = self.SelectionWithLinks(ids, true)
+        if clips.Size() == 0 return .Ok(true)
+        for c in clips.Items() {
+            const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
+            discard done
+        }
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Delete"))
+        for c2 in clips.Items() {
+            self.RemoveClip(c2)
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn RippleDelete(self, ids cells.List<String>) Result<bool, values.Fault> {
+        const clips = self.SelectionWithLinks(ids, true)
+        if clips.Size() == 0 return .Ok(true)
+        for c in clips.Items() {
+            const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
+            discard done
+        }
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Ripple Delete"))
+        var start i64 = 9223372036854775807
+        var end i64 = 0
+        const tracks = cells.TextSet()
+        for c2 in clips.Items() {
+            start = values.MinLong(start, c2.Position())
+            end = values.MaxLong(end, c2.End())
+            discard tracks.Add(c2.Track())
+            self.RemoveClip(c2)
+        }
+        self.RippleClose(tracks, start, end)
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn RippleClose(self, tracks cells.List<String>, start i64, end i64) void {
+        const affected = cells.TextSet()
+        for tid in self.RippleTracks(tracks).Keys().Items() {
+            var blocked = false
+            for c in self.Seq().Clips().Items() {
+                if c.Track() == tid && c.Position() < end && c.End() > start {
+                    blocked = true
+                }
+            }
+            if !blocked {
+                discard affected.Add(strings.Copy(tid))
+            }
+        }
+        self.ShiftAfter(affected, end, start - end, cells.NullList<Clip>())
+    }
+
+    fn DeleteRange(self, start i64, end i64, ripple bool) Result<bool, values.Fault> {
+        var start2 = start
+        var end2 = end
+        start2 = self.Seq().Snap(start2)
+        end2 = self.Seq().Snap(end2)
+        if end2 <= start2 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "Mark an in and out point first.")))
+        }
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Extract") if ripple else i18n.TrIn("singularity-montage", "Lift"))
+        const tracks = cells.Texts()
+        for t in self.Seq().Tracks().Items() {
+            if t.Locked() || !t.Target() continue
+            self.ClearRange(t.IdValue(), start2, end2, cells.NullList<Clip>())
+            tracks.Add(t.IdValue())
+        }
+        if ripple {
+            self.ShiftAfter(tracks, end2, start2 - end2, cells.NullList<Clip>())
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn RemoveRanges(self, starts cells.List<i64>, ends cells.List<i64>, label String) Result<bool, values.Fault> {
+        if starts.Size() == 0 return .Ok(true)
+        self.Project().Checkpoint(label)
+        const order = cells.Ints()
+        for i in range(0, starts.Size(), 1) {
+            order.Add(i)
+        }
+        order.Sort(fn(a i32, b i32) i32 capture(starts) {
+            -1 if starts.At(a) > starts.At(b) else (1 if starts.At(a) < starts.At(b) else 0)
+        })
+        for i in order.Items() {
+            const s = starts.At(i)
+            const e = ends.At(i)
+            if e <= s continue
+            const tracks = cells.Texts()
+            for t in self.Seq().Tracks().Items() {
+                if t.Locked() continue
+                self.ClearRange(t.IdValue(), s, e, cells.NullList<Clip>())
+                tracks.Add(t.IdValue())
+            }
+            self.ShiftAfter(tracks, e, s - e, cells.NullList<Clip>())
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn Neighbour(self, c Clip, before bool) Clip {
+        var best = NoClip()
+        for o in self.Seq().OnTrack(c.Track()).Items() {
+            if o.Same(c) continue
+            if before && o.End() <= c.Position() && (best.IsNull() || o.End() > best.End()) {
+                best = o.Clone()
+            }
+            if !before && o.Position() >= c.End() && (best.IsNull() || o.Position() < best.Position()) {
+                best = o.Clone()
+            }
+        }
+        return best
+    }
+
+    fn HeadRoom(self, c Clip) i64 {
+        if c.Kind().Generated() return 9223372036854775807 / 4
+        return self.Project().MediaLength(c) - c.InPoint() - c.SourceSpan() if c.Reverse() else c.InPoint()
+    }
+
+    fn TailRoom(self, c Clip) i64 {
+        if c.Kind().Generated() return 9223372036854775807 / 4
+        const s = values.ValueOr<keyframes.AnimatedValue>(c.Params().Values().Get("speed"), keyframes.NoAnimatedValue())
+        const speed = 1.0 if s.IsNull() else numeric.Max(0.01, s.At(c.InPoint()) / 100.0)
+        const sourceLeft i64 = c.InPoint() if c.Reverse() else self.Project().MediaLength(c) - c.InPoint() - c.SourceSpan()
+        return values.LongOfF64(values.RealOfI64(sourceLeft) / speed)
+    }
+
+    fn Trim(self, clipId String, head bool, delta i64, mode TrimMode, followLinks bool) Result<i64, values.Fault> {
+        var delta2 = delta
+        const c = self.Seq().Clip(clipId)
+        if c.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.TrIn("singularity-montage", "Clip deleted.")))
+        }
+        delta2 = self.Seq().Snap(delta2)
+        if delta2 == 0 return .Ok(0)
+        const group = self.Seq().Linked(c) if followLinks else cells.Handles<Clip>()
+        if !followLinks {
+            group.Add(c.Clone())
+        }
+        for g in group.Items() {
+            const done = self.EnsureUnlocked(g) else fault { return .Err(fault) }
+            discard done
+        }
+        var applied = delta2
+        const frame = self.Seq().Frame()
+        for g2 in group.Items() {
+            applied = self.ClampTrim(g2, head, applied, mode, frame)
+        }
+        if applied == 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "There is no more media to trim into.")))
+        }
+        self.Project().Checkpoint(mode.Label())
+        for g3 in group.Items() {
+            self.ApplyTrim(g3, head, applied, mode)
+        }
+        self.Project().Commit()
+        return .Ok(applied)
+    }
+
+    fn ClampTrim(self, c Clip, head bool, delta i64, mode TrimMode, frame i64) i64 {
+        var d = delta
+        match mode {
+            Slip: {
+                if c.Kind().Generated() return 0
+                const lo = -c.InPoint()
+                const hi = self.Project().MediaLength(c) - c.InPoint() - c.SourceSpan()
+                return values.ClampI64(d, lo, values.MaxLong(lo, hi))
+            }
+            Slide: {
+                const prev = self.Neighbour(c, true)
+                const next = self.Neighbour(c, false)
+                if !prev.IsNull() {
+                    d = values.MaxLong(d, -(prev.Duration() - frame))
+                } else {
+                    d = values.MaxLong(d, -c.Position())
+                }
+                if !next.IsNull() {
+                    d = values.MinLong(d, next.Duration() - frame)
+                }
+                if !prev.IsNull() && prev.End() == c.Position() {
+                    d = values.MinLong(d, self.TailRoom(prev))
+                }
+                if !next.IsNull() && next.Position() == c.End() {
+                    d = values.MaxLong(d, -self.HeadRoom(next))
+                }
+                return d
+            }
+            Roll: {
+                const other = self.Neighbour(c, head)
+                if head {
+                    d = values.MaxLong(d, -self.HeadRoom(c))
+                    d = values.MinLong(d, c.Duration() - frame)
+                    if !other.IsNull() && other.End() == c.Position() {
+                        d = values.MaxLong(d, -(other.Duration() - frame))
+                        d = values.MinLong(d, self.TailRoom(other))
+                    }
+                } else {
+                    d = values.MinLong(d, self.TailRoom(c))
+                    d = values.MaxLong(d, -(c.Duration() - frame))
+                    if !other.IsNull() && other.Position() == c.End() {
+                        d = values.MinLong(d, other.Duration() - frame)
+                        d = values.MaxLong(d, -self.HeadRoom(other))
+                    }
+                }
+                return d
+            }
+            _: {
+                if head {
+                    d = values.MaxLong(d, -self.HeadRoom(c))
+                    d = values.MinLong(d, c.Duration() - frame)
+                    if mode == TrimMode.Normal {
+                        const prev = self.Neighbour(c, true)
+                        const floor i64 = prev.End() if !prev.IsNull() else 0
+                        d = values.MaxLong(d, floor - c.Position())
+                    }
+                } else {
+                    d = values.MinLong(d, self.TailRoom(c))
+                    d = values.MaxLong(d, -(c.Duration() - frame))
+                    if mode == TrimMode.Normal {
+                        const next = self.Neighbour(c, false)
+                        if !next.IsNull() {
+                            d = values.MinLong(d, next.Position() - c.End())
+                        }
+                    }
+                }
+                return d
+            }
+        }
+    }
+
+    fn ApplyTrim(self, c Clip, head bool, d i64, mode TrimMode) void {
+        match mode {
+            Slip: {
+                c.SetInPoint(c.InPoint() + d)
+                c.Params().Shift(d)
+            }
+            Slide: {
+                const prev = self.Neighbour(c, true)
+                const next = self.Neighbour(c, false)
+                if !prev.IsNull() && prev.End() == c.Position() {
+                    self.TrimTailRaw(prev, d)
+                }
+                if !next.IsNull() && next.Position() == c.End() {
+                    self.TrimHeadRaw(next, d)
+                }
+                c.SetPosition(c.Position() + d)
+            }
+            Roll: {
+                const other = self.Neighbour(c, head)
+                if head {
+                    if !other.IsNull() && other.End() == c.Position() {
+                        self.TrimTailRaw(other, d)
+                    }
+                    self.TrimHeadRaw(c, d)
+                } else {
+                    if !other.IsNull() && other.Position() == c.End() {
+                        self.TrimHeadRaw(other, d)
+                    }
+                    self.TrimTailRaw(c, d)
+                }
+            }
+            Ripple: {
+                const tracks = cells.Texts()
+                tracks.Add(c.Track())
+                const skip = cells.Handles<Clip>()
+                skip.Add(c.Clone())
+                if head {
+                    const oldEnd = c.End()
+                    self.TrimHeadRaw(c, d)
+                    c.SetPosition(c.Position() - d)
+                    self.ShiftAfter(tracks, oldEnd, -d, skip)
+                } else {
+                    const oldEnd = c.End()
+                    self.TrimTailRaw(c, d)
+                    self.ShiftAfter(tracks, oldEnd, d, skip)
+                }
+            }
+            _: {
+                if head {
+                    self.TrimHeadRaw(c, d)
+                } else {
+                    self.TrimTailRaw(c, d)
+                }
+            }
+        }
+    }
+
+    fn Move(self, ids cells.List<String>, delta i64, trackOffset i32, insert bool) Result<bool, values.Fault> {
+        var delta2 = delta
+        const clips = self.SelectionWithLinks(ids, true)
+        if clips.Size() == 0 return .Ok(true)
+        var minPos i64 = 9223372036854775807
+        for c in clips.Items() {
+            const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
+            discard done
+            minPos = values.MinLong(minPos, c.Position())
+        }
+        delta2 = self.Seq().Snap(delta2)
+        if minPos + delta2 < 0 {
+            delta2 = -minPos
+        }
+        const targets = cells.TextTable()
+        for c2 in clips.Items() {
+            const idx = self.Seq().TrackIndex(c2.Track())
+            const kind = self.Seq().Tracks().At(idx).Kind()
+            const same = self.Seq().TracksOf(kind)
+            const k = same.IndexOf(self.Seq().Tracks().At(idx))
+            const moves = ids.Contains(c2.IdValue()) || trackOffset == 0
+            const target = numeric.ClampInt(k + trackOffset, 0, same.Size() - 1) if moves else k
+            const dest = same.At(target)
+            if dest.Locked() {
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Fill1(i18n.TrIn("singularity-montage", "Unlock the track %s before editing."), dest.Name())))
+            }
+            targets.Set(c2.IdValue(), dest.IdValue())
+        }
+        if delta2 == 0 && trackOffset == 0 return .Ok(true)
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Move"))
+        for c3 in clips.Items() {
+            discard self.Seq().Clips().Remove(c3)
+        }
+        for c4 in clips.Items() {
+            c4.SetPosition(c4.Position() + delta2)
+            c4.SetTrack(cells.OrEmpty(targets.Get(c4.IdValue())))
+        }
+        if insert {
+            var at i64 = 9223372036854775807
+            var span i64 = 0
+            const tracks = cells.TextSet()
+            for c5 in clips.Items() {
+                at = values.MinLong(at, c5.Position())
+                discard tracks.Add(c5.Track())
+            }
+            for c6 in clips.Items() {
+                span = values.MaxLong(span, c6.End() - at)
+            }
+            const affected = self.RippleTracks(tracks)
+            for tid in affected.Keys().Items() {
+                self.SplitTrackAt(tid, at)
+            }
+            self.ShiftAfter(affected, at, span, cells.NullList<Clip>())
+        } else {
+            for c5 in clips.Items() {
+                self.ClearRange(c5.Track(), c5.Position(), c5.End(), cells.NullList<Clip>())
+            }
+        }
+        for c5 in clips.Items() {
+            self.Seq().Clips().Add(c5.Clone())
+        }
+        const dead = cells.Handles<Transition>()
+        for t in self.Seq().Transitions().Items() {
+            const a = self.Seq().Clip(t.FromClip())
+            const b = self.Seq().Clip(t.ToClip())
+            if t.FromClip() != "" && a.IsNull() || t.ToClip() != "" && b.IsNull() {
+                dead.Add(t.Clone())
+            } else {
+                if !a.IsNull() && !b.IsNull() && (a.Track() != b.Track() || a.End() != b.Position()) {
+                    dead.Add(t.Clone())
+                } else {
+                    if !a.IsNull() {
+                        t.SetTrack(a.Track())
+                    } else {
+                        if !b.IsNull() {
+                            t.SetTrack(b.Track())
+                        }
+                    }
+                }
+            }
+        }
+        for t2 in dead.Items() {
+            discard self.Seq().Transitions().Remove(t2)
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn SetSpeed(self, clipId String, percent f64, reverse bool, ripple bool, frameBlend bool) Result<bool, values.Fault> {
+        var percent2 = percent
+        const c = self.Seq().Clip(clipId)
+        if c.IsNull() return .Ok(true)
+        const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
+        discard done
+        percent2 = numeric.Clamp(percent2, 1.0, 10000.0)
+        const group = self.Seq().Linked(c)
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Speed"))
+        for g in group.Items() {
+            const span = g.SourceSpan()
+            const speed = g.Params().Ensure("speed", 100.0)
+            speed.Keys().Clear()
+            speed.SetValue(percent2)
+            g.SetReverse(reverse)
+            g.SetFrameBlend(frameBlend)
+            const oldEnd = g.End()
+            g.SetDuration(values.MaxLong(self.Seq().Frame(), self.Seq().Snap(values.LongOfF64(values.RealOfI64(span) * 100.0 / percent2))))
+            const delta = g.End() - oldEnd
+            if ripple && delta != 0 {
+                const tracks = cells.Texts()
+                tracks.Add(g.Track())
+                const skip = cells.Handles<Clip>()
+                skip.Add(g.Clone())
+                self.ShiftAfter(tracks, oldEnd, delta, skip)
+            } else {
+                if delta > 0 {
+                    const keep = cells.Handles<Clip>()
+                    keep.Add(g.Clone())
+                    self.ClearRange(g.Track(), oldEnd, g.End(), keep)
+                }
+            }
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn CloseGaps(self, trackId String) Result<bool, values.Fault> {
+        const t = self.Seq().Track(trackId)
+        if t.IsNull() || t.Locked() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.TrIn("singularity-montage", "Choose an unlocked track.")))
+        }
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Close Gaps"))
+        var cursor i64 = 0
+        for c in self.Seq().OnTrack(trackId).Items() {
+            if c.Position() > cursor {
+                const d = c.Position() - cursor
+                for l in self.Seq().Linked(c).Items() {
+                    if l.Track() != trackId {
+                        l.SetPosition(l.Position() - d)
+                    }
+                }
+                c.SetPosition(cursor)
+            }
+            cursor = c.End()
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn AddTransition(self, clipId String, atEnd bool, kind String, duration i64, align i32) Result<Transition, values.Fault> {
+        const c = self.Seq().Clip(clipId)
+        if c.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.TrIn("singularity-montage", "Select a clip first.")))
+        }
+        const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
+        discard done
+        const t = NewTransition()
+        t.SetKind(strings.Copy(kind))
+        t.SetTrack(c.Track())
+        t.SetDuration(values.MaxLong(self.Seq().Frame(), self.Seq().Snap(duration)))
+        t.SetAlign(align)
+        var other = NoClip()
+        for o in self.Seq().OnTrack(c.Track()).Items() {
+            if atEnd && o.Position() == c.End() {
+                other = o.Clone()
+            }
+            if !atEnd && o.End() == c.Position() {
+                other = o.Clone()
+            }
+        }
+        if atEnd {
+            t.SetFromClip(c.IdValue())
+            t.SetToClip(other.IdValue() if !other.IsNull() else "")
+        } else {
+            t.SetFromClip(other.IdValue() if !other.IsNull() else "")
+            t.SetToClip(c.IdValue())
+        }
+        if t.FromClip() == "" || t.ToClip() == "" {
+            t.SetAlign(-1 if atEnd else 1)
+        }
+        const existing = self.Seq().TransitionBetween(t.FromClip(), t.ToClip())
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Add Transition"))
+        if !existing.IsNull() {
+            discard self.Seq().Transitions().Remove(existing)
+        }
+        self.Seq().Transitions().Add(t.Clone())
+        self.Project().Commit()
+        return .Ok(t)
+    }
+
+    fn Nest(self, ids cells.List<String>, name String) Result<Sequence, values.Fault> {
+        const clips = self.SelectionWithLinks(ids, true)
+        if clips.Size() == 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "Select clips to nest.")))
+        }
+        for c in clips.Items() {
+            const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
+            discard done
+        }
+        var start i64 = 9223372036854775807
+        var end i64 = 0
+        for c2 in clips.Items() {
+            start = values.MinLong(start, c2.Position())
+            end = values.MaxLong(end, c2.End())
+        }
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Nest"))
+        const nested = NewSequence(name)
+        nested.SetWidth(self.Seq().Width())
+        nested.SetHeight(self.Seq().Height())
+        nested.SetFpsN(self.Seq().FpsN())
+        nested.SetFpsD(self.Seq().FpsD())
+        nested.SetSampleRate(self.Seq().SampleRate())
+        nested.SetColorSpace(self.Seq().ColorSpace())
+        const map = cells.TextTable()
+        for t in self.Seq().Tracks().Items() {
+            var used = false
+            for c3 in clips.Items() {
+                if c3.Track() == t.IdValue() {
+                    used = true
+                }
+            }
+            if !used continue
+            const nt = NewTrack(t.Name(), t.Kind())
+            nested.Tracks().Add(nt.Clone())
+            map.Set(t.IdValue(), nt.IdValue())
+        }
+        for c3 in clips.Items() {
+            const moved = c3.Copy()
+            moved.SetTrack(cells.OrEmpty(map.Get(c3.Track())))
+            moved.SetPosition(moved.Position() - start)
+            nested.Clips().Add(moved.Clone())
+        }
+        for t2 in self.Seq().Transitions().Copy().Items() {
+            var inside = false
+            for c4 in clips.Items() {
+                if t2.FromClip() == c4.IdValue() || t2.ToClip() == c4.IdValue() {
+                    inside = true
+                }
+            }
+            if !inside continue
+            const nt = t2.Copy()
+            nt.SetTrack(cells.OrEmpty(map.Get(t2.Track()) if map.Has(t2.Track()) else .Some(t2.Track())))
+            nested.Transitions().Add(nt.Clone())
+        }
+        var video Option<String> = .None
+        var audio Option<String> = .None
+        for c4 in clips.Items() {
+            const tr = self.Seq().Track(c4.Track())
+            if tr.Kind() == TrackKind.Video && (video.IsNone() || self.Seq().TrackIndex(c4.Track()) < self.Seq().TrackIndex(cells.OrEmpty(video))) {
+                video = .Some(c4.Track())
+            }
+            if tr.Kind() == TrackKind.Audio && (audio.IsNone() || self.Seq().TrackIndex(c4.Track()) < self.Seq().TrackIndex(cells.OrEmpty(audio))) {
+                audio = .Some(c4.Track())
+            }
+        }
+        for c5 in clips.Items() {
+            self.RemoveClip(c5)
+        }
+        self.Project().Sequences().Add(nested.Clone())
+        const link = NewId() if !video.IsNone() && !audio.IsNone() else ""
+        const items = cells.NewList<Option<String>>(fn(value Option<String>) Option<String> { cells.CopyOption(value) }, cells.SameOption)
+        items.Add(cells.CopyOption(video))
+        items.Add(cells.CopyOption(audio))
+        for tid in items.Items() {
+            if tid.IsNone() continue
+            const nc = NewClip()
+            nc.SetKind(ClipKind.Sequence)
+            nc.SetSequence(nested.IdValue())
+            nc.SetTrack(cells.OrEmpty(tid))
+            nc.SetPosition(start)
+            nc.SetDuration(end - start)
+            nc.SetLink(strings.Copy(link))
+            self.Seq().Clips().Add(nc.Clone())
+        }
+        self.Project().Commit()
+        return .Ok(nested)
+    }
+
+    fn Link(self, ids cells.List<String>, linked bool) Result<bool, values.Fault> {
+        const clips = cells.Handles<Clip>()
+        for id in ids.Items() {
+            const c = self.Seq().Clip(id)
+            if !c.IsNull() {
+                clips.Add(c.Clone())
+            }
+        }
+        if clips.Size() == 0 return .Ok(true)
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Link") if linked else i18n.TrIn("singularity-montage", "Unlink"))
+        const group = NewId()
+        for c in clips.Items() {
+            c.SetLink(strings.Copy(group) if linked && clips.Size() > 1 else "")
+        }
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn AddTrack(self, kind TrackKind) Track {
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Add Track"))
+        const count = self.Seq().TracksOf(kind).Size() + 1
+        const prefix = "A" if kind == TrackKind.Audio else ("S" if kind == TrackKind.Subtitle else "V")
+        const t = NewTrack(prefix + format.I32(count), kind)
+        var at = 0
+        for i in range(0, self.Seq().Tracks().Size(), 1) {
+            if self.Seq().Tracks().At(i).Kind() == kind {
+                at = i + 1
+            }
+        }
+        if at == 0 {
+            if kind == TrackKind.Audio {
+                at = self.Seq().Tracks().Size()
+            } else {
+                if kind == TrackKind.Subtitle {
+                    at = self.Seq().Tracks().Size()
+                }
+            }
+        }
+        self.Seq().Tracks().Insert(at, t.Clone())
+        self.Project().Commit()
+        return t
+    }
+
+    fn RemoveTrack(self, id String) Result<bool, values.Fault> {
+        const t = self.Seq().Track(id)
+        if t.IsNull() return .Ok(true)
+        if self.Seq().TracksOf(t.Kind()).Size() <= 1 && t.Kind() != TrackKind.Subtitle {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "A sequence needs at least one track of each kind.")))
+        }
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Remove Track"))
+        for c in self.Seq().OnTrack(id).Items() {
+            self.RemoveClip(c)
+        }
+        discard self.Seq().Tracks().Remove(t)
+        self.Project().Commit()
+        .Ok(true)
+    }
+
+    fn AddMarker(self, t i64, name String, kind String) Marker {
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Add Marker"))
+        const m = NewMarker(self.Seq().Snap(t), name)
+        m.SetKind(strings.Copy(kind))
+        self.Seq().Markers().Add(m.Clone())
+        self.Seq().Markers().Sort(fn(a Marker, b Marker) i32 {
+            -1 if a.Time() < b.Time() else (1 if a.Time() > b.Time() else 0)
+        })
+        self.Project().Commit()
+        return m
+    }
+
+    fn SnapPoint(self, t i64, tolerance i64, ignore cells.List<String>) i64 {
+        var best = t
+        var dist = tolerance + 1
+        const points = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        points.Add(0)
+        points.Add(self.Seq().Playhead())
+        for c in self.Seq().Clips().Items() {
+            if !ignore.IsNull() && ignore.Contains(c.IdValue()) continue
+            points.Add(c.Position())
+            points.Add(c.End())
+        }
+        for m in self.Seq().Markers().Items() {
+            points.Add(m.Time())
+        }
+        if self.Seq().InPoint() >= 0 {
+            points.Add(self.Seq().InPoint())
+        }
+        if self.Seq().OutPoint() >= 0 {
+            points.Add(self.Seq().OutPoint())
+        }
+        for p in points.Items() {
+            const d = values.AbsI64(p - t)
+            if d < dist {
+                dist = d
+                best = p
+            }
+        }
+        return best
+    }
+
+    fn SyncOffset(self, c Clip) i64 {
+        if c.Link() == "" return 0
+        for o in self.Seq().Linked(c).Items() {
+            if o.Same(c) || o.Media() != c.Media() || o.Kind() != c.Kind() continue
+            return o.Position() - o.InPoint() - (c.Position() - c.InPoint())
+        }
+        return 0
+    }
+
+    fn Resync(self, clipId String) Result<bool, values.Fault> {
+        const c = self.Seq().Clip(clipId)
+        if c.IsNull() return .Ok(true)
+        const offset = self.SyncOffset(c)
+        if offset == 0 return .Ok(true)
+        const done = self.EnsureUnlocked(c) else fault { return .Err(fault) }
+        discard done
+        self.Project().Checkpoint(i18n.TrIn("singularity-montage", "Move into Sync"))
+        c.SetPosition(c.Position() + offset)
+        if c.Position() < 0 {
+            self.TrimHeadRaw(c, -c.Position())
+        }
+        const items = cells.Handles<Clip>()
+        items.Add(c.Clone())
+        self.ClearRange(c.Track(), c.Position(), c.End(), items)
+        self.Project().Commit()
+        .Ok(true)
+    }
+}
+
+fn NoEdits() Edits { Edits { cell = cells.NullCell<editsData>() } }
+
+fn editsFields() editsData {
+
+    editsData {
+        project = NoProject()
+        relinks = cells.TextTable()
+    }
+}
+
+fn freshEdits() Edits {
+
+    Edits { cell = cells.NewCell(editsFields()) }
+}
+
+fn NewEdits(project Project) Edits {
+    const made = freshEdits()
+    made.SetProject(project.Clone())
+    made
+}
+
+fn EditsSourceDelta(c Clip, timelineDelta i64) i64 {
+    const s = values.ValueOr<keyframes.AnimatedValue>(c.Params().Values().Get("speed"), keyframes.NoAnimatedValue())
+    const speed = 1.0 if s.IsNull() else s.At(c.InPoint()) / 100.0
+    return values.LongOfF64(numeric.Round(values.RealOfI64(timelineDelta) * speed))
+}

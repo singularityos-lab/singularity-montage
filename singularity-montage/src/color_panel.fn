@@ -1,0 +1,852 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.keyframes
+import montage
+import sinty.numeric
+import sinty.rasters
+import sinty.values
+import sit
+import std.text as strings
+
+struct colorWheelData {
+    label String
+    r f64
+    g f64
+    b f64
+    dragX f64
+    dragY f64
+    changedEvent cells.Signal<bool>
+}
+
+struct ColorWheel implements cells.Handle<ColorWheel> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<colorWheelData>
+
+    fn Clone(self) ColorWheel { ColorWheel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ColorWheel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data colorWheelData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data colorWheelData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn R(self) f64 { cells.Read(self.cell, fn(data colorWheelData) f64 { data.r }) }
+
+    fn SetR(self, value f64) void { self.cell.Edit(fn(&data colorWheelData) void capture(value) { data.r = value }) }
+
+    fn G(self) f64 { cells.Read(self.cell, fn(data colorWheelData) f64 { data.g }) }
+
+    fn SetG(self, value f64) void { self.cell.Edit(fn(&data colorWheelData) void capture(value) { data.g = value }) }
+
+    fn B(self) f64 { cells.Read(self.cell, fn(data colorWheelData) f64 { data.b }) }
+
+    fn SetB(self, value f64) void { self.cell.Edit(fn(&data colorWheelData) void capture(value) { data.b = value }) }
+
+    fn DragX(self) f64 { cells.Read(self.cell, fn(data colorWheelData) f64 { data.dragX }) }
+
+    fn SetDragX(self, value f64) void { self.cell.Edit(fn(&data colorWheelData) void capture(value) { data.dragX = value }) }
+
+    fn DragY(self) f64 { cells.Read(self.cell, fn(data colorWheelData) f64 { data.dragY }) }
+
+    fn SetDragY(self, value f64) void { self.cell.Edit(fn(&data colorWheelData) void capture(value) { data.dragY = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data colorWheelData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data colorWheelData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data colorWheelData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data colorWheelData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Radius(self) f64 {
+        return numeric.Min(f64.From(self.base().GetWidth()), f64.From(self.base().GetHeight() - 18)) / 2.0 - 4.0
+    }
+
+    fn SetFrom(self, x f64, y f64) void {
+        const cx = f64.From(self.base().GetWidth()) / 2.0
+        const cy = f64.From(self.base().GetHeight() - 18) / 2.0
+        const rad = self.Radius()
+        var dx = (x - cx) / rad
+        var dy = (y - cy) / rad
+        var len = numeric.Sqrt(dx * dx + dy * dy)
+        if len > 1.0 {
+            dx /= len
+            dy /= len
+            len = 1.0
+        }
+        var hue = numeric.Atan2(-dy, dx) / (2.0 * numeric.Pi())
+        if hue < 0.0 {
+            hue = hue + 1.0
+        }
+        var rr = 0.0
+        var gg = 0.0
+        var bb = 0.0
+        montage.HsvToRgb(values.Single(hue), 1.0, 1.0, &rr, &gg, &bb)
+        const amount = len * 0.35
+        const mean = values.Single(values.Single(rr + gg) + bb) / 3.0
+        self.SetR((rr - mean) * amount)
+        self.SetG((gg - mean) * amount)
+        self.SetB((bb - mean) * amount)
+        self.base().QueueDraw()
+        self.EmitChanged()
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const cx = f64.From(w) / 2.0
+        const cy = f64.From(h - 18) / 2.0
+        const rad = self.Radius()
+        for i in range(0, 72, 1) {
+            const a0 = f64.From(i * 2) * numeric.Pi() / 72.0
+            const a1 = f64.From((i + 1) * 2) * numeric.Pi() / 72.0
+            var rr = 0.0
+            var gg = 0.0
+            var bb = 0.0
+            montage.HsvToRgb(values.Single(f64.From(i) / 72.0), 0.550000011920929, 0.800000011920929, &rr, &gg, &bb)
+            cr.SetSourceRgb(rr, gg, bb)
+            cr.MoveTo(cx, cy)
+            cr.ArcNegative(cx, cy, rad, -a0, -a1)
+            cr.ClosePath()
+            cr.Fill()
+        }
+        const grad = drawing.RadialInk(cx, cy, 0.0, cx, cy, rad)
+        grad.AddStop(0.0, 0.5, 0.5, 0.5, 1.0)
+        grad.AddStop(1.0, 0.5, 0.5, 0.5, 0.0)
+        grad.Apply(cr)
+        cr.Arc(cx, cy, rad, 0.0, 2.0 * numeric.Pi())
+        cr.Fill()
+        const mean = (self.R() + self.G() + self.B()) / 3.0
+        const crV = self.R() - mean
+        const cg = self.G() - mean
+        const cbv = self.B() - mean
+        var hue = 0.0
+        var sat = 0.0
+        var val = 0.0
+        montage.RgbToHsv(values.Single(crV + 0.5), values.Single(cg + 0.5), values.Single(cbv + 0.5), &hue, &sat, &val)
+        const len = numeric.Sqrt(crV * crV + cg * cg + cbv * cbv) / 0.35 / 0.82
+        const px = cx + numeric.Cos(values.Single(hue * 2.0) * numeric.Pi()) * numeric.Clamp(len, 0.0, 1.0) * rad
+        const py = cy - numeric.Sin(values.Single(hue * 2.0) * numeric.Pi()) * numeric.Clamp(len, 0.0, 1.0) * rad
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.SetLineWidth(2.0)
+        cr.Arc(px, py, 5.0, 0.0, 2.0 * numeric.Pi())
+        cr.Stroke()
+        const fg = self.base().GetColor()
+        cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 1.0)
+        unported("ui_color_panel:98", "call Cairo.Context.select_font_face on Cairo.Context")
+        cr.SetFontSize(11.0)
+        var ext = unported("", "no empty value for Cairo.TextExtents")
+        unported("ui_color_panel:101", "call Cairo.Context.text_extents on Cairo.Context")
+        cr.MoveTo(cx - unported("ui_color_panel:102", "member Cairo.TextExtents.width of Cairo.TextExtents") / 2.0, f64.From(h - 4))
+        cr.ShowText(self.Label())
+    }
+}
+
+fn NoColorWheel() ColorWheel { ColorWheel { native = .None cell = cells.NullCell<colorWheelData>() } }
+
+fn colorWheelFields() colorWheelData {
+
+    colorWheelData {
+        label = ""
+        r = 0.0
+        g = 0.0
+        b = 0.0
+        dragX = 0.0
+        dragY = 0.0
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshColorWheel() ColorWheel {
+    const base = sit.NewDrawingArea()
+    ColorWheel { native = .Some(base) cell = cells.NewCell(colorWheelFields()) }
+}
+
+fn NewColorWheel(label String) ColorWheel {
+    const made = freshColorWheel()
+    made.SetLabel(strings.Copy(label))
+    made.base().SetSizeRequest(104, 120)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    const drag = sit.NewGestureDrag()
+    const owner2 = made.Clone()
+    discard drag.OnDragBegin(fn(x f64, y f64) void capture($owner2) {
+        owner2.SetDragX(x)
+        owner2.SetDragY(y)
+        owner2.SetFrom(x, y)
+    })
+    const owner3 = made.Clone()
+    discard drag.OnDragUpdate(fn(dx f64, dy f64) void capture($owner3) {
+        owner3.SetFrom(owner3.DragX() + dx, owner3.DragY() + dy)
+    })
+    made.base().AddController(drag)
+    const click = sit.NewGestureClick()
+    const owner4 = made.Clone()
+    discard click.OnPressed(fn(n i32, x f64, y f64) void capture($owner4) {
+        if n == 2 {
+            owner4.SetB(0.0)
+            owner4.SetG(owner4.B())
+            owner4.SetR(owner4.G())
+            owner4.base().QueueDraw()
+            owner4.EmitChanged()
+        }
+    })
+    made.base().AddController(click)
+    made.base().SetTooltipText(i18n.TrIn("singularity-montage", "Drag to tint, double click to reset"))
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(label))
+    made
+}
+
+struct curveEditorData {
+    xs cells.List<f64>
+    ys cells.List<f64>
+    periodic bool
+    color String
+    dragging i32
+    changedEvent cells.Signal<bool>
+}
+
+struct CurveEditor implements cells.Handle<CurveEditor> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<curveEditorData>
+
+    fn Clone(self) CurveEditor { CurveEditor { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other CurveEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Xs(self) cells.List<f64> { cells.Read(self.cell, fn(data curveEditorData) cells.List<f64> { data.xs.Clone() }) }
+
+    fn SetXs(self, value cells.List<f64>) void { self.cell.Edit(fn(&data curveEditorData) void capture(value) { data.xs = value.Clone() }) }
+
+    fn Ys(self) cells.List<f64> { cells.Read(self.cell, fn(data curveEditorData) cells.List<f64> { data.ys.Clone() }) }
+
+    fn SetYs(self, value cells.List<f64>) void { self.cell.Edit(fn(&data curveEditorData) void capture(value) { data.ys = value.Clone() }) }
+
+    fn Periodic(self) bool { cells.Read(self.cell, fn(data curveEditorData) bool { data.periodic }) }
+
+    fn SetPeriodic(self, value bool) void { self.cell.Edit(fn(&data curveEditorData) void capture(value) { data.periodic = value }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data curveEditorData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data curveEditorData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Dragging(self) i32 { cells.Read(self.cell, fn(data curveEditorData) i32 { data.dragging }) }
+
+    fn SetDragging(self, value i32) void { self.cell.Edit(fn(&data curveEditorData) void capture(value) { data.dragging = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data curveEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data curveEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data curveEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data curveEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn AddPoint(self, x f64, y f64) void {
+        self.Xs().Add(numeric.Clamp(x, 0.0, 1.0))
+        self.Ys().Add(numeric.Clamp(y, 0.0, 1.0))
+    }
+
+    fn Nearest(self, x f64, y f64) i32 {
+        for i in range(0, self.Xs().Size(), 1) {
+            const px = self.Xs().At(i) * f64.From(self.base().GetWidth())
+            const py = (1.0 - self.Ys().At(i)) * f64.From(self.base().GetHeight())
+            if numeric.Abs(px - x) < 9.0 && numeric.Abs(py - y) < 9.0 return i
+        }
+        return -1
+    }
+
+    fn Load(self, text String, periodic bool) void {
+        self.SetPeriodic(periodic)
+        self.Xs().Clear()
+        self.Ys().Clear()
+        for pair in cells.Split(text, ";", 0).Items() {
+            const p = cells.Split(pair, ",", 0)
+            if p.Size() != 2 continue
+            self.AddPoint(values.ParseReal(p.At(0)), values.ParseReal(p.At(1)))
+        }
+        if self.Xs().Size() == 0 {
+            if periodic {
+                self.AddPoint(0.0, 0.5)
+                self.AddPoint(0.5, 0.5)
+            } else {
+                self.AddPoint(0.0, 0.0)
+                self.AddPoint(1.0, 1.0)
+            }
+        }
+        self.base().QueueDraw()
+    }
+
+    fn Serialize(self) String {
+        const parts = cells.Texts()
+        for i in range(0, self.Xs().Size(), 1) {
+            const x = self.Xs().At(i)
+            const y = self.Ys().At(i)
+            parts.Add(values.Fixed(x, 4) + "," + values.Fixed(y, 4))
+        }
+        return cells.Join(";", parts.Copy())
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        cr.SetSourceRgb(0.08, 0.08, 0.09)
+        cr.Paint()
+        cr.SetSourceRgba(1.0, 1.0, 1.0, 0.1)
+        cr.SetLineWidth(1.0)
+        for i in range(1, 4, 1) {
+            cr.MoveTo(f64.From(i * w) / 4.0, 0.0)
+            cr.LineTo(f64.From(i * w) / 4.0, f64.From(h))
+            cr.MoveTo(0.0, f64.From(i * h) / 4.0)
+            cr.LineTo(f64.From(w), f64.From(i * h) / 4.0)
+        }
+        cr.Stroke()
+        if self.Periodic() {
+            for i in range(0, w, 4) {
+                var r = 0.0
+                var g = 0.0
+                var b = 0.0
+                montage.HsvToRgb(values.Single(f64.From(i) / f64.From(w)), 0.699999988079071, 0.800000011920929, &r, &g, &b)
+                cr.SetSourceRgba(r, g, b, 0.8)
+                cr.Rectangle(f64.From(i), f64.From(h - 6), 4.0, 6.0)
+                cr.Fill()
+            }
+        }
+        const lut = montage.CurveLutParse(self.Serialize(), self.Periodic())
+        const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const parsed = sit.ParseRgba(self.Color())
+        match parsed {
+            Some(color): { c = color }
+            None: {}
+        }
+        discard parsed.IsSome()
+        cr.SetSourceRgba(c.Red, c.Green, c.Blue, 0.95)
+        cr.SetLineWidth(2.0)
+        for x in range(0, w + 1, 1) {
+            const v = lut.MapPeriodic(values.Single(f64.From(x) / f64.From(w))) if self.Periodic() else lut.Map(values.Single(f64.From(x) / f64.From(w)))
+            const y = (1.0 - numeric.Clamp(v, 0.0, 1.0)) * f64.From(h)
+            if x == 0 {
+                cr.MoveTo(f64.From(x), y)
+            } else {
+                cr.LineTo(f64.From(x), y)
+            }
+        }
+        cr.Stroke()
+        for i in range(0, self.Xs().Size(), 1) {
+            cr.Arc(self.Xs().At(i) * f64.From(w), (1.0 - self.Ys().At(i)) * f64.From(h), 4.5, 0.0, 2.0 * numeric.Pi())
+            cr.Fill()
+        }
+    }
+}
+
+fn NoCurveEditor() CurveEditor { CurveEditor { native = .None cell = cells.NullCell<curveEditorData>() } }
+
+fn curveEditorFields() curveEditorData {
+
+    curveEditorData {
+        xs = cells.Reals()
+        ys = cells.Reals()
+        periodic = false
+        color = "#ffffff"
+        dragging = -1
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshCurveEditor() CurveEditor {
+    const base = sit.NewDrawingArea()
+    CurveEditor { native = .Some(base) cell = cells.NewCell(curveEditorFields()) }
+}
+
+fn NewCurveEditor() CurveEditor {
+    const made = freshCurveEditor()
+    made.base().SetSizeRequest(260, 180)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    const drag = sit.NewGestureDrag()
+    const owner2 = made.Clone()
+    discard drag.OnDragBegin(fn(x f64, y f64) void capture($owner2) {
+        owner2.SetDragging(owner2.Nearest(x, y))
+        if owner2.Dragging() < 0 {
+            owner2.AddPoint(x / f64.From(owner2.base().GetWidth()), 1.0 - y / f64.From(owner2.base().GetHeight()))
+            owner2.SetDragging(owner2.Nearest(x, y))
+        }
+    })
+    const owner3 = made.Clone()
+    discard drag.OnDragUpdate(fn(dx f64, dy f64) void capture($owner3, drag) {
+        if owner3.Dragging() < 0 return
+        var sx = 0.0
+        var sy = 0.0
+        const found = drag.GetStartPoint()
+        match found {
+            Some(place): {
+                sx = place[0]
+                sy = place[1]
+            }
+            None: {}
+        }
+        discard (!found.IsNone())
+        owner3.Xs().Set(owner3.Dragging(), numeric.Clamp((sx + dx) / f64.From(owner3.base().GetWidth()), 0.0, 1.0))
+        owner3.Ys().Set(owner3.Dragging(), numeric.Clamp(1.0 - (sy + dy) / f64.From(owner3.base().GetHeight()), 0.0, 1.0))
+        owner3.base().QueueDraw()
+    })
+    const owner4 = made.Clone()
+    discard drag.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($owner4) {
+        owner4.SetDragging(-1)
+        owner4.EmitChanged()
+    })
+    made.base().AddController(drag)
+    const right = sit.NewGestureClick()
+    right.SetButton(3)
+    const owner5 = made.Clone()
+    discard right.OnPressed(fn(n i32, x f64, y f64) void capture($owner5) {
+        const i = owner5.Nearest(x, y)
+        if i >= 0 && owner5.Xs().Size() > 2 {
+            discard owner5.Xs().RemoveAt(i)
+            discard owner5.Ys().RemoveAt(i)
+            owner5.base().QueueDraw()
+            owner5.EmitChanged()
+        }
+    })
+    made.base().AddController(right)
+    made.base().SetTooltipText(i18n.TrIn("singularity-montage", "Drag points, click to add, right click to remove"))
+    made
+}
+
+struct colorPanelData {
+    w MontageWindow
+    ctl Controller
+    scopes Scopes
+    clipBox Option<sit.Box>
+    shown String
+}
+
+struct ColorPanel implements cells.Handle<ColorPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<colorPanelData>
+
+    fn Clone(self) ColorPanel { ColorPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ColorPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn W(self) MontageWindow { cells.Read(self.cell, fn(data colorPanelData) MontageWindow { data.w.Clone() }) }
+
+    fn SetW(self, value MontageWindow) void { self.cell.Edit(fn(&data colorPanelData) void capture(value) { data.w = value.Clone() }) }
+
+    fn Ctl(self) Controller { cells.Read(self.cell, fn(data colorPanelData) Controller { data.ctl.Clone() }) }
+
+    fn SetCtl(self, value Controller) void { self.cell.Edit(fn(&data colorPanelData) void capture(value) { data.ctl = value.Clone() }) }
+
+    fn Scopes(self) Scopes { cells.Read(self.cell, fn(data colorPanelData) Scopes { data.scopes.Clone() }) }
+
+    fn SetScopes(self, value Scopes) void { self.cell.Edit(fn(&data colorPanelData) void capture(value) { data.scopes = value.Clone() }) }
+
+    fn ClipBox(self) sit.Box { cells.Read(self.cell, fn(data colorPanelData) sit.Box { values.Must(data.clipBox) }) }
+
+    fn SetClipBox(self, value sit.Box) void { self.cell.Edit(fn(&data colorPanelData) void capture(value) { data.clipBox = .Some(value) }) }
+
+    fn Shown(self) String { cells.Read(self.cell, fn(data colorPanelData) String { strings.Copy(data.shown) }) }
+
+    fn SetShown(self, value String) void { self.cell.Edit(fn(&data colorPanelData) void capture(value) { data.shown = strings.Copy(value) }) }
+
+    fn Ensure(self, c montage.Clip, typeValue String) montage.Effect {
+        var e = c.FindEffect(typeValue)
+        if !e.IsNull() return e
+        self.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Colour"))
+        e = montage.CatalogFind(typeValue).Create()
+        var at = 0
+        while at < c.Effects().Size() && strings.StartsWith(c.Effects().At(at).Type(), "color.") {
+            at += 1
+        }
+        c.Effects().Insert(at, e.Clone())
+        self.Ctl().Project().Commit()
+        return e
+    }
+
+    fn Clear(self) void {
+        var x Option<sit.WidgetRef> = .None
+        while true {
+            x = self.ClipBox().GetFirstChild()
+            if !(!x.IsNone()) break
+            self.ClipBox().Remove(values.Must(x))
+        }
+    }
+
+    fn Rebuild(self) void {
+        if !self.base().GetMapped() return
+        self.Clear()
+        const c = self.Ctl().Primary()
+        self.SetShown(c.IdValue() if !c.IsNull() else "")
+        const t = self.Ctl().Seq().Track(c.Track()) if !c.IsNull() else montage.NoTrack()
+        if c.IsNull() || t.IsNull() || t.Kind() != montage.TrackKind.Video {
+            const page = sinty.NewStatusPage("", "", "")
+            page.SetCompact(true)
+            page.SetIconName("dev.sinty.montage")
+            page.SetTitle(i18n.TrIn("singularity-montage", "No Video Clip Selected"))
+            page.SetDescription(i18n.TrIn("singularity-montage", "Select a video clip or an adjustment layer on the timeline to grade it."))
+            page.Root.SetVexpand(true)
+            page.Root.SetValign(sit.Align.Center)
+            self.ClipBox().Append(page.Root)
+            return
+        }
+        const primaryGroup = sinty.NewPreferencesGroup("")
+        primaryGroup.SetTitle(i18n.TrIn("singularity-montage", "Primary Correction"))
+        const primary = c.FindEffect("color.primary")
+        if primary.IsNull() {
+            const owner = self.Clone()
+            const c2 = c.Clone()
+            primaryGroup.AddRow(Action(i18n.TrIn("singularity-montage", "Add Primary Correction"), .Some(i18n.TrIn("singularity-montage", "Exposure, contrast, saturation and white balance")), NewAction(fn() void capture($owner, $c2) {
+                discard owner.Ensure(c2, "color.primary")
+                owner.Rebuild()
+            })).AsWidget())
+        } else {
+            const info = montage.CatalogFind("color.primary")
+            for spec in info.Params().Items() {
+                primaryGroup.AddRow(self.EffectRow(c, primary, spec).base().AsWidget())
+            }
+        }
+        self.ClipBox().Append(primaryGroup.AsWidget())
+        const wheelGroup = sinty.NewPreferencesGroup("")
+        wheelGroup.SetTitle(i18n.TrIn("singularity-montage", "Colour Wheels"))
+        const wheelsBox = sit.NewBox(sit.Orientation.Horizontal, 6)
+        wheelsBox.SetHomogeneous(true)
+        const e = c.FindEffect("color.wheels")
+        for key in cells.TextsOf(["lift", "gamma", "gain"]).Items() {
+            const k = strings.Copy(key)
+            const wheel = NewColorWheel(i18n.TrIn("singularity-montage", "Shadows") if k == "lift" else (i18n.TrIn("singularity-montage", "Midtones") if k == "gamma" else i18n.TrIn("singularity-montage", "Highlights")))
+            if !e.IsNull() {
+                wheel.SetR(e.Params().GetValue(k + "-r", 0, 0.0))
+                wheel.SetG(e.Params().GetValue(k + "-g", 0, 0.0))
+                wheel.SetB(e.Params().GetValue(k + "-b", 0, 0.0))
+            }
+            const owner = self.Clone()
+            const c2 = c.Clone()
+            const k2 = strings.Copy(k)
+            const wheel2 = wheel.Clone()
+            discard wheel.OnChanged(fn() void capture($owner, $c2, $k2, $wheel2) {
+                const fx = owner.Ensure(c2, "color.wheels")
+                owner.Ctl().Project().CheckpointOnce(c2.IdValue() + "wheel" + k2, i18n.TrIn("singularity-montage", "Colour Wheel"))
+                fx.Params().Ensure(k2 + "-r", 0.0).SetValue(wheel2.R())
+                fx.Params().Ensure(k2 + "-g", 0.0).SetValue(wheel2.G())
+                fx.Params().Ensure(k2 + "-b", 0.0).SetValue(wheel2.B())
+                owner.Ctl().Project().Commit()
+            })
+            wheelsBox.Append(wheel.base())
+        }
+        wheelGroup.AddRow(wheelsBox)
+        for key2 in cells.TextsOf(["lift", "gamma", "gain"]).Items() {
+            const k = strings.Copy(key2)
+            const spec = montage.NewParamSpec(k + "-l", (i18n.TrIn("singularity-montage", "Shadows") if k == "lift" else (i18n.TrIn("singularity-montage", "Midtones") if k == "gamma" else i18n.TrIn("singularity-montage", "Highlights"))) + " " + i18n.TrIn("singularity-montage", "Level"), -1.0, 1.0, 0.0, 0.01, "")
+            const row = sinty.NewSpinRow(spec.Label(), "", -1.0, 1.0, 0.01, e.Params().GetValue(k + "-l", 0, 0.0) if !e.IsNull() else 0.0)
+            row.Spin.SetDigits(2)
+            const owner = self.Clone()
+            const c2 = c.Clone()
+            const k2 = strings.Copy(k)
+            discard row.Spin.OnValueChanged(fn() void capture($owner, $c2, $k2, row) {
+                const fx = owner.Ensure(c2, "color.wheels")
+                owner.Ctl().Project().CheckpointOnce(c2.IdValue() + k2 + "-l", i18n.TrIn("singularity-montage", "Colour Wheel"))
+                fx.Params().Ensure(k2 + "-l", 0.0).SetValue(row.Spin.GetValue())
+                owner.Ctl().Project().Commit()
+            })
+            wheelGroup.AddRow(row.AsWidget())
+        }
+        self.ClipBox().Append(wheelGroup.AsWidget())
+        const curveGroup = sinty.NewPreferencesGroup("")
+        curveGroup.SetTitle(i18n.TrIn("singularity-montage", "Curves"))
+        const curves = c.FindEffect("color.curves")
+        const keys = cells.TextsOf(["master", "red", "green", "blue", "hue-sat", "hue-hue", "luma-sat"])
+        const colors = cells.TextsOf(["#ffffff", "#ff5050", "#50e070", "#5080ff", "#ffd050", "#ff80ff", "#80e0ff"])
+        const editor = NewCurveEditor()
+        const curveIndex = values.NewIntVar(0)
+        const curveIndex2 = curveIndex.Clone()
+        const keys2 = keys.Clone()
+        const c2 = c.Clone()
+        const editor2 = editor.Clone()
+        const colors2 = colors.Clone()
+        const which = Choice(i18n.TrIn("singularity-montage", "Channel"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Master"), i18n.TrIn("singularity-montage", "Red"), i18n.TrIn("singularity-montage", "Green"), i18n.TrIn("singularity-montage", "Blue"), i18n.TrIn("singularity-montage", "Hue vs Saturation"), i18n.TrIn("singularity-montage", "Hue vs Hue"), i18n.TrIn("singularity-montage", "Luma vs Saturation")]), 0, NewIndexChanged(fn(i i32) void capture($curveIndex2, $keys2, $c2, $editor2, $colors2) {
+            curveIndex2.Set(i)
+            const k = keys2.At(i)
+            const fx = c2.FindEffect("color.curves")
+            editor2.SetColor(colors2.At(i))
+            editor2.Load(fx.Params().Text(k, "") if !fx.IsNull() else "", strings.StartsWith(k, "hue"))
+        }))
+        editor.Load(curves.Params().Text("master", "") if !curves.IsNull() else "", false)
+        const owner = self.Clone()
+        const c3 = c.Clone()
+        const keys3 = keys.Clone()
+        const curveIndex3 = curveIndex.Clone()
+        const editor3 = editor.Clone()
+        discard editor.OnChanged(fn() void capture($owner, $c3, $keys3, $curveIndex3, $editor3) {
+            const fx = owner.Ensure(c3, "color.curves")
+            owner.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Curves"))
+            fx.Params().Texts().Set(keys3.At(curveIndex3.Get()), editor3.Serialize())
+            owner.Ctl().Project().Commit()
+        })
+        editor.base().SetMarginBottom(8)
+        editor.base().SetMarginTop(editor.base().GetMarginBottom())
+        editor.base().SetMarginEnd(8)
+        editor.base().SetMarginStart(editor.base().GetMarginEnd())
+        curveGroup.AddRow(editor.base())
+        curveGroup.AddRow(which.AsWidget())
+        self.ClipBox().Append(curveGroup.AsWidget())
+        const lutGroup = sinty.NewPreferencesGroup("")
+        lutGroup.SetTitle(i18n.TrIn("singularity-montage", "Look"))
+        const lut = c.FindEffect("color.lut")
+        const lutRow = sinty.NewActionRow(i18n.TrIn("singularity-montage", "LUT"), values.BaseName(lut.Params().Text("file", "")) if !lut.IsNull() && lut.Params().Text("file", "") != "" else i18n.TrIn("singularity-montage", "Load a .cube or .3dl file"))
+        const choose = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Choose…"))
+        choose.SetValign(sit.Align.Center)
+        const c5 = c.Clone()
+        const owner3 = self.Clone()
+        discard choose.OnClicked(fn() void capture($c5, $owner3) {
+            const owner2 = owner3.Clone()
+            const c4 = c5.Clone()
+            fibers.Start(fn() void capture($owner2, $c4) {
+                const items = cells.NewList<sit.FileFilter>(fn(value sit.FileFilter) sit.FileFilter { value }, fn(left sit.FileFilter, right sit.FileFilter) bool { false })
+                items.Add(Filter(i18n.TrIn("singularity-montage", "LUT Files"), cells.TextsOf(["cube", "3dl"])))
+                const outcome = OpenDialog(owner2.W(), items)
+                const f = outcome.Clone()
+                if f.IsNull() return
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = montage.Lut3DLoad(cells.OrEmpty(f.GetPath())) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    break
+                }
+                match failure {
+                    Some(err): {
+                        owner2.W().Say(err.Message)
+                        return
+                    }
+                    None: {}
+                }
+                const fx = owner2.Ensure(c4, "color.lut")
+                owner2.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "LUT"))
+                fx.Params().Texts().Set("file", cells.OrEmpty(f.GetPath()))
+                owner2.Ctl().Project().Commit()
+                owner2.Rebuild()
+            })
+        })
+        lutRow.AddSuffix(choose)
+        lutGroup.AddRow(lutRow.AsWidget())
+        if !lut.IsNull() {
+            lutGroup.AddRow(self.EffectRow(c, lut, montage.CatalogFind("color.lut").Spec("intensity")).base().AsWidget())
+        }
+        self.ClipBox().Append(lutGroup.AsWidget())
+        const matchGroup = sinty.NewPreferencesGroup("")
+        matchGroup.SetTitle(i18n.TrIn("singularity-montage", "Colour Match"))
+        const refRow = sinty.NewActionRow(i18n.TrIn("singularity-montage", "Reference"), ColorPanelReferenceLabel() if !ColorPanelReference().IsNull() else i18n.TrIn("singularity-montage", "Pick a shot to match the others to"))
+        const setRef = sit.NewButtonWithLabel(i18n.TrIn("singularity-montage", "Use Current Frame"))
+        setRef.SetValign(sit.Align.Center)
+        const owner4 = self.Clone()
+        const c6 = c.Clone()
+        discard setRef.OnClicked(fn() void capture($owner4, $c6) {
+            const snap = owner4.Ctl().Project().Duplicate()
+            const r = montage.NewRenderer(snap, snap.Sequence(), 0.25, false)
+            SetColorPanelReference(r.Render(owner4.Ctl().Playhead()))
+            r.Close()
+            SetColorPanelReferenceLabel(owner4.Ctl().Project().ClipLabel(c6) + " " + montage.Format(owner4.Ctl().Playhead(), owner4.Ctl().Seq().FpsN(), owner4.Ctl().Seq().FpsD()))
+            owner4.W().ProgramView().SetCompareMode("split")
+            owner4.W().ProgramView().SetLabelLeft(i18n.TrIn("singularity-montage", "Reference"))
+            owner4.W().ProgramView().SetLabelRight(i18n.TrIn("singularity-montage", "Current"))
+            owner4.W().ProgramView().ShowCompare(.Some(Texture(ColorPanelReference())))
+            owner4.Rebuild()
+        })
+        refRow.AddSuffix(setRef)
+        matchGroup.AddRow(refRow.AsWidget())
+        const owner5 = self.Clone()
+        const matchValue = Action(i18n.TrIn("singularity-montage", "Match Selected Clip"), .Some(i18n.TrIn("singularity-montage", "Grade the selected clip to look like the reference")), NewAction(fn() void capture($owner5) {
+            ColorPanelMatchSelected(owner5.W())
+        }))
+        matchValue.Row.SetSensitive(!ColorPanelReference().IsNull())
+        matchGroup.AddRow(matchValue.AsWidget())
+        const owner6 = self.Clone()
+        matchGroup.AddRow(Action(i18n.TrIn("singularity-montage", "Hide Comparison"), .None, NewAction(fn() void capture($owner6) {
+            owner6.W().ProgramView().ShowCompare(.None)
+        })).AsWidget())
+        self.ClipBox().Append(matchGroup.AsWidget())
+    }
+
+    fn EffectRow(self, c montage.Clip, e montage.Effect, spec montage.ParamSpec) ParamRow {
+        const cid = c.IdValue()
+        const eid = e.IdValue()
+        const owner = self.Clone()
+        const cid2 = strings.Copy(cid)
+        const eid2 = strings.Copy(eid)
+        const spec2 = spec.Clone()
+        const owner2 = self.Clone()
+        const cid3 = strings.Copy(cid)
+        return NewParamRow(self.Ctl(), eid + spec.Name(), spec.Label(), spec, NewValueSource(fn() keyframes.AnimatedValue capture($owner, $cid2, $eid2, $spec2) {
+            const clip = owner.Ctl().Seq().Clip(cid2)
+            if clip.IsNull() return keyframes.NoAnimatedValue()
+            for fx in clip.Effects().Items() {
+                if strings.Equal(fx.IdValue(), eid2) return fx.Params().Ensure(spec2.Name(), spec2.Fallback())
+            }
+            return keyframes.NoAnimatedValue()
+        }), NewKeySource(fn() i64 capture($owner2, $cid3) {
+            const clip = owner2.Ctl().Seq().Clip(cid3)
+            return clip.KeyTime(owner2.Ctl().Program().Position()) if !clip.IsNull() else 0
+        }))
+    }
+}
+
+fn NoColorPanel() ColorPanel { ColorPanel { native = .None cell = cells.NullCell<colorPanelData>() } }
+
+fn colorPanelFields() colorPanelData {
+
+    colorPanelData {
+        w = NoMontageWindow()
+        ctl = NoController()
+        scopes = NewScopes()
+        clipBox = .Some(sit.NewBox(sit.Orientation.Vertical, 12))
+        shown = ""
+    }
+}
+
+fn freshColorPanel() ColorPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ColorPanel { native = .Some(base) cell = cells.NewCell(colorPanelFields()) }
+}
+
+fn NewColorPanel(w MontageWindow) ColorPanel {
+    const made = freshColorPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetW(w.Clone())
+    made.SetCtl(w.Ctl())
+    made.base().SetSpacing(12)
+    made.base().SetVexpand(true)
+    made.ClipBox().SetVexpand(true)
+    const scopeGroup = sinty.NewPreferencesGroup("")
+    scopeGroup.SetTitle(i18n.TrIn("singularity-montage", "Scopes"))
+    const modes = cells.TextsOf(["waveform", "parade", "vectorscope", "histogram"])
+    made.Scopes().base().SetMarginBottom(8)
+    made.Scopes().base().SetMarginTop(made.Scopes().base().GetMarginBottom())
+    made.Scopes().base().SetMarginEnd(8)
+    made.Scopes().base().SetMarginStart(made.Scopes().base().GetMarginEnd())
+    scopeGroup.AddRow(made.Scopes().base())
+    const owner = made.Clone()
+    const modes2 = modes.Clone()
+    scopeGroup.AddRow(Choice(i18n.TrIn("singularity-montage", "Scope"), .None, cells.TextsOf([i18n.TrIn("singularity-montage", "Waveform"), i18n.TrIn("singularity-montage", "RGB Parade"), i18n.TrIn("singularity-montage", "Vectorscope"), i18n.TrIn("singularity-montage", "Histogram")]), 0, NewIndexChanged(fn(i i32) void capture($owner, $modes2) {
+        owner.Scopes().SetMode(modes2.At(i))
+        owner.Scopes().base().QueueDraw()
+    })).AsWidget())
+    made.base().Append(scopeGroup.AsWidget())
+    const space = sinty.NewPreferencesGroup("")
+    space.SetTitle(i18n.TrIn("singularity-montage", "Sequence Colour"))
+    const spaces = cells.TextsOf(["rec709", "rec2020-pq", "rec2020-hlg"])
+    var spaceIndex = 0
+    for i in range(0, 3, 1) {
+        if spaces.At(i) == made.Ctl().Seq().ColorSpace() {
+            spaceIndex = i
+        }
+    }
+    const owner2 = made.Clone()
+    const spaces2 = spaces.Clone()
+    const spaceRow = Choice(i18n.TrIn("singularity-montage", "Colour Space"), .Some(i18n.TrIn("singularity-montage", "HDR sequences export as 10 bit PQ or HLG")), cells.TextsOf([i18n.TrIn("singularity-montage", "Rec.709 SDR"), i18n.TrIn("singularity-montage", "Rec.2020 HDR PQ"), i18n.TrIn("singularity-montage", "Rec.2020 HDR HLG")]), spaceIndex, NewIndexChanged(fn(i i32) void capture($owner2, $spaces2) {
+        if strings.Equal(owner2.Ctl().Seq().ColorSpace(), spaces2.At(i)) return
+        owner2.Ctl().Project().Checkpoint(i18n.TrIn("singularity-montage", "Colour Space"))
+        owner2.Ctl().Seq().SetColorSpace(spaces2.At(i))
+        owner2.Ctl().Project().Commit()
+    }))
+    space.AddRow(spaceRow.AsWidget())
+    made.base().Append(space.AsWidget())
+    made.base().Append(made.ClipBox())
+    const owner3 = made.Clone()
+    discard made.Ctl().Program().OnFrame(fn(f RenderedFrame) void capture($owner3) {
+        if !f.Image().IsNull() && owner3.base().GetMapped() {
+            owner3.Scopes().Update(f.Image())
+        }
+    })
+    const owner4 = made.Clone()
+    discard made.base().OnMap(fn() void capture($owner4) {
+        owner4.Ctl().Program().SetKeepImages(true)
+        owner4.Ctl().Program().Seek(owner4.Ctl().Program().Position())
+        owner4.Rebuild()
+    })
+    const owner5 = made.Clone()
+    discard made.base().OnUnmap(fn() void capture($owner5) {
+        owner5.Ctl().Program().SetKeepImages(false)
+    })
+    const owner6 = made.Clone()
+    discard made.Ctl().OnSelectionChanged(fn() void capture($owner6) { discard owner6.Rebuild() })
+    const owner7 = made.Clone()
+    discard made.Ctl().Project().OnChanged(fn() void capture($owner7) {
+        const sig = owner7.Ctl().Primary().IdValue() if !owner7.Ctl().Primary().IsNull() else ""
+        if !strings.Equal(sig, owner7.Shown()) {
+            owner7.Rebuild()
+        }
+    })
+    made
+}
+
+@threadlocal
+var colorPanelReferenceKept rasters.FloatImage = rasters.NoFloatImage()
+
+fn ColorPanelReference() rasters.FloatImage { colorPanelReferenceKept.With(fn(value rasters.FloatImage) rasters.FloatImage { value.Clone() }) }
+
+fn SetColorPanelReference(fresh rasters.FloatImage) void {
+    colorPanelReferenceKept.Edit(fn(&value rasters.FloatImage) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var colorPanelReferenceLabelKept String = ""
+
+fn ColorPanelReferenceLabel() String { colorPanelReferenceLabelKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetColorPanelReferenceLabel(fresh String) void {
+    colorPanelReferenceLabelKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+fn ColorPanelMatchSelected(w MontageWindow) void {
+    const c = w.Ctl().Primary()
+    if c.IsNull() {
+        w.Say(i18n.TrIn("singularity-montage", "Select the clip to match."))
+        return
+    }
+    if ColorPanelReference().IsNull() {
+        w.Say(i18n.TrIn("singularity-montage", "Set a reference frame in the Colour workspace first."))
+        return
+    }
+    const snap = w.Project().Duplicate()
+    const sc = snap.Sequence().Clip(c.IdValue())
+    if sc.IsNull() return
+    sc.Effects().Clear()
+    const r = montage.NewRenderer(snap, snap.Sequence(), 0.25, false)
+    const t i64 = w.Ctl().Playhead() if w.Ctl().Playhead() >= c.Position() && w.Ctl().Playhead() < c.End() else c.Position() + c.Duration() / 2
+    const source = r.Render(t)
+    r.Close()
+    const e = montage.MatchColor(source, ColorPanelReference(), ColorPanelReferenceLabel())
+    w.Project().Checkpoint(i18n.TrIn("singularity-montage", "Colour Match"))
+    const old = c.FindEffect("color.match")
+    if !old.IsNull() {
+        discard c.Effects().Remove(old)
+    }
+    c.Effects().Insert(0, e.Clone())
+    w.Project().Commit()
+    w.Say(i18n.Fill2(i18n.TrIn("singularity-montage", "Matched %s to %s."), w.Project().ClipLabel(c), ColorPanelReferenceLabel()))
+}

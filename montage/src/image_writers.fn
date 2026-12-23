@@ -1,0 +1,266 @@
+package montage
+
+import sinty.cells
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.streams
+import sinty.values
+
+fn ImageWritersBe32(b values.Octets, v u32) void {
+    const d = values.OctetsOfInts([i32.From(values.ByteOfU32(v >> 24)), i32.From(values.ByteOfU32(v >> 16)), i32.From(values.ByteOfU32(v >> 8)), i32.From(values.ByteOfU32(v))])
+    b.AddAll(d)
+}
+
+fn Le16(b values.Octets, v u32) void {
+    const d = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff))])
+    b.AddAll(d)
+}
+
+fn Le32(b values.Octets, v u32) void {
+    const d = values.OctetsOfInts([i32.From(values.ByteOfU32(v)), i32.From(values.ByteOfU32(v >> 8)), i32.From(values.ByteOfU32(v >> 16)), i32.From(values.ByteOfU32(v >> 24))])
+    b.AddAll(d)
+}
+
+fn Deflate(raw values.Octets, formatValue streams.ZipFormat, level i32) Result<values.Octets, values.Fault> {
+    const conv = streams.ZipSettings { Format = formatValue Level = level }
+    const mem = streams.NewMemoryOutput()
+    const stream = streams.DeflateOutput(mem, conv.Format, conv.Level)
+    var done u64 = 0
+    var count i64 = 0
+    const got = stream.WriteAll(raw, &count, streams.NoCancellable()) else fault { return .Err(fault) }
+    done = values.UlongOfI64(count)
+    const got2 = stream.Close(streams.NoCancellable()) else fault { return .Err(fault) }
+    const data = mem.StealData()
+    data.Resize(mem.DataSize())
+    return .Ok(data.Copy())
+}
+
+fn Chunk(b values.Octets, typeValue String, data values.Octets) void {
+    ImageWritersBe32(b, values.UintOfI32(data.Size()))
+    const body = values.NewOctets(0)
+    body.AddAll(values.OctetsOfText(typeValue))
+    body.AddAll(data)
+    b.AddAll(body)
+    ImageWritersBe32(b, streams.Crc32(0, body))
+}
+
+fn Png(img rasters.FloatImage, path String, sixteen bool, transfer String) Result<bool, values.Fault> {
+    const w = img.Width()
+    const h = img.Height()
+    const bpp = 8 if sixteen else 4
+    const raw = values.NewOctets((w * bpp + 1) * h)
+    const words = ColorPipelineEncodeRgba16(img, transfer) if sixteen else cells.NullList<u16>()
+    const bytes = values.NoOctets() if sixteen else ColorPipelineEncodeRgba8(img, false)
+    for y in range(0, h, 1) {
+        const row = y * (w * bpp + 1)
+        raw.Set(row, 0)
+        for x in range(0, w * 4, 1) {
+            if sixteen {
+                var v = words.At(y * w * 4 + x)
+                if (x & 3) == 3 {
+                    v = values.UshortOfF64(values.Single(values.Single(numeric.Clamp(img.Data().At(y * w * 4 + x), 0.0, 1.0) * 65535.0) + 0.5))
+                }
+                raw.Set(row + 1 + x * 2, values.ByteOfU16(v >> 8))
+                raw.Set(row + 2 + x * 2, values.ByteOfI32(i32.From(v) & 0xff))
+            } else {
+                raw.Set(row + 1 + x, bytes.At(y * w * 4 + x))
+            }
+        }
+    }
+    const b = values.NewOctets(0)
+    const sig = values.OctetsOfInts([137, 80, 78, 71, 13, 10, 26, 10])
+    b.AddAll(sig)
+    const ihdr = values.NewOctets(0)
+    ImageWritersBe32(ihdr, values.UintOfI32(w))
+    ImageWritersBe32(ihdr, values.UintOfI32(h))
+    const rest = values.OctetsOfInts([i32.From(values.ByteOfI32(16 if sixteen else 8)), 6, 0, 0, 0])
+    ihdr.AddAll(rest)
+    Chunk(b, "IHDR", ihdr)
+    if transfer == "sdr" {
+        const srgb = values.OctetsOfInts([0])
+        Chunk(b, "sRGB", srgb)
+    }
+    const got = Deflate(raw, streams.ZipFormat.Zlib, 6) else fault { return .Err(fault) }
+    Chunk(b, "IDAT", got)
+    Chunk(b, "IEND", values.NewOctets(0))
+    const done = values.WriteFile(path, b) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn Tiff(img rasters.FloatImage, path String, transfer String) Result<bool, values.Fault> {
+    const w = img.Width()
+    const h = img.Height()
+    const words = ColorPipelineEncodeRgba16(img, transfer)
+    const b = values.NewOctets(0)
+    const header = values.OctetsOfInts([73, 73, 42, 0])
+    b.AddAll(header)
+    const dataOffset u32 = 8
+    const dataSize = values.UintOfI32(w * h * 8)
+    Le32(b, values.AddU32(dataOffset, dataSize))
+    const pixels = values.NewOctets(values.IntOfU32(dataSize))
+    for i in range(0, w * h * 4, 1) {
+        var v = words.At(i)
+        if (i & 3) == 3 {
+            v = values.UshortOfF64(values.Single(values.Single(numeric.Clamp(img.Data().At(i), 0.0, 1.0) * 65535.0) + 0.5))
+        }
+        pixels.Set(i * 2, values.ByteOfI32(i32.From(v) & 0xff))
+        pixels.Set(i * 2 + 1, values.ByteOfU16(v >> 8))
+    }
+    b.AddAll(pixels)
+    const ifd = values.UintOfI32(b.Size())
+    const bitsOffset = values.AddU32(values.AddU32(values.AddU32(ifd, 2), values.UintOfI32(12 * 11)), 4)
+    const extraOffset = values.AddU32(bitsOffset, 8)
+    Le16(b, 11)
+    Tag(b, 256, 4, 1, values.UintOfI32(w))
+    Tag(b, 257, 4, 1, values.UintOfI32(h))
+    Tag(b, 258, 3, 4, bitsOffset)
+    Tag(b, 259, 3, 1, 1)
+    Tag(b, 262, 3, 1, 2)
+    Tag(b, 273, 4, 1, dataOffset)
+    Tag(b, 277, 3, 1, 4)
+    Tag(b, 278, 4, 1, values.UintOfI32(h))
+    Tag(b, 279, 4, 1, dataSize)
+    Tag(b, 284, 3, 1, 1)
+    Tag(b, 338, 3, 1, 2)
+    Le32(b, 0)
+    for i in range(0, 4, 1) {
+        Le16(b, 16)
+    }
+    if values.UintOfI32(b.Size()) != extraOffset {
+        values.Warn("tiff layout mismatch")
+    }
+    const done = values.WriteFile(path, b) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn Tag(b values.Octets, id u32, typeValue u32, count u32, valueValue u32) void {
+    Le16(b, id)
+    Le16(b, typeValue)
+    Le32(b, count)
+    if typeValue == 3 && count == 1 {
+        Le16(b, valueValue)
+        Le16(b, 0)
+    } else {
+        Le32(b, valueValue)
+    }
+}
+
+fn Half(valueValue f64) u16 {
+    const f = unported("io_image_writers:130", "pointer")
+    const sign = (f >> 16) & 0x8000
+    const exponent = values.IntOfU32((f >> 23) & 0xFF) - 127 + 15
+    var mantissa = f & 0x7FFFFF
+    if ((f >> 23) & 0xFF) == 0xFF {
+        return values.UshortOfU32((sign | 0x7C00) | values.UintOfI32(0x200 if mantissa != 0 else 0))
+    }
+    if exponent >= 31 return values.UshortOfU32(sign | 0x7C00)
+    if exponent <= 0 {
+        if exponent < -10 return values.UshortOfU32(sign)
+        mantissa = mantissa | 0x800000
+        const shift = values.UintOfI32(14 - exponent)
+        var halfM = mantissa >> shift
+        if ((mantissa >> values.SubU32(shift, 1)) & 1) != 0 {
+            halfM = values.AddU32(halfM, 1)
+        }
+        return values.UshortOfU32(sign | halfM)
+    }
+    var hv = (sign | values.ShlU32(values.UintOfI32(exponent), 10)) | (mantissa >> 13)
+    if (mantissa & 0x1000) != 0 {
+        hv = values.AddU32(hv, 1)
+    }
+    return values.UshortOfU32(hv)
+}
+
+fn Cstr(b values.Octets, s String) void {
+    b.AddAll(values.OctetsOfText(s))
+    const z = values.OctetsOfInts([0])
+    b.AddAll(z)
+}
+
+fn Attribute(b values.Octets, name String, typeValue String, valueValue values.Octets) void {
+    Cstr(b, name)
+    Cstr(b, typeValue)
+    Le32(b, values.UintOfI32(valueValue.Size()))
+    b.AddAll(valueValue)
+}
+
+fn Exr(img rasters.FloatImage, path String, primaries String) Result<bool, values.Fault> {
+    const w = img.Width()
+    const h = img.Height()
+    const names = cells.TextsOf(["A", "B", "G", "R"])
+    const source = cells.IntsOf([3, 2, 1, 0])
+    const header = values.NewOctets(0)
+    Le32(header, 20000630)
+    Le32(header, 2)
+    const ch = values.NewOctets(0)
+    for n in names.Items() {
+        Cstr(ch, n)
+        Le32(ch, 1)
+        Le32(ch, 0)
+        Le32(ch, 1)
+        Le32(ch, 1)
+    }
+    const z = values.OctetsOfInts([0])
+    ch.AddAll(z)
+    Attribute(header, "channels", "chlist", ch)
+    Attribute(header, "compression", "compression", values.OctetsOfInts([0]))
+    const box = values.NewOctets(0)
+    Le32(box, 0)
+    Le32(box, 0)
+    Le32(box, values.UintOfI32(w - 1))
+    Le32(box, values.UintOfI32(h - 1))
+    Attribute(header, "dataWindow", "box2i", box)
+    Attribute(header, "displayWindow", "box2i", box)
+    Attribute(header, "lineOrder", "lineOrder", values.OctetsOfInts([0]))
+    const one = values.NewOctets(0)
+    const f1 = 1.0
+    Le32(one, unported("io_image_writers:191", "pointer"))
+    Attribute(header, "pixelAspectRatio", "float", one)
+    const center = values.NewOctets(0)
+    Le32(center, 0)
+    Le32(center, 0)
+    Attribute(header, "screenWindowCenter", "v2f", center)
+    Attribute(header, "screenWindowWidth", "float", one)
+    const p = rasters.PrimariesRec2020() if primaries == "rec2020" else rasters.PrimariesRec709()
+    const chroma = values.NewOctets(0)
+    const cv = samples.DoublesOf([p.Rx, p.Ry, p.Gx, p.Gy, p.Bx, p.By, p.Wx, p.Wy])
+    for d in cv.Items() {
+        const fv = values.Single(d)
+        Le32(chroma, unported("io_image_writers:203", "pointer"))
+    }
+    Attribute(header, "chromaticities", "chromaticities", chroma)
+    header.AddAll(z)
+    const outData = values.NewOctets(0)
+    outData.AddAll(header)
+    const rowSize = values.AddU64(u64.From(8), values.MulU64(values.MulU64(values.UlongOfI32(w), 4), 2))
+    var at = values.AddU64(values.UlongOfI32(header.Size()), values.MulU64(values.UlongOfI32(h), 8))
+    for y in range(0, h, 1) {
+        Le32(outData, values.UintOfU64(at & 0xffffffff))
+        Le32(outData, values.UintOfU64(at >> 32))
+        at = values.AddU64(at, rowSize)
+    }
+    for y in range(0, h, 1) {
+        Le32(outData, values.UintOfI32(y))
+        Le32(outData, values.UintOfI32(w * 4 * 2))
+        const row = values.NewOctets(w * 4 * 2)
+        var k = 0
+        for c in range(0, 4, 1) {
+            for x in range(0, w, 1) {
+                const hv = Half(img.Data().At(values.IntOfU64(values.AddU64(img.Offset(x, y), values.UlongOfI32(source.At(c))))))
+                const before = k
+                k += 1
+                row.Set(before, values.ByteOfI32(i32.From(hv) & 0xff))
+                const before2 = k
+                k += 1
+                row.Set(before2, values.ByteOfU16(hv >> 8))
+            }
+        }
+        outData.AddAll(row)
+    }
+    const done = values.WriteFile(path, outData) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}

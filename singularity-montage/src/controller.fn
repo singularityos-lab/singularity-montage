@@ -1,0 +1,298 @@
+package main
+
+import sinty.cells
+import montage
+import sinty.values
+import std.text as strings
+
+struct controllerData {
+    project montage.Project
+    edits montage.Edits
+    selection cells.Set<String>
+    selectedTrack String
+    tool String
+    snapping bool
+    linked bool
+    program Playback
+    source Playback
+    sourceMedia montage.MediaItem
+    mediaCache montage.MediaCache
+    cache montage.FrameCache
+    queue montage.ExportQueue
+    proxies montage.ProxyManager
+    prerender montage.Prerender
+    selectionChangedEvent cells.Signal<bool>
+    statusEvent cells.Signal<String>
+    sourceChangedEvent cells.Signal<bool>
+}
+
+struct Controller implements cells.Handle<Controller> {
+    cell cells.Cell<controllerData>
+
+    fn Clone(self) Controller { Controller { cell = self.cell.Clone() } }
+
+    fn Same(self, other Controller) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Project(self) montage.Project { cells.Read(self.cell, fn(data controllerData) montage.Project { data.project.Clone() }) }
+
+    fn SetProject(self, value montage.Project) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.project = value.Clone() }) }
+
+    fn Edits(self) montage.Edits { cells.Read(self.cell, fn(data controllerData) montage.Edits { data.edits.Clone() }) }
+
+    fn SetEdits(self, value montage.Edits) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.edits = value.Clone() }) }
+
+    fn Selection(self) cells.Set<String> { cells.Read(self.cell, fn(data controllerData) cells.Set<String> { data.selection.Clone() }) }
+
+    fn SetSelection(self, value cells.Set<String>) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.selection = value.Clone() }) }
+
+    fn SelectedTrack(self) String { cells.Read(self.cell, fn(data controllerData) String { strings.Copy(data.selectedTrack) }) }
+
+    fn SetSelectedTrack(self, value String) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.selectedTrack = strings.Copy(value) }) }
+
+    fn Tool(self) String { cells.Read(self.cell, fn(data controllerData) String { strings.Copy(data.tool) }) }
+
+    fn SetTool(self, value String) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.tool = strings.Copy(value) }) }
+
+    fn Snapping(self) bool { cells.Read(self.cell, fn(data controllerData) bool { data.snapping }) }
+
+    fn SetSnapping(self, value bool) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.snapping = value }) }
+
+    fn Linked(self) bool { cells.Read(self.cell, fn(data controllerData) bool { data.linked }) }
+
+    fn SetLinked(self, value bool) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.linked = value }) }
+
+    fn Program(self) Playback { cells.Read(self.cell, fn(data controllerData) Playback { data.program.Clone() }) }
+
+    fn SetProgram(self, value Playback) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.program = value.Clone() }) }
+
+    fn Source(self) Playback { cells.Read(self.cell, fn(data controllerData) Playback { data.source.Clone() }) }
+
+    fn SetSource(self, value Playback) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.source = value.Clone() }) }
+
+    fn SourceMedia(self) montage.MediaItem { cells.Read(self.cell, fn(data controllerData) montage.MediaItem { data.sourceMedia.Clone() }) }
+
+    fn SetSourceMedia(self, value montage.MediaItem) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.sourceMedia = value.Clone() }) }
+
+    fn MediaCache(self) montage.MediaCache { cells.Read(self.cell, fn(data controllerData) montage.MediaCache { data.mediaCache.Clone() }) }
+
+    fn SetMediaCache(self, value montage.MediaCache) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.mediaCache = value.Clone() }) }
+
+    fn Cache(self) montage.FrameCache { cells.Read(self.cell, fn(data controllerData) montage.FrameCache { data.cache.Clone() }) }
+
+    fn SetCache(self, value montage.FrameCache) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.cache = value.Clone() }) }
+
+    fn Queue(self) montage.ExportQueue { cells.Read(self.cell, fn(data controllerData) montage.ExportQueue { data.queue.Clone() }) }
+
+    fn SetQueue(self, value montage.ExportQueue) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.queue = value.Clone() }) }
+
+    fn Proxies(self) montage.ProxyManager { cells.Read(self.cell, fn(data controllerData) montage.ProxyManager { data.proxies.Clone() }) }
+
+    fn SetProxies(self, value montage.ProxyManager) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.proxies = value.Clone() }) }
+
+    fn Prerender(self) montage.Prerender { cells.Read(self.cell, fn(data controllerData) montage.Prerender { data.prerender.Clone() }) }
+
+    fn SetPrerender(self, value montage.Prerender) void { self.cell.Edit(fn(&data controllerData) void capture(value) { data.prerender = value.Clone() }) }
+
+    fn OnSelectionChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data controllerData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSelectionChanged(self) void { cells.Read(self.cell, fn(data controllerData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSelectionChanged(self, id u64) void { cells.Read(self.cell, fn(data controllerData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStatus(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data controllerData) cells.Signal<String> { data.statusEvent.Clone() }).Connect($handler) }
+
+    fn EmitStatus(self, message String) void { cells.Read(self.cell, fn(data controllerData) cells.Signal<String> { data.statusEvent.Clone() }).Emit(message) }
+
+    fn ForgetStatus(self, id u64) void { cells.Read(self.cell, fn(data controllerData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id) }
+
+    fn OnSourceChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data controllerData) cells.Signal<bool> { data.sourceChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSourceChanged(self) void { cells.Read(self.cell, fn(data controllerData) cells.Signal<bool> { data.sourceChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSourceChanged(self, id u64) void { cells.Read(self.cell, fn(data controllerData) cells.Signal<bool> { data.sourceChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data controllerData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data controllerData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data controllerData) cells.Signal<bool> { data.sourceChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Seq(self) montage.Sequence {
+        return self.Project().Sequence()
+    }
+
+    fn Primary(self) montage.Clip {
+        var best = montage.NoClip()
+        for id in self.Selection().Keys().Items() {
+            const c = self.Seq().Clip(id)
+            if c.IsNull() continue
+            const t = self.Seq().Track(c.Track())
+            if best.IsNull() || !t.IsNull() && t.Kind() == montage.TrackKind.Video && self.Seq().Track(best.Track()).Kind() != montage.TrackKind.Video {
+                best = c.Clone()
+            }
+        }
+        return best
+    }
+
+    fn Playhead(self) i64 {
+        return self.Program().Position()
+    }
+
+    fn Shutdown(self) void {
+        self.Program().Shutdown()
+        self.Source().Shutdown()
+        self.Prerender().Stop()
+        self.Proxies().Stop()
+    }
+
+    fn SelectedClips(self) cells.List<montage.Clip> {
+        const r = cells.Handles<montage.Clip>()
+        for id in self.Selection().Keys().Items() {
+            const c = self.Seq().Clip(id)
+            if !c.IsNull() {
+                r.Add(c.Clone())
+            }
+        }
+        return r
+    }
+
+    fn Select(self, c montage.Clip, add bool) void {
+        if !add {
+            self.Selection().Clear()
+        }
+        if !c.IsNull() {
+            if self.Linked() {
+                for l in self.Seq().Linked(c).Items() {
+                    discard self.Selection().Add(l.IdValue())
+                }
+            } else {
+                discard self.Selection().Add(c.IdValue())
+            }
+            self.SetSelectedTrack(c.Track())
+        }
+        self.EmitSelectionChanged()
+    }
+
+    fn SelectIds(self, ids cells.List<String>) void {
+        self.Selection().Clear()
+        values.AddKeys(self.Selection(), ids)
+        self.EmitSelectionChanged()
+    }
+
+    fn Seek(self, t i64) void {
+        self.Seq().SetPlayhead(t)
+        self.Program().Seek(t)
+    }
+
+    fn ShowSource(self, m montage.MediaItem) void {
+        self.SetSourceMedia(m.Clone())
+        if m.IsNull() {
+            self.Source().SetCustom(montage.NoSequence())
+            self.EmitSourceChanged()
+            return
+        }
+        const s = montage.NewSequence(m.Name())
+        s.SetWidth(m.Width() if m.Width() > 0 else self.Seq().Width())
+        s.SetHeight(m.Height() if m.Height() > 0 else self.Seq().Height())
+        s.SetFpsN(m.FpsN())
+        s.SetFpsD(m.FpsD())
+        const v = montage.NewTrack("V1", montage.TrackKind.Video)
+        const a = montage.NewTrack("A1", montage.TrackKind.Audio)
+        s.Tracks().Add(v.Clone())
+        s.Tracks().Add(a.Clone())
+        const e = montage.NewEdits(self.Project())
+        const length i64 = i64.From(5) * montage.Second() if m.Still() else m.Duration()
+        for c in e.MakeMediaClips(m, 0, length, .Some(v.IdValue()), .Some(a.IdValue())).Items() {
+            c.SetLink("")
+            s.Clips().Add(c.Clone())
+        }
+        self.Source().SetCustom(s.Clone())
+        self.Source().Seek(0)
+        self.EmitSourceChanged()
+    }
+
+    fn TargetTrack(self, kind montage.TrackKind) Option<String> {
+        if self.SelectedTrack() != "" {
+            const t = self.Seq().Track(self.SelectedTrack())
+            if !t.IsNull() && t.Kind() == kind && !t.Locked() return .Some(t.IdValue())
+        }
+        for t in self.Seq().Tracks().Items() {
+            if t.Kind() == kind && !t.Locked() && t.Target() return .Some(t.IdValue())
+        }
+        for t2 in self.Seq().Tracks().Items() {
+            if t2.Kind() == kind && !t2.Locked() return .Some(t2.IdValue())
+        }
+        return .None
+    }
+
+    fn Say(self, message String) void {
+        self.EmitStatus(message)
+    }
+}
+
+fn NoController() Controller { Controller { cell = cells.NullCell<controllerData>() } }
+
+fn controllerFields() controllerData {
+
+    controllerData {
+        project = montage.NoProject()
+        edits = montage.NoEdits()
+        selection = cells.TextSet()
+        selectedTrack = ""
+        tool = "select"
+        snapping = true
+        linked = true
+        program = NoPlayback()
+        source = NoPlayback()
+        sourceMedia = montage.NoMediaItem()
+        mediaCache = montage.NewMediaCache()
+        cache = montage.NoFrameCache()
+        queue = montage.NewExportQueue()
+        proxies = montage.NoProxyManager()
+        prerender = montage.NoPrerender()
+        selectionChangedEvent = cells.NewSignal<bool>()
+        statusEvent = cells.NewSignal<String>()
+        sourceChangedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshController() Controller {
+
+    Controller { cell = cells.NewCell(controllerFields()) }
+}
+
+fn NewController(project montage.Project) Controller {
+    const made = freshController()
+    made.SetProject(project.Clone())
+    made.SetEdits(montage.NewEdits(project))
+    made.SetCache(montage.NewFrameCache(montage.FrameCacheDefaultDir()))
+    made.SetProgram(NewPlayback(project))
+    made.Program().SetCache(made.Cache())
+    made.SetSource(NewPlayback(project))
+    made.SetProxies(montage.NewProxyManager(project))
+    made.SetPrerender(montage.NewPrerender(project, made.Cache()))
+    const owner = made.Clone()
+    const project2 = project.Clone()
+    discard project.OnChanged(fn() void capture($owner, $project2) {
+        const gone = cells.Texts()
+        for id in owner.Selection().Keys().Items() {
+            if project2.Sequence().Clip(id).IsNull() {
+                gone.Add(strings.Copy(id))
+            }
+        }
+        for id2 in gone.Items() {
+            discard owner.Selection().Remove(id2)
+        }
+        owner.Program().SetProxies(project2.UseProxies())
+        owner.Program().Invalidate()
+        owner.Prerender().Schedule()
+        if gone.Size() > 0 {
+            owner.EmitSelectionChanged()
+        }
+    })
+    made
+}

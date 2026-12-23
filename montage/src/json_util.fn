@@ -1,0 +1,162 @@
+package montage
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+fn Str(o jsondoc.Object, name String, fallback String) String {
+    if !o.HasMember(name) return strings.Copy(fallback)
+    const n = o.GetMember(name)
+    if n.GetNodeType() != jsondoc.NodeType.Value || n.GetValueKind() != jsondoc.ValueKind.Text return strings.Copy(fallback)
+    return cells.OrEmpty(n.GetString())
+}
+
+fn Integer(o jsondoc.Object, name String, fallback i64) i64 {
+    if !o.HasMember(name) return fallback
+    const n = o.GetMember(name)
+    if n.GetNodeType() != jsondoc.NodeType.Value return fallback
+    const t = n.GetValueKind()
+    if t.Same(jsondoc.ValueKind.Int) return n.GetInt()
+    if t.Same(jsondoc.ValueKind.Real) return values.LongOfF64(n.GetDouble())
+    return fallback
+}
+
+fn Num(o jsondoc.Object, name String, fallback f64) f64 {
+    if !o.HasMember(name) return fallback
+    const n = o.GetMember(name)
+    if n.GetNodeType() != jsondoc.NodeType.Value return fallback
+    const t = n.GetValueKind()
+    if t.Same(jsondoc.ValueKind.Real) return n.GetDouble()
+    if t.Same(jsondoc.ValueKind.Int) return values.RealOfI64(n.GetInt())
+    return fallback
+}
+
+fn Flag(o jsondoc.Object, name String, fallback bool) bool {
+    if !o.HasMember(name) return fallback
+    const n = o.GetMember(name)
+    if n.GetNodeType() != jsondoc.NodeType.Value || n.GetValueKind() != jsondoc.ValueKind.Bool return fallback
+    return n.GetBoolean()
+}
+
+fn Arr(o jsondoc.Object, name String) jsondoc.Array {
+    if !o.HasMember(name) return jsondoc.NoArray()
+    const n = o.GetMember(name)
+    return n.GetArray() if n.GetNodeType() == jsondoc.NodeType.Array else jsondoc.NoArray()
+}
+
+fn Obj(o jsondoc.Object, name String) jsondoc.Object {
+    if !o.HasMember(name) return jsondoc.NoObject()
+    const n = o.GetMember(name)
+    return n.GetObject() if n.GetNodeType() == jsondoc.NodeType.Object else jsondoc.NoObject()
+}
+
+fn Objects(o jsondoc.Object, name String) cells.List<jsondoc.Object> {
+    const result = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+    const a = Arr(o, name)
+    if a.IsNull() return result
+    for n in a.GetElements().Items() {
+        if n.GetNodeType() == jsondoc.NodeType.Object {
+            result.Add(n.GetObject())
+        }
+    }
+    return result
+}
+
+fn S(b jsondoc.Builder, name String, valueValue String) void {
+    b.SetMemberName(name)
+    b.AddStringValue(valueValue)
+}
+
+fn I(b jsondoc.Builder, name String, valueValue i64) void {
+    b.SetMemberName(name)
+    b.AddIntValue(valueValue)
+}
+
+fn D(b jsondoc.Builder, name String, valueValue f64) void {
+    b.SetMemberName(name)
+    b.AddDoubleValue(valueValue)
+}
+
+fn F(b jsondoc.Builder, name String, valueValue bool) void {
+    b.SetMemberName(name)
+    b.AddBooleanValue(valueValue)
+}
+
+fn JsParse(data String) Result<jsondoc.Object, values.Fault> {
+    const parser = jsondoc.NewParser()
+    const got = parser.LoadFromData(data) else fault { return .Err(fault) }
+    const root = parser.GetRoot()
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The document is not a valid JSON object.")))
+    }
+    return .Ok(root.GetObject())
+}
+
+fn JsWrite(node jsondoc.Node, pretty bool) String {
+    const g = jsondoc.NewGenerator()
+    g.SetPretty(pretty)
+    g.SetRoot(node)
+    return g.ToData()
+}
+
+fn Second() i64 { 1000000000 }
+
+fn FrameDuration(fpsN i32, fpsD i32) i64 {
+    return values.LongOfF64(values.RealOfI64(Second()) * f64.From(fpsD) / f64.From(numeric.MaxInt(1, fpsN)))
+}
+
+fn ToFrames(t i64, fpsN i32, fpsD i32) i64 {
+    return values.LongOfF64(numeric.Floor(values.RealOfI64(t) * f64.From(fpsN) / f64.From(fpsD) / values.RealOfI64(Second()) + 1e-6))
+}
+
+fn FromFrames(frames i64, fpsN i32, fpsD i32) i64 {
+    return values.LongOfF64(numeric.Round(values.RealOfI64(frames) * f64.From(fpsD) * values.RealOfI64(Second()) / f64.From(numeric.MaxInt(1, fpsN))))
+}
+
+fn Snap(t i64, fpsN i32, fpsD i32) i64 {
+    return FromFrames(values.LongOfF64(numeric.Round(values.RealOfI64(t) * f64.From(fpsN) / f64.From(fpsD) / values.RealOfI64(Second()))), fpsN, fpsD)
+}
+
+fn Nominal(fpsN i32, fpsD i32) i32 {
+    return numeric.MaxInt(1, values.IntOfF64(numeric.Round(f64.From(fpsN) / f64.From(numeric.MaxInt(1, fpsD)))))
+}
+
+fn Format(t i64, fpsN i32, fpsD i32) String {
+    const negative = t < 0
+    const frames = ToFrames(-t if negative else t, fpsN, fpsD)
+    const fps = Nominal(fpsN, fpsD)
+    const ff = frames % i64.From(fps)
+    const total = frames / i64.From(fps)
+    return ("-" if negative else "") + values.PadZero(format.I32(values.IntOfI64(total / 3600)), 2) + ":" + values.PadZero(format.I32(values.IntOfI64(total / 60 % 60)), 2) + ":" + values.PadZero(format.I32(values.IntOfI64(total % 60)), 2) + ":" + values.PadZero(format.I32(values.IntOfI64(ff)), 2)
+}
+
+fn TcParse(text String, fpsN i32, fpsD i32) Result<i64, values.Fault> {
+    const parts = cells.Split(values.Replaced(cells.Strip(text), ";", ":"), ":", 0)
+    if parts.Size() != 4 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-montage", "Use the format HH:MM:SS:FF.")))
+    }
+    const h = numeric.ParseInt64(parts.At(0))
+    const m = numeric.ParseInt64(parts.At(1))
+    const sec = numeric.ParseInt64(parts.At(2))
+    const ff = numeric.ParseInt64(parts.At(3))
+    const fps = Nominal(fpsN, fpsD)
+    return .Ok(FromFrames(((h * 60 + m) * 60 + sec) * i64.From(fps) + ff, fpsN, fpsD))
+}
+
+fn Clock(t i64) String {
+    const ms = (-t if t < 0 else t) / 1000000
+    return ("-" if t < 0 else "") + values.PadZero(format.I32(values.IntOfI64(ms / 60000)), 2) + ":" + values.PadZero(format.I32(values.IntOfI64(ms / 1000 % 60)), 2) + "." + values.PadZero(format.I32(values.IntOfI64(ms % 1000)), 3)
+}
+
+fn Srt(t i64) String {
+    const ms = values.MaxLong(0, t) / 1000000
+    return values.PadZero(format.I32(values.IntOfI64(ms / 3600000)), 2) + ":" + values.PadZero(format.I32(values.IntOfI64(ms / 60000 % 60)), 2) + ":" + values.PadZero(format.I32(values.IntOfI64(ms / 1000 % 60)), 2) + "," + values.PadZero(format.I32(values.IntOfI64(ms % 1000)), 3)
+}
+
+fn Vtt(t i64) String {
+    return values.Replaced(Srt(t), ",", ".")
+}

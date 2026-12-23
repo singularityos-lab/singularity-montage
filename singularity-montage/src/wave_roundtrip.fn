@@ -1,0 +1,196 @@
+package main
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import montage
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.text as strings
+
+@threadlocal
+var waveRoundTripMonitorsKept cells.Map<String, platform.FileMonitor> = cells.NullMap<String, platform.FileMonitor>()
+
+fn WaveRoundTripMonitors() cells.Map<String, platform.FileMonitor> { waveRoundTripMonitorsKept.With(fn(value cells.Map<String, platform.FileMonitor>) cells.Map<String, platform.FileMonitor> { value.Clone() }) }
+
+fn SetWaveRoundTripMonitors(fresh cells.Map<String, platform.FileMonitor>) void {
+    waveRoundTripMonitorsKept.Edit(fn(&value cells.Map<String, platform.FileMonitor>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ExchangeFile(w MontageWindow) platform.File {
+    const dir = w.Session().Origin().GetParent() if !w.Session().Origin().IsNull() else platform.FileForPath(values.JoinPath([cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Videos), values.HomeDirectory()), "Montage"]))
+    const name = (values.Replaced(cells.Or(w.Session().Origin().GetBasename(), "Project"), ".montage", "") if !w.Session().Origin().IsNull() else w.Ctl().Seq().Name()) + " Sound.montage"
+    return dir.GetChild(values.Replaced(name, "/", "-"))
+}
+
+fn WaveRoundTripSend(w MontageWindow) void {
+    const seq = w.Ctl().Seq()
+    var any = false
+    for c in seq.Clips().Items() {
+        if c.Kind() == montage.ClipKind.Media {
+            any = true
+        }
+    }
+    if !any {
+        w.Say(i18n.TrIn("singularity-montage", "Add clips with sound to the timeline first."))
+        return
+    }
+    const w2 = w.Clone()
+    const seq2 = seq.Clone()
+    fibers.Start(fn() void capture($w2, $seq2) {
+        const outcome = Save(w2, false)
+        if !outcome return
+        var failure Option<values.Fault> = .None
+        while true {
+            const file = ExchangeFile(w2)
+            const parent = file.GetParent()
+            if !parent.QueryExists() {
+                const got = platform.MakeDirectoryWithParents(parent) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            const done = values.WriteFile(cells.OrEmpty(file.GetPath()), values.OctetsOfText(montage.LegacyFormatWrite(w2.Project(), seq2))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            WaveRoundTripWatch(w2, file, seq2.IdValue())
+            const exe = WaveExecutable()
+            if exe.IsNone() {
+                w2.Say(i18n.TrIn("singularity-montage", "Wave is not installed. Install it to edit the sound of this sequence."))
+                return
+            }
+            unported("ui_wave_roundtrip:32", "function GLib.Process.spawn_async")
+            w2.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Opened the sound of %s in Wave. Send it back from Wave and the mix appears here."), seq2.Name()))
+            break
+        }
+        match failure {
+            Some(e): {
+                w2.Say(e.Message)
+            }
+            None: {}
+        }
+    })
+}
+
+fn WaveExecutable() Option<String> {
+    const info = unported("ui_wave_roundtrip:41", "new GLib.DesktopAppInfo (GLib.DesktopAppInfo)")
+    if !info.IsNull() {
+        const exe = unported("ui_wave_roundtrip:43", "call GLib.AppInfo.get_executable on GLib.DesktopAppInfo")
+        if !false && strings.StartsWith(exe, "/") && values.IsExecutable(exe) return .Some(strings.Copy(exe))
+    }
+    return unported("ui_wave_roundtrip:46", "function GLib.Environment.find_program_in_path")
+}
+
+fn WaveRoundTripWatch(w MontageWindow, file platform.File, seqId String) void {
+    if WaveRoundTripMonitors().IsNull() {
+        SetWaveRoundTripMonitors(cells.TextMap<platform.FileMonitor>(fn(value platform.FileMonitor) platform.FileMonitor { value.Clone() }))
+    }
+    if WaveRoundTripMonitors().Has(file.GetUri()) return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MonitorFile(file, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const monitor = got.Clone()
+        unported("ui_wave_roundtrip:54", "signal GLib.FileMonitor.changed")
+        WaveRoundTripMonitors().Set(file.GetUri(), monitor.Clone())
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Warn("wave watch: " + e.Message)
+        }
+        None: {}
+    }
+}
+
+fn Apply(w MontageWindow, file platform.File, seqId String) bool {
+    var failure Option<values.Fault> = .None
+    while true {
+        var data = values.NoOctets()
+        const got = file.LoadContents() else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got
+        const got2 = montage.JsParse(data.Text()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const root = got2.Clone()
+        var mix = jsondoc.NoObject()
+        for c in montage.Objects(root, "clips").Items() {
+            if montage.Str(c, "track", "") == "wave-mix" {
+                mix = c.Clone()
+            }
+        }
+        if mix.IsNull() return false
+        const seq = w.Project().FindSequence(seqId)
+        if seq.IsNull() return false
+        const uri = montage.Str(mix, "uri", "")
+        const got3 = montage.Probe(uri) else fault {
+            failure = .Some(fault)
+            break
+        }
+        var media = got3.Clone()
+        var track = montage.NoTrack()
+        for t in seq.Tracks().Items() {
+            if t.Kind() == montage.TrackKind.Audio && t.Role() == "wave-mix" {
+                track = t.Clone()
+            }
+        }
+        w.Project().Checkpoint(i18n.TrIn("singularity-montage", "Mix from Wave"))
+        const existing = w.Project().MediaByUri(uri)
+        if !existing.IsNull() {
+            existing.SetDuration(media.Duration())
+            media = existing.Clone()
+        } else {
+            media.SetName(i18n.TrIn("singularity-montage", "Wave Mix"))
+            w.Project().Media().Add(media.Clone())
+        }
+        if track.IsNull() {
+            track = montage.NewTrack(i18n.TrIn("singularity-montage", "Wave Mix"), montage.TrackKind.Audio)
+            track.SetRole("wave-mix")
+            seq.Tracks().Add(track.Clone())
+        }
+        const old = cells.Handles<montage.Clip>()
+        for c2 in seq.Clips().Items() {
+            if c2.Track() == track.IdValue() {
+                old.Add(c2.Clone())
+            }
+        }
+        for c3 in old.Items() {
+            discard seq.Clips().Remove(c3)
+        }
+        for t2 in seq.Tracks().Items() {
+            if t2.Kind() == montage.TrackKind.Audio && !t2.Same(track) {
+                t2.SetMuted(true)
+            }
+        }
+        const clip = montage.NewClip()
+        clip.SetMedia(media.IdValue())
+        clip.SetTrack(track.IdValue())
+        clip.SetPosition(montage.Integer(mix, "position", 0))
+        clip.SetInPoint(montage.Integer(mix, "start", 0))
+        clip.SetDuration(values.MaxLong(seq.Frame(), montage.Integer(mix, "end", 0) - clip.InPoint()))
+        seq.Clips().Add(clip.Clone())
+        w.Project().EmitMediaChanged()
+        w.Project().Commit()
+        w.Ctl().MediaCache().EmitReady()
+        w.Say(i18n.TrIn("singularity-montage", "The Wave mix is in the timeline. The original sound tracks are muted."))
+        return true
+    }
+    match failure {
+        Some(e): {
+            w.Say(i18n.Fill1(i18n.TrIn("singularity-montage", "Can't read the mix from Wave: %s"), e.Message))
+            return false
+        }
+        None: {}
+    }
+    panic("not reached")
+}

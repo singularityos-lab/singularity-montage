@@ -1,0 +1,39 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import montage
+
+fn Cut(ctl Controller, c montage.Clip, t i64, angle i32) void {
+    if t < c.Position() || t >= c.End() {
+        ctl.Say(i18n.TrIn("singularity-montage", "Move the playhead over the multicamera clip first."))
+        return
+    }
+    const local = ctl.Seq().Snap(t) - c.Position()
+    ctl.Project().Checkpoint(i18n.TrIn("singularity-montage", "Switch Angle"))
+    const group = ctl.Seq().Linked(c)
+    for g in group.Items() {
+        if g.Kind() != montage.ClipKind.Multicam continue
+        const track = ctl.Seq().Track(g.Track())
+        if track.IsNull() || track.Kind() != montage.TrackKind.Video continue
+        const keep = cells.Handles<montage.MulticamCut>()
+        for k in g.Cuts().Items() {
+            if k.Time() != local {
+                keep.Add(k.Clone())
+            }
+        }
+        keep.Add(montage.NewMulticamCut(local, angle))
+        keep.Sort(fn(a montage.MulticamCut, b montage.MulticamCut) i32 {
+            -1 if a.Time() < b.Time() else (1 if a.Time() > b.Time() else 0)
+        })
+        const clean = cells.Handles<montage.MulticamCut>()
+        var last = -1
+        for k2 in keep.Items() {
+            if k2.Angle() == last continue
+            clean.Add(k2.Clone())
+            last = k2.Angle()
+        }
+        g.SetCuts(clean.Clone())
+    }
+    ctl.Project().Commit()
+}

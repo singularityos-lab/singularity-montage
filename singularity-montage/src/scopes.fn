@@ -1,0 +1,279 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import montage
+import sinty.numeric
+import sinty.rasters
+import sinty.samples
+import sinty.values
+import sit
+import std.text as strings
+
+struct scopeDataData {
+    width i32
+    height i32
+    waveform samples.Singles
+    parade samples.Singles
+    vector samples.Singles
+    histogram samples.Singles
+}
+
+struct ScopeData implements cells.Handle<ScopeData> {
+    cell cells.Cell<scopeDataData>
+
+    fn Clone(self) ScopeData { ScopeData { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScopeData) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data scopeDataData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data scopeDataData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data scopeDataData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data scopeDataData) void capture(value) { data.height = value }) }
+
+    fn Waveform(self) samples.Singles { cells.Read(self.cell, fn(data scopeDataData) samples.Singles { data.waveform.Clone() }) }
+
+    fn SetWaveform(self, value samples.Singles) void { self.cell.Edit(fn(&data scopeDataData) void capture(value) { data.waveform = value.Clone() }) }
+
+    fn Parade(self) samples.Singles { cells.Read(self.cell, fn(data scopeDataData) samples.Singles { data.parade.Clone() }) }
+
+    fn SetParade(self, value samples.Singles) void { self.cell.Edit(fn(&data scopeDataData) void capture(value) { data.parade = value.Clone() }) }
+
+    fn Vector(self) samples.Singles { cells.Read(self.cell, fn(data scopeDataData) samples.Singles { data.vector.Clone() }) }
+
+    fn SetVector(self, value samples.Singles) void { self.cell.Edit(fn(&data scopeDataData) void capture(value) { data.vector = value.Clone() }) }
+
+    fn Histogram(self) samples.Singles { cells.Read(self.cell, fn(data scopeDataData) samples.Singles { data.histogram.Clone() }) }
+
+    fn SetHistogram(self, value samples.Singles) void { self.cell.Edit(fn(&data scopeDataData) void capture(value) { data.histogram = value.Clone() }) }
+}
+
+fn NoScopeData() ScopeData { ScopeData { cell = cells.NullCell<scopeDataData>() } }
+
+fn scopeDataFields() scopeDataData {
+
+    scopeDataData {
+        width = 256
+        height = 128
+        waveform = samples.NoSingles()
+        parade = samples.NoSingles()
+        vector = samples.NoSingles()
+        histogram = samples.NoSingles()
+    }
+}
+
+fn freshScopeData() ScopeData {
+
+    ScopeData { cell = cells.NewCell(scopeDataFields()) }
+}
+
+fn NewScopeData() ScopeData {
+    const made = freshScopeData()
+    made
+}
+
+fn ScopeDataCompute(img rasters.FloatImage) ScopeData {
+    const d = NewScopeData()
+    const w = d.Width()
+    const h = d.Height()
+    d.SetWaveform(samples.NewSingles(w * h))
+    d.SetParade(samples.NewSingles(w * h * 3))
+    d.SetVector(samples.NewSingles(256 * 256))
+    d.SetHistogram(samples.NewSingles(256 * 3))
+    const step = numeric.MaxInt(1, values.IntOfF64(numeric.Sqrt(values.RealOfU64(img.PixelCount()) / 60000.0)))
+    var y = 0
+    while y < img.Height() {
+        var x = 0
+        while x < img.Width() {
+            const i = img.Offset(x, y)
+            const a = img.Data().At(values.IntOfU64(values.AddU64(i, 3)))
+            const r = montage.Encode(numeric.Clamp(values.Single(img.Data().At(values.IntOfU64(i)) * a), 0.0, 1.0))
+            const g = montage.Encode(numeric.Clamp(values.Single(img.Data().At(values.IntOfU64(values.AddU64(i, 1))) * a), 0.0, 1.0))
+            const b = montage.Encode(numeric.Clamp(values.Single(img.Data().At(values.IntOfU64(values.AddU64(i, 2))) * a), 0.0, 1.0))
+            const l = values.Single(values.Single(values.Single(0.2125999927520752 * r) + values.Single(0.7152000069618225 * g)) + values.Single(0.0722000002861023 * b))
+            const colValue = x * w / img.Width()
+            const held = values.IntOfF64(values.Single(values.Single(1.0 - l) * f64.From(h - 1))) * w + colValue
+            d.Waveform().Set(held, values.Single(d.Waveform().At(held) + 1.0))
+            const pc = x * (w / 3) / img.Width()
+            const held2 = values.IntOfF64(values.Single(values.Single(1.0 - r) * f64.From(h - 1))) * w * 3 + pc
+            d.Parade().Set(held2, values.Single(d.Parade().At(held2) + 1.0))
+            const held3 = values.IntOfF64(values.Single(values.Single(1.0 - g) * f64.From(h - 1))) * w * 3 + w / 3 + pc
+            d.Parade().Set(held3, values.Single(d.Parade().At(held3) + 1.0))
+            const held4 = values.IntOfF64(values.Single(values.Single(1.0 - b) * f64.From(h - 1))) * w * 3 + 2 * (w / 3) + pc
+            d.Parade().Set(held4, values.Single(d.Parade().At(held4) + 1.0))
+            const cb = values.Single(values.Single(values.Single(-0.11460000276565552 * r) - values.Single(0.3853999972343445 * g)) + values.Single(0.5 * b))
+            const cr = values.Single(values.Single(values.Single(0.5 * r) - values.Single(0.45419999957084656 * g)) - values.Single(0.04580000042915344 * b))
+            const vx = values.IntOfF64(values.Single(values.Single(cb + 0.5) * 255.0))
+            const vy = values.IntOfF64(values.Single(values.Single(0.5 - cr) * 255.0))
+            const held5 = numeric.ClampInt(vy, 0, 255) * 256 + numeric.ClampInt(vx, 0, 255)
+            d.Vector().Set(held5, values.Single(d.Vector().At(held5) + 1.0))
+            const held6 = values.IntOfF64(values.Single(r * 255.0))
+            d.Histogram().Set(held6, values.Single(d.Histogram().At(held6) + 1.0))
+            const held7 = 256 + values.IntOfF64(values.Single(g * 255.0))
+            d.Histogram().Set(held7, values.Single(d.Histogram().At(held7) + 1.0))
+            const held8 = 512 + values.IntOfF64(values.Single(b * 255.0))
+            d.Histogram().Set(held8, values.Single(d.Histogram().At(held8) + 1.0))
+            x += step
+        }
+        y += step
+    }
+    return d
+}
+
+struct scopesData {
+    mode String
+    data ScopeData
+}
+
+struct Scopes implements cells.Handle<Scopes> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<scopesData>
+
+    fn Clone(self) Scopes { Scopes { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other Scopes) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Mode(self) String { cells.Read(self.cell, fn(data scopesData) String { strings.Copy(data.mode) }) }
+
+    fn SetMode(self, value String) void { self.cell.Edit(fn(&data scopesData) void capture(value) { data.mode = strings.Copy(value) }) }
+
+    fn Data(self) ScopeData { cells.Read(self.cell, fn(data scopesData) ScopeData { data.data.Clone() }) }
+
+    fn SetData(self, value ScopeData) void { self.cell.Edit(fn(&data scopesData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Update(self, img rasters.FloatImage) void {
+        self.SetData(ScopeDataCompute(img))
+        self.base().QueueDraw()
+    }
+
+    fn Plot(self, cr sit.Canvas, valuesValue samples.Singles, w i32, h i32, x0 f64, y0 f64, dw f64, dh f64, r f64, g f64, b f64) void {
+        var max = 1.0
+        for v in valuesValue.Items() {
+            max = values.Single(numeric.Max(max, v))
+        }
+        const surface = drawing.NewPicture(w, h)
+        const px = unported("ui_scopes:65", "call Cairo.ImageSurface.get_data on Cairo.ImageSurface")
+        const stride = unported("ui_scopes:66", "call Cairo.ImageSurface.get_stride on Cairo.ImageSurface")
+        for y in range(0, h, 1) {
+            for x in range(0, w, 1) {
+                const v2 = valuesValue.At(y * w + x)
+                if v2 <= 0.0 continue
+                const k = numeric.Sqrt(values.Single(v2 / max))
+                const o = y * stride + x * 4
+                const a = numeric.Min(1.0, 0.25 + k)
+                px.Set(o + 3, values.ByteOfF64(a * 255.0))
+                px.Set(o + 2, values.ByteOfF64(r * a * 255.0))
+                px.Set(o + 1, values.ByteOfF64(g * a * 255.0))
+                px.Set(o, values.ByteOfF64(b * a * 255.0))
+            }
+        }
+        cr.Save()
+        cr.Translate(x0, y0)
+        cr.Scale(dw / f64.From(w), dh / f64.From(h))
+        cr.SetSourceSurface(surface.Surface(), 0.0, 0.0)
+        drawing.SourceOf(cr).SetFilter(sit.CanvasFilter.Bilinear)
+        cr.Paint()
+        cr.Restore()
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, width i32, height i32) void {
+        cr.SetSourceRgb(0.06, 0.06, 0.07)
+        cr.Paint()
+        cr.SetSourceRgba(1.0, 1.0, 1.0, 0.15)
+        cr.SetLineWidth(1.0)
+        if self.Data().IsNull() return
+        const subject = self.Mode()
+        if subject == "parade" {
+            self.Plot(cr, self.Data().Parade(), self.Data().Width(), self.Data().Height(), 0.0, 0.0, f64.From(width), f64.From(height), 1.0, 1.0, 1.0)
+            for c in range(0, 3, 1) {
+                cr.SetSourceRgba(1.0 if c == 0 else 0.3, 1.0 if c == 1 else 0.3, 1.0 if c == 2 else 0.3, 0.25)
+                cr.Rectangle(f64.From(c * width) / 3.0, 0.0, f64.From(width) / 3.0, f64.From(height))
+                cr.Stroke()
+            }
+        }
+        if subject == "vectorscope" {
+            const size = numeric.Min(f64.From(width), f64.From(height))
+            const ox = (f64.From(width) - size) / 2.0
+            const oy = (f64.From(height) - size) / 2.0
+            cr.SetSourceRgba(1.0, 1.0, 1.0, 0.2)
+            cr.Arc(f64.From(width) / 2.0, f64.From(height) / 2.0, size / 2.0 - 2.0, 0.0, 2.0 * numeric.Pi())
+            cr.Stroke()
+            const targets = values.GridOf<f64>(cells.RealsOf([0.75, 0.0, 0.0, 0.0, 0.75, 0.0, 0.0, 0.0, 0.75, 0.75, 0.75, 0.0, 0.0, 0.75, 0.75, 0.75, 0.0, 0.75]), 3)
+            for i in range(0, 6, 1) {
+                const r = targets.At(i, 0)
+                const g = targets.At(i, 1)
+                const b = targets.At(i, 2)
+                const cb = -0.1146 * r - 0.3854 * g + 0.5 * b
+                const crr = 0.5 * r - 0.4542 * g - 0.0458 * b
+                cr.Rectangle(ox + (cb + 0.5) * size - 4.0, oy + (0.5 - crr) * size - 4.0, 8.0, 8.0)
+                cr.Stroke()
+            }
+            cr.MoveTo(f64.From(width) / 2.0, f64.From(height) / 2.0)
+            cr.LineTo(ox + (-0.1146 * 0.85 - 0.3854 * 0.6 + 0.5 * 0.45 + 0.5) * size * 1.0, oy + (0.5 - (0.5 * 0.85 - 0.4542 * 0.6 - 0.0458 * 0.45)) * size)
+            cr.Stroke()
+            self.Plot(cr, self.Data().Vector(), 256, 256, ox, oy, size, size, 0.6, 1.0, 0.7)
+        }
+        if subject == "histogram" {
+            var max = 1.0
+            for v in self.Data().Histogram().Items() {
+                max = values.Single(numeric.Max(max, v))
+            }
+            for c in range(0, 3, 1) {
+                cr.SetSourceRgba(1.0 if c == 0 else 0.2, 1.0 if c == 1 else 0.2, 1.0 if c == 2 else 0.2, 0.5)
+                cr.MoveTo(0.0, f64.From(height))
+                for i in range(0, 256, 1) {
+                    cr.LineTo(f64.From(i * width) / 255.0, f64.From(height) - numeric.Sqrt(values.Single(self.Data().Histogram().At(c * 256 + i) / max)) * f64.From(height))
+                }
+                cr.LineTo(f64.From(width), f64.From(height))
+                cr.ClosePath()
+                cr.Fill()
+            }
+        }
+        if subject != "parade" && subject != "vectorscope" && subject != "histogram" {
+            for i in range(0, 4 + 1, 1) {
+                cr.MoveTo(0.0, f64.From(i * height) / 4.0)
+                cr.LineTo(f64.From(width), f64.From(i * height) / 4.0)
+            }
+            cr.Stroke()
+            self.Plot(cr, self.Data().Waveform(), self.Data().Width(), self.Data().Height(), 0.0, 0.0, f64.From(width), f64.From(height), 0.6, 1.0, 0.7)
+        }
+    }
+}
+
+fn NoScopes() Scopes { Scopes { native = .None cell = cells.NullCell<scopesData>() } }
+
+fn scopesFields() scopesData {
+
+    scopesData {
+        mode = "waveform"
+        data = NoScopeData()
+    }
+}
+
+fn freshScopes() Scopes {
+    const base = sit.NewDrawingArea()
+    Scopes { native = .Some(base) cell = cells.NewCell(scopesFields()) }
+}
+
+fn NewScopes() Scopes {
+    const made = freshScopes()
+    made.base().SetSizeRequest(300, 180)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-montage", "Video scopes")))
+    made
+}
