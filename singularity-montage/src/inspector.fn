@@ -445,7 +445,9 @@ struct Inspector implements cells.Handle<Inspector> {
         while true {
             w = self.Content().GetFirstChild()
             if !(!w.IsNone()) break
-            self.Content().Remove(values.Must(w))
+            const gone = values.Must(w)
+            self.Content().Remove(gone)
+            sit.ReleaseWidget(gone)
         }
         self.Rows().Clear()
     }

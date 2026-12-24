@@ -484,7 +484,9 @@ struct ColorPanel implements cells.Handle<ColorPanel> {
         while true {
             x = self.ClipBox().GetFirstChild()
             if !(!x.IsNone()) break
-            self.ClipBox().Remove(values.Must(x))
+            const gone = values.Must(x)
+            self.ClipBox().Remove(gone)
+            sit.ReleaseWidget(gone)
         }
     }
 

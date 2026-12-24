@@ -83,18 +83,26 @@ struct CaptionsPanel implements cells.Handle<CaptionsPanel> {
             while true {
                 x = values.Must(container.AsBox()).GetFirstChild()
                 if !(!x.IsNone()) break
-                values.Must(container.AsBox()).Remove(values.Must(x))
+                const gone = values.Must(x)
+                values.Must(container.AsBox()).Remove(gone)
+                sit.ReleaseWidget(gone)
             }
         } else {
             match sit.FlowBoxOf(container) {
-                Some(flow): { flow.RemoveAll() }
+                Some(flow): {
+                    while true {
+                        const gone = flow.GetFirstChild() else { break }
+                        flow.Remove(gone)
+                        sit.ReleaseWidget(gone)
+                    }
+                }
                 None: {}
             }
         }
     }
 
     fn Rebuild(self) void {
-        self.CaptionGroup().Clear()
+        self.CaptionGroup().EndRows()
         for t in self.Ctl().Seq().Tracks().Items() {
             if t.Kind() != montage.TrackKind.Subtitle continue
             for c in self.Ctl().Seq().OnTrack(t.IdValue()).Items() {

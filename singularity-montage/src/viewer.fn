@@ -116,7 +116,9 @@ struct Viewer implements cells.Handle<Viewer> {
         return self.Texture()
     }
 
+    /// Shows a frame. The viewer gives the texture back once another one takes its place.
     fn ShowTexture(self, t Option<sit.Texture>) void {
+        releaseTexture(self.Texture())
         self.SetTexture(t)
         if !t.IsNone() && values.Must(t).GetHeight() > 0 {
             self.SetAspect(f64.From(values.Must(t).GetWidth()) / f64.From(values.Must(t).GetHeight()))
@@ -124,12 +126,16 @@ struct Viewer implements cells.Handle<Viewer> {
         self.base.QueueDraw()
     }
 
+    /// Shows a second frame beside the first one. The viewer gives the texture back once another one takes its place.
     fn ShowCompare(self, t Option<sit.Texture>) void {
+        releaseTexture(self.Compare())
         self.SetCompare(t)
         self.base.QueueDraw()
     }
 
+    /// Shows a grid of frames, one for each angle. The viewer gives the textures back once others take their place.
     fn ShowGrid(self, list cells.List<Option<sit.Texture>>, active i32) void {
+        for shown in self.Grid().Items() { releaseTexture(shown) }
         self.Grid().Clear()
         if !list.IsNull() {
             self.Grid().AddAll(list)
@@ -252,6 +258,13 @@ struct Viewer implements cells.Handle<Viewer> {
 }
 
 /// A row of pictures where some may be missing.
+fn releaseTexture(shown Option<sit.Texture>) void {
+    match shown {
+        Some(texture): { sit.ReleasePaintable(texture) }
+        None: {}
+    }
+}
+
 fn TextureList() cells.List<Option<sit.Texture>> { cells.NewList<Option<sit.Texture>>(fn(value Option<sit.Texture>) Option<sit.Texture> { value }, fn(_left Option<sit.Texture>, _right Option<sit.Texture>) bool { false }) }
 
 /// The colour a text names, or a clear one.

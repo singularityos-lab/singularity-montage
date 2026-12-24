@@ -130,7 +130,9 @@ struct MediaBin implements cells.Handle<MediaBin> {
         while true {
             c = box.GetFirstChild()
             if !(!c.IsNone()) break
-            box.Remove(values.Must(c))
+            const gone = values.Must(c)
+            box.Remove(gone)
+            sit.ReleaseWidget(gone)
         }
     }
 
@@ -288,7 +290,9 @@ struct MediaBin implements cells.Handle<MediaBin> {
             rasters.CairoSetSourcePixbuf(cr, pix, 0.0, 0.0)
             drawing.SourceOf(cr).SetFilter(sit.CanvasFilter.Bilinear)
             cr.Paint()
-            const picture = sit.NewPictureForPaintable(rasters.TextureFromPixbuf(fitted))
+            const texture = rasters.TextureFromPixbuf(fitted)
+            const picture = sit.NewPictureForPaintable(texture)
+            sit.ReleasePaintable(texture)
             picture.SetCanShrink(true)
             picture.SetSizeRequest(56, 32)
             picture.SetContentFit(sit.ContentFit.Cover)

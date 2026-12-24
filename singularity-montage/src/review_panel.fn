@@ -59,7 +59,7 @@ struct ReviewPanel implements cells.Handle<ReviewPanel> {
     fn SetCommentEntry(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.commentEntry = .Some(value) }) }
 
     fn Rebuild(self) void {
-        self.CommentGroup().Clear()
+        self.CommentGroup().EndRows()
         self.CommentGroup().AddRow(self.CommentEntry().AsWidget())
         for item in self.Ctl().Seq().Comments().Items() {
             const c = item.Clone()
@@ -94,7 +94,7 @@ struct ReviewPanel implements cells.Handle<ReviewPanel> {
             })).AsWidget())
             self.CommentGroup().AddRow(exp.AsWidget())
         }
-        self.MarkerGroup().Clear()
+        self.MarkerGroup().EndRows()
         for item2 in self.Ctl().Seq().Markers().Items() {
             const m = item2.Clone()
             const row = sinty.NewEntryRow(montage.Format(m.Time(), self.Ctl().Seq().FpsN(), self.Ctl().Seq().FpsD()) + ("  " + i18n.TrIn("singularity-montage", "Chapter") if m.Kind() == "chapter" else ""), "")
@@ -131,7 +131,7 @@ struct ReviewPanel implements cells.Handle<ReviewPanel> {
             self.MarkerGroup().AddRow(row.AsWidget())
         }
         self.MarkerGroup().SetDescription(i18n.TrIn("singularity-montage", "Add markers and chapters from the Markers menu.") if self.Ctl().Seq().Markers().Size() == 0 else "")
-        self.LockGroup().Clear()
+        self.LockGroup().EndRows()
         const origin = self.W().Session().Origin()
         if origin.IsNull() {
             self.LockGroup().SetDescription(i18n.TrIn("singularity-montage", "Save the project in a shared folder. Each person then locks the sequence they edit, and saving merges the sequences changed by others."))

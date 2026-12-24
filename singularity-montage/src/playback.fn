@@ -20,7 +20,6 @@ struct playbackTrimPreview {
 
 struct renderedFrameData {
     time i64
-    texture Option<sit.Texture>
     pixels values.Octets
     width i32
     height i32
@@ -42,17 +41,11 @@ struct RenderedFrame implements cells.Handle<RenderedFrame> {
 
     fn SetTime(self, value i64) void { self.cell.Edit(fn(&data renderedFrameData) void capture(value) { data.time = value }) }
 
-    /// The picture to show; it is made on the first call, which must come from the interface thread.
+    /// A new texture of the frame, made on the interface thread. The viewer that shows it gives it back.
     fn Texture(self) sit.Texture {
-        match cells.Read(self.cell, fn(data renderedFrameData) Option<sit.Texture> { data.texture }) {
-            Some(made): { return made }
-            None: {}
-        }
-        const fresh = cells.Read(self.cell, fn(data renderedFrameData) sit.Texture {
+        cells.Read(self.cell, fn(data renderedFrameData) sit.Texture {
             sit.NewMemoryTexture(data.width, data.height, sit.MemoryFormat.R8G8B8A8, data.pixels.ToBytes(), values.UlongOfI32(data.width * 4))
         })
-        self.cell.Edit(fn(&data renderedFrameData) void capture(fresh) { data.texture = .Some(fresh) })
-        fresh
     }
 
     fn SetPixels(self, value values.Octets, width i32, height i32) void {
@@ -74,7 +67,6 @@ fn renderedFrameFields() renderedFrameData {
 
     renderedFrameData {
         time = 0
-        texture = .None
         pixels = values.NoOctets()
         width = 0
         height = 0

@@ -532,7 +532,9 @@ struct MixerPanel implements cells.Handle<MixerPanel> {
         while true {
             x = b.GetFirstChild()
             if !(!x.IsNone()) break
-            b.Remove(values.Must(x))
+            const gone = values.Must(x)
+            b.Remove(gone)
+            sit.ReleaseWidget(gone)
         }
     }
 
