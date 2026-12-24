@@ -408,7 +408,7 @@ fn TestMixerBusesAutomationDuck() Result<bool, values.Fault> {
     const musicVol = values.ValueOr<keyframes.AnimatedValue>(s.Clip(mc.At(0).IdValue()).Params().Values().Get("volume"), keyframes.NoAnimatedValue())
     if !values.EnvironmentText("MONTAGE_DEBUG_STAB").IsNone() {
         for i in range(0, 30, 1) {
-            values.PrintError("duck " + values.Fixed(f64.From(i) / 10.0, 1) + " " + values.Fixed(musicVol.At(i64.From(values.MulI32(i, 100000000))), 2) + "\n")
+            values.PrintError("duck " + values.Fixed(f64.From(i) / 10.0, 1) + " " + values.Fixed(musicVol.At(i64.From(i) * 100000000), 2) + "\n")
         }
     }
     Check(musicVol.At(i64.From(1050 * 1000000)) < -8.0 && musicVol.At(i64.From(500 * 1000000)) > -2.0, "music dips while the voice speaks")
@@ -451,7 +451,7 @@ fn TestSubtitlesTranscript() Result<bool, values.Fault> {
     const words = cells.Handles<Word>()
     const text = cells.TextsOf(["This", "is", "a", "short", "test.", "Then", "another", "sentence", "follows", "here."])
     for i in range(0, text.Size(), 1) {
-        words.Add(NewWord(text.At(i), i64.From(values.MulI32(i, 400000000)), i64.From(values.AddI32(values.MulI32(i, 400000000), 350000000))))
+        words.Add(NewWord(text.At(i), i64.From(i) * 400000000, i64.From(i) * 400000000 + 350000000))
     }
     const made = ToCues(words, 20, 6000000000)
     Check(made.Size() >= 2 && strings.StartsWith(made.At(0).Text(), "This is a short"), "transcript becomes readable captions")
@@ -735,7 +735,7 @@ fn TestBench4k() Result<bool, values.Fault> {
         const r = NewRenderer(p, p.Sequence(), 0.25, useValue)
         const start = values.MonotonicMicros()
         for i in range(0, 50, 1) {
-            discard r.Render(i64.From(values.MulI32(i, 40000000)))
+            discard r.Render(i64.From(i) * 40000000)
         }
         const fps = 50.0 / (values.RealOfI64(values.MonotonicMicros() - start) / 1e6)
         values.PrintError("bench 4K preview at quarter size, " + ("proxy" if useValue else "original") + ": " + values.Fixed(fps, 1) + " fps\n")
