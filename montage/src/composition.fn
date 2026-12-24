@@ -127,7 +127,7 @@ struct compositionData {
     duration i64
     baseDir String
     layers cells.List<CompositionLayer>
-    images cells.Map<String, drawing.Picture>
+    images cells.Map<String, keptPicture>
 }
 
 struct Composition implements cells.Handle<Composition> {
@@ -161,9 +161,9 @@ struct Composition implements cells.Handle<Composition> {
 
     fn SetLayers(self, value cells.List<CompositionLayer>) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.layers = value.Clone() }) }
 
-    fn Images(self) cells.Map<String, drawing.Picture> { cells.Read(self.cell, fn(data compositionData) cells.Map<String, drawing.Picture> { data.images.Clone() }) }
+    fn Images(self) cells.Map<String, keptPicture> { cells.Read(self.cell, fn(data compositionData) cells.Map<String, keptPicture> { data.images.Clone() }) }
 
-    fn SetImages(self, value cells.Map<String, drawing.Picture>) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.images = value.Clone() }) }
+    fn SetImages(self, value cells.Map<String, keptPicture>) void { self.cell.Edit(fn(&data compositionData) void capture(value) { data.images = value.Clone() }) }
 
     fn Render(self, t i64, w i32, h i32) rasters.FloatImage {
         const surface = drawing.NewPicture(w, h)
@@ -277,7 +277,7 @@ struct Composition implements cells.Handle<Composition> {
 
     fn Image(self, src String) drawing.Picture {
         if src == "" return drawing.NoPicture()
-        if self.Images().Has(src) return values.ValueOr<drawing.Picture>(self.Images().Get(src), drawing.NoPicture())
+        if self.Images().Has(src) return values.ValueOr<keptPicture>(self.Images().Get(src), noKeptPicture()).Picture()
         const path = strings.Copy(src) if strings.StartsWith(src, "/") else values.JoinPath([self.BaseDir(), strings.Copy(src)])
         var surface = drawing.NoPicture()
         var failure Option<values.Fault> = .None
@@ -299,7 +299,7 @@ struct Composition implements cells.Handle<Composition> {
             }
             None: {}
         }
-        self.Images().Set(strings.Copy(src), surface.Clone())
+        self.Images().Set(strings.Copy(src), keepPicture(surface))
         return surface
     }
 }
@@ -314,7 +314,7 @@ fn compositionFields() compositionData {
         duration = 5000000000
         baseDir = ""
         layers = cells.Handles<CompositionLayer>()
-        images = cells.TextMap<drawing.Picture>(fn(value drawing.Picture) drawing.Picture { value.Clone() })
+        images = cells.TextMap<keptPicture>(fn(value keptPicture) keptPicture { value.Clone() })
     }
 }
 

@@ -137,3 +137,26 @@ fn straightBytes(picture drawing.Picture) values.Octets {
     unsafe { nativeStraight(pointerCast<*u8>(result.Data()), pointerCast<*const u8>(drawn.Data()), count) }
     result
 }
+
+/// The bytes of a picture, which another thread may have made; a picture itself stays on the thread that made it.
+struct keptPicture {
+    Width i32
+    Height i32
+    Bytes values.Octets
+
+    fn Clone(self) keptPicture { keptPicture { Width = self.Width Height = self.Height Bytes = self.Bytes.Clone() } }
+
+    fn IsNull(self) bool { self.Width == 0 }
+
+    fn Picture(self) drawing.Picture {
+        if self.IsNull() return drawing.NoPicture()
+        drawing.PictureOfBytes(self.Width, self.Height, self.Bytes)
+    }
+}
+
+fn noKeptPicture() keptPicture { keptPicture { Width = 0 Height = 0 Bytes = values.NoOctets() } }
+
+fn keepPicture(picture drawing.Picture) keptPicture {
+    if picture.IsNull() return noKeptPicture()
+    keptPicture { Width = picture.Width() Height = picture.Height() Bytes = picture.Load().Octets() }
+}

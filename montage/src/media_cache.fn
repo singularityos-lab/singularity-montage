@@ -164,7 +164,7 @@ struct MediaCache implements cells.Handle<MediaCache> {
         const owner = self.Clone()
         const work = job.Clone()
         const peaks = cells.NewCell(NoPeaks())
-        const thumb = cells.NewCell(drawing.NoPicture())
+        const thumb = cells.NewCell(noKeptPicture())
         const foundPeaks = peaks.Clone()
         const foundThumb = thumb.Clone()
         const done = job.Clone()
@@ -174,13 +174,13 @@ struct MediaCache implements cells.Handle<MediaCache> {
                 peaks.Edit(fn(&value Peaks) void capture(made) { value = made.Clone() })
                 return
             }
-            const made = MediaCacheComputeThumb(work.Uri(), work.Time())
-            thumb.Edit(fn(&value drawing.Picture) void capture(made) { value = made.Clone() })
+            const made = keepPicture(MediaCacheComputeThumb(work.Uri(), work.Time()))
+            thumb.Edit(fn(&value keptPicture) void capture(made) { value = made.Clone() })
         }, fn() void capture($owner, $foundPeaks, $foundThumb, $done) {
             const madePeaks = cells.Read(foundPeaks, fn(value Peaks) Peaks { value.Clone() })
-            const madeThumb = cells.Read(foundThumb, fn(value drawing.Picture) drawing.Picture { value.Clone() })
+            const madeThumb = cells.Read(foundThumb, fn(value keptPicture) keptPicture { value.Clone() })
             if !madePeaks.IsNull() { owner.Peaks().Set(done.Uri(), madePeaks.Clone()) }
-            if !madeThumb.IsNull() { owner.Thumbs().Set(done.Key(), madeThumb.Clone()) }
+            if !madeThumb.IsNull() { owner.Thumbs().Set(done.Key(), madeThumb.Picture()) }
             owner.EmitReady()
         })
     }
