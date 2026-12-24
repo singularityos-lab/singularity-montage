@@ -158,7 +158,7 @@ struct ProxyManager implements cells.Handle<ProxyManager> {
     }
 
     fn generateFor(self, uri String, outPath String, w i32, h i32, fpsN i32, fpsD i32, audio bool, duration i64, home Home) Result<bool, values.Fault> {
-        discard values.MakeDirectories(values.DirectoryName(outPath))
+        discard values.MakePrivateDirectories(values.DirectoryName(outPath))
         const tmp = outPath + ".part"
         const desc = cells.NewWriter()
         desc.Append("uridecodebin name=d uri=\"" + values.Replaced(uri, "\"", "%22") + "\" ")

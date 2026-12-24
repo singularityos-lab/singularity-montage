@@ -318,7 +318,7 @@ fn MediaCacheComputePeaks(uri String) Peaks {
         for i in range(0, valuesValue.Size(), 1) {
             p.Values().Set(i, valuesValue.At(i))
         }
-        discard values.MakeDirectories(MediaCacheDir("peaks"))
+        discard values.MakePrivateDirectories(MediaCacheDir("peaks"))
         const bytes = BytesOfFloats(p.Values())
         const done = values.WriteFile(file, bytes) else fault {
             failure2 = .Some(fault)
@@ -377,7 +377,7 @@ fn MediaCacheComputeThumb(uri String, time i64) drawing.Picture {
         reader.Close()
         if f.IsNull() return drawing.NoPicture()
         img = ColorPipelineToWorking(f, "sdr", "rec709", "rec709")
-        discard values.MakeDirectories(MediaCacheDir("thumbs"))
+        discard values.MakePrivateDirectories(MediaCacheDir("thumbs"))
         const done = Png(img, file, false, "sdr") else fault {
             failure = .Some(fault)
             break

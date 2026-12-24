@@ -69,7 +69,6 @@ fn TestKitInit(name String) void {
     SetChecks(0)
     discard gio.Setenv("MONTAGE_DISABLE_HARDWARE", "1", true)
     SetHardwareDecoding(false)
-    values.UseLocale()
     values.Print(name + "\n")
 }
 

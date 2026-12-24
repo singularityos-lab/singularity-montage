@@ -466,7 +466,7 @@ fn Transcribe(uri String, start i64, end i64, language String, backend SpeechBac
         segments.Add(energy.Size())
     }
     const words = cells.Handles<Word>()
-    discard values.MakeDirectories(tmpDir)
+    discard values.MakePrivateDirectories(tmpDir)
     for k in range(0, segments.Size(), 2) {
         const a = segments.At(k)
         const b = segments.At(k + 1)

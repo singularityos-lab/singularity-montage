@@ -372,7 +372,7 @@ fn NewSession(project Project) Session {
     const made = freshSession()
     made.SetProject(project.Clone())
     const dir = SessionRecoveryDir()
-    discard values.MakeDirectories(cells.OrEmpty(dir.GetPath()))
+    discard values.MakePrivateDirectories(cells.OrEmpty(dir.GetPath()))
     made.SetRecovery(dir.GetChild(made.IdValue() + ".montage"))
     made.SetLockFile(dir.GetChild(made.IdValue() + ".lock"))
     var failure Option<values.Fault> = .None

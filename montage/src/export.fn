@@ -853,7 +853,7 @@ struct ExportJob implements cells.Handle<ExportJob> {
     fn RenderAudioFile(self, path String, gain f64, s i64, frames i64) Result<bool, values.Fault> {
         const mixer = NewAudioMixer(self.Project(), self.Seq(), self.Seq().SampleRate(), false)
         mixer.SetMasterGainDb(gain)
-        const got = streams.ReplaceFile(cells.OrEmpty(platform.FileForPath(path).GetPath())) else fault { return .Err(fault) }
+        const got = streams.ReplacePrivateFile(cells.OrEmpty(platform.FileForPath(path).GetPath())) else fault { return .Err(fault) }
         const stream = got.Clone()
         var sample = mixer.ToSample(s)
         var left Option<values.Fault> = .None
@@ -1451,7 +1451,7 @@ fn SaveUser(preset ExportPreset) Result<bool, values.Fault> {
         p.Write(b)
     }
     b.EndArray()
-    discard values.MakeDirectories(values.DirectoryName(UserFile()))
+    discard values.MakePrivateDirectories(values.DirectoryName(UserFile()))
     const done = values.WriteFile(UserFile(), values.OctetsOfText(JsWrite(b.GetRoot(), true))) else fault { return .Err(fault) }
     discard done
     .Ok(true)
