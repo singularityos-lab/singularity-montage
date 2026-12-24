@@ -1,5 +1,6 @@
 package montage
 
+import sinty.cells
 import sinty.drawing
 import sinty.rasters
 import sinty.samples
@@ -138,25 +139,26 @@ fn straightBytes(picture drawing.Picture) values.Octets {
     result
 }
 
-/// The bytes of a picture, which another thread may have made; a picture itself stays on the thread that made it.
+/// The pixels of a picture, which another thread may have made; a picture itself stays on the thread that made it.
 struct keptPicture {
-    Width i32
-    Height i32
-    Bytes values.Octets
+    cell cells.Cell<drawing.Pixels>
 
-    fn Clone(self) keptPicture { keptPicture { Width = self.Width Height = self.Height Bytes = self.Bytes.Clone() } }
+    fn Clone(self) keptPicture { keptPicture { cell = self.cell.Clone() } }
 
-    fn IsNull(self) bool { self.Width == 0 }
+    fn IsNull(self) bool { self.cell.IsNull() }
 
     fn Picture(self) drawing.Picture {
         if self.IsNull() return drawing.NoPicture()
-        drawing.PictureOfBytes(self.Width, self.Height, self.Bytes)
+        const pixels = cells.Read(self.cell, fn(value drawing.Pixels) drawing.Pixels { value.Clone() })
+        const made = drawing.NewPicture(pixels.Width, pixels.Height)
+        made.Store(pixels)
+        made
     }
 }
 
-fn noKeptPicture() keptPicture { keptPicture { Width = 0 Height = 0 Bytes = values.NoOctets() } }
+fn noKeptPicture() keptPicture { keptPicture { cell = cells.NullCell<drawing.Pixels>() } }
 
 fn keepPicture(picture drawing.Picture) keptPicture {
     if picture.IsNull() return noKeptPicture()
-    keptPicture { Width = picture.Width() Height = picture.Height() Bytes = picture.Load().Octets() }
+    keptPicture { cell = cells.NewCell(picture.Load()) }
 }
