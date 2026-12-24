@@ -42,15 +42,20 @@ struct Meter implements cells.Handle<Meter> {
     fn SetPeakHold(self, value f64) void { self.cell.Edit(fn(&data meterData) void capture(value) { data.peakHold = value }) }
 
     fn Push(self, valueValue f64) void {
+        const level = meterPlace(self.Level())
+        const hold = meterPlace(self.PeakHold())
         self.SetLevel(self.Level() * 0.6 + valueValue * 0.4)
         if valueValue > self.PeakHold() {
             self.SetPeakHold(valueValue)
         } else {
             self.SetPeakHold(self.PeakHold() * 0.985)
         }
-        self.base().QueueDraw()
+        if meterPlace(self.Level()) != level || meterPlace(self.PeakHold()) != hold { self.base().QueueDraw() }
     }
 }
+
+/// The place of a level along the meter, from 0 to 1.
+fn meterPlace(level f64) f64 { numeric.Clamp((sounds.GainToDb(level) + 60.0) / 66.0, 0.0, 1.0) }
 
 fn NoMeter() Meter { Meter { native = .None cell = cells.NullCell<meterData>() } }
 
@@ -76,8 +81,7 @@ fn NewMeter() Meter {
         const fg = a.GetColor()
         cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.1)
         cr.Paint()
-        const db = sounds.GainToDb(owner.Level())
-        const k = numeric.Clamp((db + 60.0) / 66.0, 0.0, 1.0)
+        const k = meterPlace(owner.Level())
         const grad = drawing.LinearInk(0.0, f64.From(h), 0.0, 0.0)
         grad.AddStop(0.0, 0.2, 0.75, 0.35, 1.0)
         grad.AddStop(0.75, 0.9, 0.8, 0.2, 1.0)
@@ -85,7 +89,7 @@ fn NewMeter() Meter {
         grad.Apply(cr)
         cr.Rectangle(0.0, f64.From(h) * (1.0 - k), f64.From(w), f64.From(h) * k)
         cr.Fill()
-        const hold = numeric.Clamp((sounds.GainToDb(owner.PeakHold()) + 60.0) / 66.0, 0.0, 1.0)
+        const hold = meterPlace(owner.PeakHold())
         cr.SetSourceRgb(1.0, 1.0, 1.0)
         cr.Rectangle(0.0, f64.From(h) * (1.0 - hold), f64.From(w), 1.5)
         cr.Fill()
