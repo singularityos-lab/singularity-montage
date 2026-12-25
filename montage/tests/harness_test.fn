@@ -150,7 +150,7 @@ fn MakeVideo(name String, frames i32, fps i32, w i32, h i32, audio bool, tone f6
     var a Option<media.Element> = .None
     if audio { a = .Some(feed.source("a", testSoundCaps())) }
     feed.start()
-    const frameNs = 1000000000 / i64.From(fps)
+    const frameNs = i64.From(1000000000) / i64.From(fps)
     const samplesPerFrame = 48000 / fps
     for i in range(0, frames, 1) {
         const data = values.NewOctets(w * h * 4)
@@ -175,7 +175,8 @@ fn MakeVideo(name String, frames i32, fps i32, w i32, h i32, audio bool, tone f6
     }
     discard v.PushEnd()
     endOf(a)
-    feed.finish("test media") else fault { return .Err(fault) }
+    const ended4 = feed.finish("test media") else fault { return .Err(fault) }
+    discard ended4
     return .Ok(file)
 }
 
@@ -196,11 +197,12 @@ fn MakeWav(name String, seconds f64, tone f64, amplitude f64) Result<String, val
             s.Set(k * 2, val)
             s.Set(k * 2 + 1, val)
         }
-        discard PushOctets(a, BytesOfFloats(s), values.UlongOfI64(i64.From(start) * 1000000000 / 48000), values.UlongOfI64(i64.From(n) * 1000000000 / 48000))
+        discard PushOctets(a, BytesOfFloats(s), values.UlongOfI64(i64.From(start) * i64.From(1000000000) / i64.From(48000)), values.UlongOfI64(i64.From(n) * i64.From(1000000000) / i64.From(48000)))
         start += block
     }
     discard a.PushEnd()
-    feed.finish("test audio") else fault { return .Err(fault) }
+    const ended5 = feed.finish("test audio") else fault { return .Err(fault) }
+    discard ended5
     return .Ok(file)
 }
 

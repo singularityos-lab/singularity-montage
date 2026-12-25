@@ -8,11 +8,12 @@ package gvariant 0.1.0 sha256:6de2c087fd8ac6aabe8d37d7dd351dd8505e810bab2d839679
 package gvdb 0.1.0 sha256:3ead2e71848fea0c353acf650ba47bbcc084c1e0f31e223a825b34e8041bc606 registry foundation
 package keyfile 0.1.1 sha256:0b96b1a85cf32b77f7076a8244d7800e1460a959eae8cb3b46841119d2527cb4 registry foundation
 package linux 0.2.20 sha256:887a0da74bf6ea129168806b16dbd9c2d13f0626cb306fba11c3186c1b7be5ba registry foundation
-package montage 0.1.0 sha256:754d9b83188b6aacf8f390f46120c9a44da64d4099dd3c86fc7eda7ca049233d path ../montage
+package montage 0.1.0 sha256:714aa08e47b84d43821991a8dc8c61d6a272d3de1e273a5072bffe1cd81aaa01 path ../montage
 package reals 0.1.5 sha256:d3367b4b3f477dd2f021b2acf5dca46ae6a6b8dfa79ae07d300cbed926de5551 registry foundation
 package sinty 0.2.4 sha256:2cfd41e80edfd594404f4e928f1559f98198ebea1e92516a231b4dc009b327ca registry foundation
 package sinty.appcore 0.1.0 sha256:577d14d5eb28a0a5ee862af8dc04233bb3d49e3fe0e26d10ea08d09b1b602b92 registry foundation
 package sinty.cells 0.1.0 sha256:f4a6fe95099508ad411842af5cd98e5c57b36fe2a867324acbea0d72c6791cf4 registry foundation
+package sinty.collab 0.1.0 sha256:ee3f297f59884689e11049f5a5bbe8d37963017891537506f96f16ea6f0bcf48 registry foundation
 package sinty.collections 0.1.3 sha256:dc49926da5e0321bfd2007a03ec1c0dadc7adeef35744664cbc4578cea7cfe19 registry foundation
 package sinty.drawing 0.1.0 sha256:8188d3d345e62a9cc79ad6b6edb4ccfb3f07eff3052cbee745406329bf1bc51f registry foundation
 package sinty.fibercore 0.1.1 sha256:5531c1a6700bec6584833aaf61ce6c4f384466c4a2d4f9c9633b97b846211875 registry foundation
@@ -25,6 +26,7 @@ package sinty.json 0.1.5 sha256:d4ce1658f885ce70cbc8f8f3b8d3c7695f168b854100b661
 package sinty.jsondoc 0.1.0 sha256:18e35edcd3adab17c2816ba615454db5f532fca734819b97b3ee880fd46dd5e7 registry foundation
 package sinty.keychain 0.2.0 sha256:0158b72ef50a4d7f5c42fc8e6c39b0d7c5cb4cde753fd5aeb1047b9af7217c2c registry foundation
 package sinty.keyframes 0.1.0 sha256:04d02bc1d11cf0b01ac6d0f2969ee2ee8cf283c1eb07f068762f08f67c249cb0 registry foundation
+package sinty.live 0.1.1 sha256:6862ca303b86deb15b7f538ff91dcfceb98c53e2eacc8128854126b31dad1fa1 registry foundation
 package sinty.media 0.2.1 sha256:a3d7a54f0c7b8ef34251853042d06c370958baca1ae973b7aad7cba344ed2e38 registry foundation
 package sinty.numeric 0.1.5 sha256:172252473022b74fd465d2b8d336f9778e6fdc8753fbf9cc762331174973836c registry foundation
 package sinty.platform 0.1.0 sha256:4c700fea37907233d213b131f069d59757de8cb5e29d17c29b2da2ffa7560882 registry foundation
@@ -33,12 +35,13 @@ package sinty.printing 0.1.0 sha256:e76b5a4d979b6ebd1d7633d7dea42cc48e5789ee3b0b
 package sinty.qr 0.2.0 sha256:1c6f7c75eb611fcde0101e56cb0ee507ef6355f5af9fa053d4c37161005bbe55 registry foundation
 package sinty.rasters 0.1.0 sha256:32c6ed3cefba1ee3da96994833090783de5cd4be7d34214f76de9412ae33d954 registry foundation
 package sinty.samples 0.1.0 sha256:9ac953104d0548d63715f7a8485f7ef5d402c444b60f9c99b06f91052f888533 registry foundation
-package sinty.services 0.2.2 sha256:bb0a07619f2b160fff99443574409cd97ba41548a6690b54fa18a3e2ef5d59e2 registry foundation
+package sinty.services 0.2.3 sha256:6519b378ad5219c2712382de5050880413e5db893f56702336b8bbbf4c428d32 registry foundation
 package sinty.sounds 0.1.0 sha256:8904266c7d4ccc78bff8995d174ef0d0e3a2fcdd1b0a1e1707343bf6e596ff55 registry foundation
 package sinty.streams 0.1.0 sha256:f9876f79fd7036de216211d8210ebaf50c32143a5597ec32c7c1d6d121ab1ec8 registry foundation
 package sinty.style 0.1.2 sha256:077093773d82de489ea2cb465d8277e1937a04993d8b4506bf6fab55713f4a47 registry foundation
 package sinty.system 0.2.0 sha256:25c70cb30b1204e85fd9dbdef7c3d9edc5101c5cdd6c2f5d714d468f651175b1 registry foundation
 package sinty.values 0.1.1 sha256:0b5e76e03566e29170d8fcbeb8270e27d514fb2681c50979b7f7914a1391f2dc registry foundation
+package sinty.websocket 0.1.0 sha256:045064d094200425fb6069e75bae8165b9b3846f63b3d1b2113cb75c9248addb registry foundation
 package sinty.xml 0.1.1 sha256:918764a25099854ecc715cb2e8ebd9a906cc44e2e35df338ada0b5f90a256761 registry foundation
 package sinty.xmldoc 0.1.0 sha256:b63594816cd12846595d3dc8c5e187ae26b6f8c20e7d3d4f8d3fd5e97032fd55 registry foundation
 package sit 1.0.3 sha256:41832ed5431afa4e02230ec0b8c9b1177ae78d0ba7cc2adb2c1d5196ff04bc1a registry foundation
@@ -94,6 +97,7 @@ edge singularity-montage sinty.fibers
 edge singularity-montage sinty.i18n
 edge singularity-montage sinty.jsondoc
 edge singularity-montage sinty.keyframes
+edge singularity-montage sinty.live
 edge singularity-montage sinty.media
 edge singularity-montage sinty.numeric
 edge singularity-montage sinty.platform
@@ -139,6 +143,16 @@ edge sinty.appcore sit.gio
 edge sinty.appcore texts
 edge sinty.cells sinty.collections
 edge sinty.cells texts
+edge sinty.collab sinty.cells
+edge sinty.collab sinty.collections
+edge sinty.collab sinty.fibers
+edge sinty.collab sinty.jsondoc
+edge sinty.collab sinty.platform
+edge sinty.collab sinty.services
+edge sinty.collab sinty.streams
+edge sinty.collab sinty.values
+edge sinty.collab sit
+edge sinty.collab texts
 edge sinty.drawing sinty.cells
 edge sinty.drawing sinty.imaging
 edge sinty.drawing sinty.numeric
@@ -166,6 +180,20 @@ edge sinty.keyframes sinty.i18n
 edge sinty.keyframes sinty.jsondoc
 edge sinty.keyframes sinty.numeric
 edge sinty.keyframes sinty.values
+edge sinty.live sinty
+edge sinty.live sinty.appcore
+edge sinty.live sinty.cells
+edge sinty.live sinty.collab
+edge sinty.live sinty.collections
+edge sinty.live sinty.fibers
+edge sinty.live sinty.i18n
+edge sinty.live sinty.jsondoc
+edge sinty.live sinty.platform
+edge sinty.live sinty.streams
+edge sinty.live sinty.values
+edge sinty.live sinty.websocket
+edge sinty.live sit
+edge sinty.live texts
 edge sinty.media reals
 edge sinty.media sinty
 edge sinty.media sinty.cells
@@ -257,6 +285,16 @@ edge sinty.system texts
 edge sinty.system xdg
 edge sinty.values sinty.cells
 edge sinty.values texts
+edge sinty.websocket sinty
+edge sinty.websocket sinty.cells
+edge sinty.websocket sinty.collections
+edge sinty.websocket sinty.fibers
+edge sinty.websocket sinty.platform
+edge sinty.websocket sinty.streams
+edge sinty.websocket sinty.values
+edge sinty.websocket sit
+edge sinty.websocket sit.gio
+edge sinty.websocket texts
 edge sinty.xml sinty.collections
 edge sinty.xml sinty.numeric
 edge sinty.xml texts

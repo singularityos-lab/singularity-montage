@@ -1,0 +1,79 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.live
+import montage
+import sinty.platform
+import sinty.values
+
+fn togetherKind() String { "VideoProject" }
+
+fn newSharedVideo(window MontageWindow) live.SharedDocument {
+    const reader = window.Weak()
+    const writer = window.Weak()
+    const titled = window.Weak()
+    const worker = window.Weak()
+    const teller = window.Weak()
+    live.NewSharedDocument(togetherKind(), "montage-live", cells.TextsOf(["active", "proxies"]), live.SharedDocumentHooks {
+        Read = fn() String capture($reader) {
+            const w = reader.Get()
+            if w.IsNull() return "{}"
+            w.Project().Serialize(false)
+        }
+        Write = fn(source String) Result<bool, values.Fault> capture($writer) {
+            const w = writer.Get()
+            if w.IsNull() return .Ok(false)
+            if w.Joining().IsNull() return w.Project().TakeShared(source)
+            const p = montage.ProjectParse(source) else fault { return .Err(fault) }
+            w.openShared(p)
+            .Ok(true)
+        }
+        Title = fn() String capture($titled) {
+            const w = titled.Get()
+            if w.IsNull() || w.Session().Origin().IsNull() return i18n.TrIn("singularity-montage", "Untitled")
+            cells.Or(w.Session().Origin().GetBasename(), i18n.TrIn("singularity-montage", "Untitled"))
+        }
+        Busy = fn() bool capture($worker) {
+            const w = worker.Get()
+            !w.IsNull() && w.Project().BatchDepth() > 0
+        }
+        Claim = fn(floor i32) void { discard floor }
+        Tell = fn(message String) void capture($teller) {
+            const w = teller.Get()
+            if !w.IsNull() { w.Say(message) }
+        }
+    })
+}
+
+/// Tells the history of the project about the changes of other people.
+fn connectHistory(project montage.Project, shared live.SharedDocument) void {
+    const keeper = shared.Clone()
+    const rebaser = shared.Clone()
+    const ender = shared.Clone()
+    project.SetSharing(cells.NewCell(montage.ProjectSharing {
+        Remember = fn(now String) void capture($keeper) { keeper.Remember(now) }
+        Rebase = fn(older String) String capture($rebaser) { rebaser.Rebase(older) }
+        End = fn() void capture($ender) { ender.Stop() }
+    }))
+}
+
+/// Returns the shared project of the window, made anew when the last one ended.
+fn TogetherOf(window MontageWindow) live.SharedDocument {
+    if window.Pages().GetVisibleChildName() != "workspace" return live.NoSharedDocument()
+    const held = window.Shared()
+    if !held.IsNull() && !held.Ended() return held
+    const made = newSharedVideo(window)
+    window.SetShared(made)
+    connectHistory(window.Project(), made)
+    made
+}
+
+/// Opens a window on the project another person shares.
+fn TogetherJoin(app MontageApp, session String, snapshot String, from String) void {
+    const window = NewMontageWindow(app)
+    window.base().Present()
+    const made = newSharedVideo(window)
+    window.SetJoining(made)
+    made.Join(session, snapshot, from)
+}

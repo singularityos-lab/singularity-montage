@@ -1,0 +1,27 @@
+package montage
+
+import sinty.cells
+import std.text as strings
+
+test "undo keeps the changes of other people" {
+    const project = NewProject()
+    const states = cells.Texts()
+    const kept = states.Clone()
+    const ended = cells.Texts()
+    const last = ended.Clone()
+    project.SetSharing(cells.NewCell(ProjectSharing {
+        Remember = fn(now String) void capture($kept) { kept.Add(strings.Copy(now)) }
+        Rebase = fn(older String) String { cells.Replace(older, "\"notes\":\"\"", "\"notes\":\"from others\"") }
+        End = fn() void capture($last) { last.Add("end") }
+    }))
+    project.Checkpoint("Rename")
+    project.SetName("Mine")
+    project.Commit()
+    expect(states.Size() == 1)
+    project.Undo()
+    expect(project.Name() == "" && project.Notes() == "from others")
+    project.ReplaceWith(NewProject())
+    expect(ended.Size() == 1)
+    project.Checkpoint("Alone")
+    expect(states.Size() == 2)
+}

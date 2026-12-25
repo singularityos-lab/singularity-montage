@@ -234,6 +234,8 @@ install_data('data/dev.sinty.montage.quick.ini',
   install_dir: get_option('datadir') / 'singularity' / 'files-actions'
 )
 
+install_data('data/capabilities/dev.sinty.Collab.VideoProject1.ini',
+  install_dir: get_option('datadir') / 'singularity' / 'capabilities')
 montage_service_conf = configuration_data()
 montage_service_conf.set('bindir', get_option('prefix') / get_option('bindir'))
 configure_file(

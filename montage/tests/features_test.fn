@@ -65,7 +65,8 @@ fn MakeToneAt(name String, seconds f64, start f64, tone f64) Result<String, valu
     }
     discard PushOctets(a, BytesOfFloats(s), 0, values.UlongOfI64(values.LongOfF64(seconds * 1000000000.0)))
     discard a.PushEnd()
-    feed.finish("a tone") else fault { return .Err(fault) }
+    const ended1 = feed.finish("a tone") else fault { return .Err(fault) }
+    discard ended1
     return .Ok(file)
 }
 
@@ -75,7 +76,7 @@ fn MakeScenes(name String) Result<String, values.Fault> {
     const feed = feedOf("appsrc name=v format=time ! videoconvert ! vp8enc deadline=1 ! webmmux ! filesink location=\"" + file + "\"")
     const v = feed.source("v", "video/x-raw,format=RGBA,width=160,height=90,framerate=25/1")
     feed.start()
-    const cells2 = values.NewOctets(0)
+    const cells2 = cells.NewList<u8>(fn(value u8) u8 { value }, fn(left u8, right u8) bool { left == right })
     cells2.Add(220)
     cells2.Add(40)
     cells2.Add(40)
@@ -102,7 +103,8 @@ fn MakeScenes(name String) Result<String, values.Fault> {
         discard PushOctets(v, data, values.UlongOfI64(i64.From(i) * 40000000), 40000000)
     }
     discard v.PushEnd()
-    feed.finish("test pictures") else fault { return .Err(fault) }
+    const ended2 = feed.finish("test pictures") else fault { return .Err(fault) }
+    discard ended2
     return .Ok(file)
 }
 
@@ -132,7 +134,8 @@ fn MakeShaky(name String) Result<String, values.Fault> {
         discard PushOctets(v, data, values.UlongOfI64(i64.From(i) * 40000000), 40000000)
     }
     discard v.PushEnd()
-    feed.finish("test pictures") else fault { return .Err(fault) }
+    const ended3 = feed.finish("test pictures") else fault { return .Err(fault) }
+    discard ended3
     return .Ok(file)
 }
 
@@ -493,8 +496,9 @@ fn TestReviewAndShared() Result<bool, values.Fault> {
     extra.SetIntMember("time", i64.From(5) * featuresS())
     extra.SetStringMember("text", "Colour is too warm")
     extra.SetStringMember("author", "Client")
-    o.GetArrayMember("comments").AddObjectElement(extra)
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    const comments = o.GetArrayMember("comments")
+    comments.AddObjectElement(extra)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(o)
     const got2 = ReviewMerge(p, p.Sequence(), JsWrite(node, false)) else fault { return .Err(fault) }
     const n = got2

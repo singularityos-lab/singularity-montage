@@ -20,6 +20,7 @@ dependency sinty.i18n ^0.1.7 registry foundation
 dependency sinty.jsondoc ^0.1.0 registry foundation
 dependency sinty.keyframes ^0.1.0 registry foundation
 dependency sinty.media ^0.2.0 registry foundation
+dependency sinty.live ^0.1.1 registry foundation
 dependency sinty.numeric ^0.1.5 registry foundation
 dependency sinty.platform ^0.1.0 registry foundation
 dependency sinty.rasters ^0.1.0 registry foundation

@@ -6,6 +6,7 @@ import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
+import sinty.live
 import montage
 import sinty.numeric
 import sinty.platform
@@ -15,6 +16,8 @@ import std.format
 import std.text as strings
 
 struct montageWindowData {
+    shared live.SharedDocument
+    joining live.SharedDocument
     project montage.Project
     ctl Controller
     session montage.Session
@@ -517,6 +520,15 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         self.WorkspaceBubbles().Add(self.base().AddBubbleSuggestedAction(i18n.TrIn("singularity-montage", "Export…"), fn() void capture($owner7) {
             values.Must(owner7.base().Window.AsApplicationWindow()).ActivateAction("export", .None)
         }).AsWidget())
+        const sharer = self.Weak()
+        match live.AddWorkTogether(self.base(), fn() live.SharedDocument capture($sharer) {
+            const w = sharer.Get()
+            if w.IsNull() return live.NoSharedDocument()
+            TogetherOf(w)
+        }) {
+            Some(button): { self.WorkspaceBubbles().Add(button) }
+            None: {}
+        }
     }
 
     fn ConnectSignals(self) void {
@@ -567,6 +579,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         })
         const owner11 = self.Clone()
         discard self.Project().OnChanged(fn() void capture($owner11) {
+            if !owner11.Shared().IsNull() { owner11.Shared().Changed() }
             owner11.UpdateTitle()
             if owner11.Ctl().Seq().Duration() == 0 {
                 owner11.ProgramView().ShowTexture(.None)
@@ -723,6 +736,27 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
         }
         self.UpdateTitle()
         self.Ctl().Program().Seek(self.Ctl().Program().Position())
+    }
+
+    /// The project as people share it, or a null one.
+    fn Shared(self) live.SharedDocument { cells.Read(self.cell, fn(data montageWindowData) live.SharedDocument { data.shared.Clone() }) }
+
+    fn SetShared(self, value live.SharedDocument) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.shared = value.Clone() }) }
+
+    /// The project of another person this window waits for.
+    fn Joining(self) live.SharedDocument { cells.Read(self.cell, fn(data montageWindowData) live.SharedDocument { data.joining.Clone() }) }
+
+    fn SetJoining(self, value live.SharedDocument) void { self.cell.Edit(fn(&data montageWindowData) void capture(value) { data.joining = value.Clone() }) }
+
+    fn openShared(self, p montage.Project) void {
+        const joined = self.Joining()
+        self.Project().ReplaceWith(p)
+        self.Session().Opened(platform.NoFile())
+        self.SetShared(joined)
+        self.SetJoining(live.NoSharedDocument())
+        connectHistory(self.Project(), joined)
+        self.ShowWorkspace()
+        self.Timeline().ZoomFit()
     }
 
     fn NewProject(self) void {
@@ -1016,6 +1050,7 @@ struct MontageWindow implements cells.Handle<MontageWindow> {
 
     fn OnClose(self) bool {
         if self.ClosingConfirmed() || !self.Session().Modified() {
+            if !self.Shared().IsNull() { self.Shared().Stop() }
             self.TearDown()
             return false
         }
@@ -1082,6 +1117,8 @@ fn montageWindowFields() montageWindowData {
         programPane = .None
         simple = false
         recoveryBox = .Some(sit.NewBox(sit.Orientation.Vertical, 6))
+        shared = live.NoSharedDocument()
+        joining = live.NoSharedDocument()
         closingConfirmed = false
         tornDown = false
         fitSource = 0

@@ -106,7 +106,7 @@ fn TestRoundTrips() Result<bool, values.Fault> {
     const native = platform.FileForPath(TestKitPath("round.montage"))
     const done5 = Save(source, native) else fault { return .Err(fault) }
     discard done5
-    const got10 = interchangeLoad(native) else fault { return .Err(fault) }
+    const got10 = Load(native) else fault { return .Err(fault) }
     const back = got10.Clone()
     Check(back.Serialize(false) == source.Serialize(false), "native project round trip is lossless")
     const got11 = ZipArchiveRead(native) else fault { return .Err(fault) }
@@ -175,7 +175,7 @@ fn TestLegacy() Result<bool, values.Fault> {
     const path = TestKitPath("legacy.montage")
     const done = values.WriteFile(path, values.OctetsOfText(text)) else fault { return .Err(fault) }
     discard done
-    const got = interchangeLoad(platform.FileForPath(path)) else fault { return .Err(fault) }
+    const got = Load(platform.FileForPath(path)) else fault { return .Err(fault) }
     const p = got.Clone()
     Check(p.Sequence().Clips().Size() == 2 && p.Sequence().TracksOf(TrackKind.Audio).Size() == 1, "version 2 projects open")
     const written = LegacyFormatWrite(p, p.Sequence())

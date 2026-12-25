@@ -31,7 +31,7 @@ package sinty.platform 0.1.0 sha256:4c700fea37907233d213b131f069d59757de8cb5e29d
 package sinty.qr 0.2.0 sha256:1c6f7c75eb611fcde0101e56cb0ee507ef6355f5af9fa053d4c37161005bbe55 registry foundation
 package sinty.rasters 0.1.0 sha256:32c6ed3cefba1ee3da96994833090783de5cd4be7d34214f76de9412ae33d954 registry foundation
 package sinty.samples 0.1.0 sha256:9ac953104d0548d63715f7a8485f7ef5d402c444b60f9c99b06f91052f888533 registry foundation
-package sinty.services 0.2.2 sha256:bb0a07619f2b160fff99443574409cd97ba41548a6690b54fa18a3e2ef5d59e2 registry foundation
+package sinty.services 0.2.3 sha256:6519b378ad5219c2712382de5050880413e5db893f56702336b8bbbf4c428d32 registry foundation
 package sinty.sounds 0.1.0 sha256:8904266c7d4ccc78bff8995d174ef0d0e3a2fcdd1b0a1e1707343bf6e596ff55 registry foundation
 package sinty.streams 0.1.0 sha256:f9876f79fd7036de216211d8210ebaf50c32143a5597ec32c7c1d6d121ab1ec8 registry foundation
 package sinty.style 0.1.2 sha256:077093773d82de489ea2cb465d8277e1937a04993d8b4506bf6fab55713f4a47 registry foundation

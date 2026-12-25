@@ -8,7 +8,26 @@ import sinty.platform
 import sinty.values
 import std.text as strings
 
+/// What the history of a project does while people work on it together.
+struct ProjectSharing {
+    /// Keeps a state that undo or redo may bring back.
+    Remember fn(String) void
+    /// Returns an older state with the changes other people made since.
+    Rebase fn(String) String
+    /// Stops the sharing, when another project takes the place of this one.
+    End fn() void
+}
+
+fn noSharing() cells.Cell<ProjectSharing> { cells.NullCell<ProjectSharing>() }
+
+fn rememberState(call fn(String) void, now String) void { call(now) }
+
+fn rebaseState(call fn(String) String, older String) String { call(older) }
+
+fn runEnd(call fn() void) void { call() }
+
 struct projectData {
+    sharing cells.Cell<ProjectSharing>
     name String
     media cells.List<MediaItem>
     bins cells.List<Bin>
@@ -191,7 +210,7 @@ struct Project implements cells.Handle<Project> {
     }
 
     fn PushUndo(self, label String) void {
-        self.UndoStack().Add(self.Serialize(false))
+        self.UndoStack().Add(self.stateNow())
         self.UndoLabels().Add(strings.Copy(label))
         if self.UndoStack().Size() > 200 {
             discard self.UndoStack().RemoveAt(0)
@@ -248,16 +267,45 @@ struct Project implements cells.Handle<Project> {
         self.EmitChanged()
     }
 
+    fn sharing(self) cells.Cell<ProjectSharing> { cells.Read(self.cell, fn(data projectData) cells.Cell<ProjectSharing> { data.sharing.Clone() }) }
+
+    /// Connects the history to the people who work on the project together.
+    fn SetSharing(self, value cells.Cell<ProjectSharing>) void { self.cell.Edit(fn(&data projectData) void capture(value) { data.sharing = value.Clone() }) }
+
+    fn endSharing(self) void {
+        const held = self.sharing()
+        if held.IsNull() return
+        self.cell.Edit(fn(&data projectData) void { data.sharing = noSharing() })
+        held.With(fn(sharing ProjectSharing) void { runEnd(sharing.End) })
+    }
+
+    fn stateNow(self) String {
+        const now = self.Serialize(false)
+        const held = self.sharing()
+        if !held.IsNull() { held.With(fn(sharing ProjectSharing) void capture(now) { rememberState(sharing.Remember, now) }) }
+        now
+    }
+
+    /// Shows the project with what other people changed.
+    fn TakeShared(self, source String) Result<bool, values.Fault> {
+        const read = ProjectParse(source) else fault { return .Err(fault) }
+        self.Take(read)
+        self.SetRevision(self.Revision() + 1)
+        self.EmitMediaChanged()
+        self.EmitChanged()
+        .Ok(true)
+    }
+
     fn Undo(self) void {
         if !self.CanUndo() return
-        self.RedoStack().Add(self.Serialize(false))
+        self.RedoStack().Add(self.stateNow())
         self.RedoLabels().Add(self.UndoLabels().RemoveAt(self.UndoLabels().Size() - 1))
         self.Restore(self.UndoStack().RemoveAt(self.UndoStack().Size() - 1))
     }
 
     fn Redo(self) void {
         if !self.CanRedo() return
-        self.UndoStack().Add(self.Serialize(false))
+        self.UndoStack().Add(self.stateNow())
         self.UndoLabels().Add(self.RedoLabels().RemoveAt(self.RedoLabels().Size() - 1))
         self.Restore(self.RedoStack().RemoveAt(self.RedoStack().Size() - 1))
     }
@@ -265,7 +313,9 @@ struct Project implements cells.Handle<Project> {
     fn Restore(self, data String) void {
         var failure Option<values.Fault> = .None
         while true {
-            const got = ProjectParse(data) else fault {
+            const held = self.sharing()
+            const state = strings.Copy(data) if held.IsNull() else cells.Read(held, fn(sharing ProjectSharing) String capture(data) { rebaseState(sharing.Rebase, data) })
+            const got = ProjectParse(state) else fault {
                 failure = .Some(fault)
                 break
             }
@@ -295,6 +345,7 @@ struct Project implements cells.Handle<Project> {
     }
 
     fn ReplaceWith(self, other Project) void {
+        self.endSharing()
         self.Take(other)
         self.UndoStack().Clear()
         self.RedoStack().Clear()
@@ -431,6 +482,7 @@ fn NoProject() Project { Project { cell = cells.NullCell<projectData>() } }
 fn projectFields() projectData {
 
     projectData {
+        sharing = noSharing()
         name = ""
         media = cells.Handles<MediaItem>()
         bins = cells.Handles<Bin>()
