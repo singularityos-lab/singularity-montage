@@ -154,6 +154,7 @@ if get_option('legacy_vala')
   )
 elif foundation_binary == ''
   foundationc = find_program('foundationc')
+  run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'singularity-montage', check: true)
   custom_target('singularity-montage',
     output: 'singularity-montage',
     command: [foundationc, 'build', meson.current_source_dir() / 'singularity-montage',
