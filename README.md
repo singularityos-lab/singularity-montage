@@ -2,9 +2,9 @@
 
 > [!IMPORTANT]
 > Report bugs and request features in the
-> [Singularity Desktop tracker](https://github.com/singularityos-lab/singularity-desktop/issues/new/choose).
+> [Sinty Desktop tracker](https://github.com/singularityos-lab/singularity-desktop/issues/new/choose).
 
-Montage for the [Singularity Desktop Environment](https://github.com/singularityos-lab): edit video on a multitrack timeline and export for the web, social and masters.
+Montage for the [Sinty Desktop Environment](https://github.com/singularityos-lab): edit video on a multitrack timeline and export for the web, social and masters.
 
 ## Requirements
 
