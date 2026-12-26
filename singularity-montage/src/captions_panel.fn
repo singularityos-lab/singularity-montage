@@ -430,7 +430,7 @@ fn Transcribe(w MontageWindow) void {
     const duration = m.Duration()
     const lang = values.NewTextVar(app.GetStr("transcription-language", ""))
     if lang.Get() == "" {
-        lang.Set(cells.Split(values.LanguageNames().At(0), "_", 0).At(0))
+        lang.Set(cells.Split(values.LanguageNames().At(0) + "_", "_", 2).At(0))
     }
     const mediaId = m.IdValue()
     const tmp = values.JoinPath([values.UserCacheDirectory(), "singularity-montage", "speech", montage.NewId()])

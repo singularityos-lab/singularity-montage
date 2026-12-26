@@ -128,7 +128,7 @@ fn SubtitlesParse(data String) Result<cells.List<Cue>, values.Fault> {
         if times.Size() != 2 continue
         const got = ParseTime(times.At(0)) else fault { return .Err(fault) }
         const start = got
-        const got2 = ParseTime(cells.Split(cells.Strip(times.At(1)), " ", 0).At(0)) else fault { return .Err(fault) }
+        const got2 = ParseTime(cells.Split(cells.Strip(times.At(1)) + " ", " ", 2).At(0)) else fault { return .Err(fault) }
         const end = got2
         const body = cells.NewWriter()
         for k in range(i + 1, lines.Size(), 1) {

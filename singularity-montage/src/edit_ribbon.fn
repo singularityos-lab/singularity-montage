@@ -8,7 +8,7 @@ import sit
 import std.text as strings
 
 struct editRibbonData {
-    win MontageWindow
+    win weakMontageWindow
     snapToggle Option<sinty.RibbonToggle>
     linkToggle Option<sinty.RibbonToggle>
     proxiesToggle Option<sinty.RibbonToggle>
@@ -28,9 +28,9 @@ struct EditRibbon implements cells.Handle<EditRibbon> {
 
     fn base(self) sinty.ContextRibbon { values.Must(self.native) }
 
-    fn Win(self) MontageWindow { cells.Read(self.cell, fn(data editRibbonData) MontageWindow { data.win.Clone() }) }
+    fn Win(self) MontageWindow { cells.Read(self.cell, fn(data editRibbonData) MontageWindow { data.win.Get() }) }
 
-    fn SetWin(self, value MontageWindow) void { self.cell.Edit(fn(&data editRibbonData) void capture(value) { data.win = value.Clone() }) }
+    fn SetWin(self, value MontageWindow) void { self.cell.Edit(fn(&data editRibbonData) void capture(value) { data.win = value.Weak() }) }
 
     fn SnapToggle(self) sinty.RibbonToggle { cells.Read(self.cell, fn(data editRibbonData) sinty.RibbonToggle { values.Must(data.snapToggle) }) }
 
@@ -200,7 +200,7 @@ fn NoEditRibbon() EditRibbon { EditRibbon { native = .None cell = cells.NullCell
 fn editRibbonFields() editRibbonData {
 
     editRibbonData {
-        win = NoMontageWindow()
+        win = NoMontageWindow().Weak()
         snapToggle = .None
         linkToggle = .None
         proxiesToggle = .None

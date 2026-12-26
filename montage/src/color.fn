@@ -444,11 +444,11 @@ fn Lut3DParseCube(text String) Result<Lut3D, values.Fault> {
             continue
         }
         if strings.StartsWith(line, "DOMAIN_MIN") {
-            lut.SetDomainMin(values.Single(values.ParseReal(cells.Split(cells.Strip(cells.Substring(line, 10, -1)), " ", 0).At(0))))
+            lut.SetDomainMin(values.Single(values.ParseReal(cells.Split(cells.Strip(cells.Substring(line, 10, -1)) + " ", " ", 2).At(0))))
             continue
         }
         if strings.StartsWith(line, "DOMAIN_MAX") {
-            lut.SetDomainMax(values.Single(values.ParseReal(cells.Split(cells.Strip(cells.Substring(line, 10, -1)), " ", 0).At(0))))
+            lut.SetDomainMax(values.Single(values.ParseReal(cells.Split(cells.Strip(cells.Substring(line, 10, -1)) + " ", " ", 2).At(0))))
             continue
         }
         if strings.StartsWith(line, "LUT_") continue
