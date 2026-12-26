@@ -486,8 +486,9 @@ fn Lut3DParseCube(text String) Result<Lut3D, values.Fault> {
         return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-montage", "The LUT has the wrong number of entries.")))
     }
     lut.SetData(samples.NewSingles(valuesValue.Size()))
+    const lutData = lut.Data()
     for i in range(0, valuesValue.Size(), 1) {
-        lut.Data().Set(i, valuesValue.At(i))
+        lutData.Set(i, valuesValue.At(i))
     }
     return .Ok(lut)
 }
@@ -525,14 +526,15 @@ fn Lut3DParse3dl(text String) Result<Lut3D, values.Fault> {
     const scale = 65535.0 if maxValue > 4095 else f64.From(4095 if maxValue > 1023 else 1023)
     lut.SetSize(size)
     lut.SetData(samples.NewSingles(count * 3))
+    const lutData = lut.Data()
     for r in range(0, size, 1) {
         for g in range(0, size, 1) {
             for b in range(0, size, 1) {
                 const src = ((r * size + g) * size + b) * 3
                 const dst = ((b * size + g) * size + r) * 3
-                lut.Data().Set(dst, values.Single(f64.From(rows.At(src)) / scale))
-                lut.Data().Set(dst + 1, values.Single(f64.From(rows.At(src + 1)) / scale))
-                lut.Data().Set(dst + 2, values.Single(f64.From(rows.At(src + 2)) / scale))
+                lutData.Set(dst, values.Single(f64.From(rows.At(src)) / scale))
+                lutData.Set(dst + 1, values.Single(f64.From(rows.At(src + 1)) / scale))
+                lutData.Set(dst + 2, values.Single(f64.From(rows.At(src + 2)) / scale))
             }
         }
     }

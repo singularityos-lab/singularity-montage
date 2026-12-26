@@ -496,12 +496,13 @@ fn TrackPoint(uri String, start i64, end i64, x f64, y f64, size i32, width i32,
 
 fn ColorStats(img rasters.FloatImage, mean samples.Doubles, std samples.Doubles) void {
     const n = values.IntOfU64(img.PixelCount())
+    const imgData = img.Data()
     for c in range(0, 3, 1) {
         var sum = 0.0
         var sq = 0.0
         var count = 0
         for p in range(0, n, 3) {
-            const v = Encode(numeric.Clamp(img.Data().At(p * 4 + c), 0.0, 1.0))
+            const v = Encode(numeric.Clamp(imgData.At(p * 4 + c), 0.0, 1.0))
             sum += v
             sq += v * v
             count += 1

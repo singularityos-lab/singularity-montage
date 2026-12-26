@@ -90,19 +90,22 @@ fn ScopeDataCompute(img rasters.FloatImage) ScopeData {
     d.SetHistogram(samples.NewSingles(256 * 3))
     const step = numeric.MaxInt(1, values.IntOfF64(numeric.Sqrt(values.RealOfU64(img.PixelCount()) / 60000.0)))
     var y = 0
-    while y < img.Height() {
+    const imgData = img.Data()
+    const imgWidth = img.Width()
+    const imgHeight = img.Height()
+    while y < imgHeight {
         var x = 0
-        while x < img.Width() {
-            const i = img.Offset(x, y)
-            const a = img.Data().At(values.IntOfU64(values.AddU64(i, 3)))
-            const r = montage.Encode(numeric.Clamp(values.Single(img.Data().At(values.IntOfU64(i)) * a), 0.0, 1.0))
-            const g = montage.Encode(numeric.Clamp(values.Single(img.Data().At(values.IntOfU64(values.AddU64(i, 1))) * a), 0.0, 1.0))
-            const b = montage.Encode(numeric.Clamp(values.Single(img.Data().At(values.IntOfU64(values.AddU64(i, 2))) * a), 0.0, 1.0))
+        while x < imgWidth {
+            const i = values.UlongOfI32((y * imgWidth + x) * 4)
+            const a = imgData.At(values.IntOfU64(values.AddU64(i, 3)))
+            const r = montage.Encode(numeric.Clamp(values.Single(imgData.At(values.IntOfU64(i)) * a), 0.0, 1.0))
+            const g = montage.Encode(numeric.Clamp(values.Single(imgData.At(values.IntOfU64(values.AddU64(i, 1))) * a), 0.0, 1.0))
+            const b = montage.Encode(numeric.Clamp(values.Single(imgData.At(values.IntOfU64(values.AddU64(i, 2))) * a), 0.0, 1.0))
             const l = values.Single(values.Single(values.Single(0.2125999927520752 * r) + values.Single(0.7152000069618225 * g)) + values.Single(0.0722000002861023 * b))
-            const colValue = x * w / img.Width()
+            const colValue = x * w / imgWidth
             const held = values.IntOfF64(values.Single(values.Single(1.0 - l) * f64.From(h - 1))) * w + colValue
             d.Waveform().Set(held, values.Single(d.Waveform().At(held) + 1.0))
-            const pc = x * (w / 3) / img.Width()
+            const pc = x * (w / 3) / imgWidth
             const held2 = values.IntOfF64(values.Single(values.Single(1.0 - r) * f64.From(h - 1))) * w * 3 + pc
             d.Parade().Set(held2, values.Single(d.Parade().At(held2) + 1.0))
             const held3 = values.IntOfF64(values.Single(values.Single(1.0 - g) * f64.From(h - 1))) * w * 3 + w / 3 + pc

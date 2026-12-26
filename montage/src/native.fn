@@ -384,11 +384,14 @@ fn NewSession(project Project) Session {
         discard done
         break
     }
-    const owner = made.Clone()
-    const project2 = project.Clone()
-    discard project.OnChanged(fn() void capture($owner, $project2) {
-        owner.SetModified(project2.Revision() != owner.SavedRevision())
-        owner.Schedule()
+    const owner = made.cell.Weak()
+    const held = project.cell.Weak()
+    discard project.OnChanged(fn() void capture($owner, $held) {
+        const session = Session { cell = owner.Get() }
+        const changed = Project { cell = held.Get() }
+        if session.IsNull() || changed.IsNull() return
+        session.SetModified(changed.Revision() != session.SavedRevision())
+        session.Schedule()
     })
     made
 }

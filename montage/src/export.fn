@@ -1265,17 +1265,21 @@ struct ExportQueue implements cells.Handle<ExportQueue> {
         for j in self.Jobs().Items() {
             if j.State() != "queued" continue
             self.SetCurrent(j.Clone())
-            const owner = self.Clone()
+            const owner = self.cell.Weak()
             discard j.OnProgress(fn(fraction f64) void capture($owner) {
-                owner.EmitChanged()
+                const queue = ExportQueue { cell = owner.Get() }
+                if !queue.IsNull() { queue.EmitChanged() }
             })
-            const owner2 = self.Clone()
-            const j2 = j.Clone()
+            const owner2 = self.cell.Weak()
+            const j2 = j.cell.Weak()
             discard j.OnFinished(fn(ok bool, err Option<String>) void capture($owner2, $j2) {
-                owner2.SetCurrent(NoExportJob())
-                owner2.EmitJobFinished(j2, ok, err)
-                owner2.EmitChanged()
-                owner2.Next()
+                const queue = ExportQueue { cell = owner2.Get() }
+                const job = ExportJob { cell = j2.Get() }
+                if queue.IsNull() || job.IsNull() return
+                queue.SetCurrent(NoExportJob())
+                queue.EmitJobFinished(job, ok, err)
+                queue.EmitChanged()
+                queue.Next()
             })
             const j3 = j.Clone()
             fibers.Start(fn() void capture($j3) {

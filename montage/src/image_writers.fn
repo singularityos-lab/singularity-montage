@@ -52,6 +52,7 @@ fn Png(img rasters.FloatImage, path String, sixteen bool, transfer String) Resul
     const raw = values.NewOctets((w * bpp + 1) * h)
     const words = ColorPipelineEncodeRgba16(img, transfer) if sixteen else NoWords()
     const bytes = values.NoOctets() if sixteen else ColorPipelineEncodeRgba8(img, false)
+    const imgData = img.Data()
     for y in range(0, h, 1) {
         const row = y * (w * bpp + 1)
         raw.Set(row, 0)
@@ -59,7 +60,7 @@ fn Png(img rasters.FloatImage, path String, sixteen bool, transfer String) Resul
             if sixteen {
                 var v = words.At(y * w * 4 + x)
                 if (x & 3) == 3 {
-                    v = values.UshortOfF64(values.Single(values.Single(numeric.Clamp(img.Data().At(y * w * 4 + x), 0.0, 1.0) * 65535.0) + 0.5))
+                    v = values.UshortOfF64(values.Single(values.Single(numeric.Clamp(imgData.At(y * w * 4 + x), 0.0, 1.0) * 65535.0) + 0.5))
                 }
                 raw.Set(row + 1 + x * 2, values.ByteOfU16(v >> 8))
                 raw.Set(row + 2 + x * 2, values.ByteOfI32(i32.From(v) & 0xff))
@@ -100,10 +101,11 @@ fn Tiff(img rasters.FloatImage, path String, transfer String) Result<bool, value
     const dataSize = values.UintOfI32(w * h * 8)
     Le32(b, values.AddU32(dataOffset, dataSize))
     const pixels = values.NewOctets(values.IntOfU32(dataSize))
+    const imgData = img.Data()
     for i in range(0, w * h * 4, 1) {
         var v = words.At(i)
         if (i & 3) == 3 {
-            v = values.UshortOfF64(values.Single(values.Single(numeric.Clamp(img.Data().At(i), 0.0, 1.0) * 65535.0) + 0.5))
+            v = values.UshortOfF64(values.Single(values.Single(numeric.Clamp(imgData.At(i), 0.0, 1.0) * 65535.0) + 0.5))
         }
         pixels.Set(i * 2, values.ByteOfI32(i32.From(v) & 0xff))
         pixels.Set(i * 2 + 1, values.ByteOfU16(v >> 8))
@@ -217,6 +219,8 @@ fn Exr(img rasters.FloatImage, path String, primaries String) Result<bool, value
         Le32(outData, values.UintOfU64(at >> 32))
         at = values.AddU64(at, rowSize)
     }
+    const imgData = img.Data()
+    const imgWidth = img.Width()
     for y in range(0, h, 1) {
         Le32(outData, values.UintOfI32(y))
         Le32(outData, values.UintOfI32(w * 4 * 2))
@@ -224,7 +228,7 @@ fn Exr(img rasters.FloatImage, path String, primaries String) Result<bool, value
         var k = 0
         for c in range(0, 4, 1) {
             for x in range(0, w, 1) {
-                const hv = Half(img.Data().At(values.IntOfU64(values.AddU64(img.Offset(x, y), values.UlongOfI32(source.At(c))))))
+                const hv = Half(imgData.At(values.IntOfU64(values.AddU64(values.UlongOfI32((y * imgWidth + x) * 4), values.UlongOfI32(source.At(c))))))
                 const before = k
                 k += 1
                 row.Set(before, values.ByteOfI32(i32.From(hv) & 0xff))

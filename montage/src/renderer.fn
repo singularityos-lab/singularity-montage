@@ -304,13 +304,15 @@ struct Renderer implements cells.Handle<Renderer> {
         const canvas2 = canvas.Clone()
         const copy2 = copy.Clone()
         rasters.Range(n, rasters.NewRangeFunc(fn(a i32, b i32) void capture($canvas2, $copy2, opacity) {
+            const canvas2Data = canvas2.Data()
+            const copy2Data = copy2.Data()
             for p in range(a, b, 1) {
                 const i = values.MulU64(values.UlongOfI32(p), 4)
-                const alpha = canvas2.Data().At(values.IntOfU64(values.AddU64(i, 3)))
+                const alpha = canvas2Data.At(values.IntOfU64(values.AddU64(i, 3)))
                 for k in range(0, 3, 1) {
-                    canvas2.Data().Set(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k))), values.Single(canvas2.Data().At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k)))) + values.Single(values.Single(copy2.Data().At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k)))) - canvas2.Data().At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k))))) * opacity)))
+                    canvas2Data.Set(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k))), values.Single(canvas2Data.At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k)))) + values.Single(values.Single(copy2Data.At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k)))) - canvas2Data.At(values.IntOfU64(values.AddU64(i, values.UlongOfI32(k))))) * opacity)))
                 }
-                canvas2.Data().Set(values.IntOfU64(values.AddU64(i, 3)), alpha)
+                canvas2Data.Set(values.IntOfU64(values.AddU64(i, 3)), alpha)
             }
         }), 4096)
     }
