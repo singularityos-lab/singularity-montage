@@ -297,6 +297,7 @@ fn montageOptions() sinty.AppOptions {
 }
 
 fn main(args [String]) i32 {
+    i18n.SetLocale("singularity-montage", i18n.ProgramLocaleDirectory())
     cells.UseThreads()
     match montageOptions().Settle(args) {
         Some(status): { return status }
