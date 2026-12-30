@@ -1713,7 +1713,7 @@ msgid "Outgoing"
 msgstr "In uscita"
 
 msgid "Outline"
-msgstr "Struttura"
+msgstr "Contorno"
 
 msgid "Outline Colour"
 msgstr "Colore del contorno"
@@ -1875,7 +1875,7 @@ msgid "Proxy ready for %s"
 msgstr "Proxy pronto per %s"
 
 msgid "Push"
-msgstr "Push"
+msgstr "Spinta"
 
 msgid "Quality"
 msgstr "Qualità"
@@ -2297,7 +2297,7 @@ msgid "Sound"
 msgstr "Audio"
 
 msgid "Source"
-msgstr "Fonte"
+msgstr "Sorgente"
 
 msgid "Source Marks"
 msgstr "Punti della sorgente"
