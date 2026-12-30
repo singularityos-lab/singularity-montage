@@ -1,0 +1,2937 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-montage\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%d item of the Premiere project was skipped (effects, graphics or nested items are not read)."
+msgid_plural "%d items of the Premiere project were skipped (effects, graphics or nested items are not read)."
+msgstr[0] "Se omitió %d elemento del proyecto de Premiere (los efectos, gráficos y elementos anidados no se leen)."
+msgstr[1] "Se omitieron %d elementos del proyecto de Premiere (los efectos, gráficos y elementos anidados no se leen)."
+
+#, c-format
+msgid "%s (custom)"
+msgstr "%s (personalizado)"
+
+#, c-format
+msgid "%s Effects"
+msgstr "Efectos de %s"
+
+#, c-format
+msgid "%s has no audio or video."
+msgstr "%s no tiene audio ni vídeo."
+
+#, c-format
+msgid "%s has no readable duration."
+msgstr "%s no tiene una duración legible."
+
+#, c-format
+msgid "%s is editing this sequence."
+msgstr "%s está editando esta secuencia."
+
+#, c-format
+msgid "%s tool"
+msgstr "Herramienta %s"
+
+#, c-format
+msgid "%s was saved in Keyframe and is updated in the timeline."
+msgstr "%s se guardó en Keyframe y se actualizó en la línea de tiempo."
+
+msgid "(disabled) "
+msgstr "(desactivado) "
+
+msgid "4K HDR HLG (H.265 10 bit)"
+msgstr "4K HDR HLG (H.265 10 bits)"
+
+msgid "4K HDR10 PQ (H.265 10 bit)"
+msgstr "4K HDR10 PQ (H.265 10 bits)"
+
+msgid "A decoder for this format is not installed."
+msgstr "No hay instalado un decodificador para este formato."
+
+msgid "A sequence needs at least one track of each kind."
+msgstr "Una secuencia necesita al menos una pista de cada tipo."
+
+msgid "AAF Timeline"
+msgstr "Línea de tiempo AAF"
+
+msgid "AAF…"
+msgstr "AAF…"
+
+msgid "Add Adjustment Layer"
+msgstr "Añadir capa de ajuste"
+
+msgid "Add Bus"
+msgstr "Añadir bus"
+
+msgid "Add Caption"
+msgstr "Añadir subtítulo"
+
+msgid "Add Chapter Marker"
+msgstr "Añadir marcador de capítulo"
+
+msgid "Add Colour Matte"
+msgstr "Añadir mate de color"
+
+msgid "Add Comment"
+msgstr "Añadir comentario"
+
+msgid "Add Default Transition"
+msgstr "Añadir transición predeterminada"
+
+msgid "Add Effect"
+msgstr "Añadir efecto"
+
+msgid "Add Marker"
+msgstr "Añadir marcador"
+
+msgid "Add Primary Correction"
+msgstr "Añadir corrección primaria"
+
+msgid "Add Speed Ramp Keyframe"
+msgstr "Añadir fotograma clave de velocidad"
+
+msgid "Add Title"
+msgstr "Añadir título"
+
+msgid "Add Track"
+msgstr "Añadir pista"
+
+msgid "Add Transition"
+msgstr "Añadir transición"
+
+msgid "Add Transition at End"
+msgstr "Añadir transición al final"
+
+msgid "Add Transition at Start"
+msgstr "Añadir transición al principio"
+
+msgid "Add a Mask effect to the clip first, then track it."
+msgstr "Añade antes un efecto Máscara al clip y luego rastréala."
+
+msgid "Add a caption at the playhead"
+msgstr "Añadir un subtítulo en el cabezal"
+
+msgid "Add an online account with file storage in Settings to share reviews."
+msgstr "Añade en Configuración una cuenta en línea con almacenamiento de archivos para compartir revisiones."
+
+msgid "Add clips to the timeline before exporting."
+msgstr "Añade clips a la línea de tiempo antes de exportar."
+
+msgid "Add clips with sound to the timeline first."
+msgstr "Añade antes clips con sonido a la línea de tiempo."
+
+msgid "Add markers and chapters from the Markers menu."
+msgstr "Añade marcadores y capítulos desde el menú Marcadores."
+
+msgid "Add or remove a keyframe at the playhead"
+msgstr "Añadir o quitar un fotograma clave en el cabezal"
+
+msgid "Add to Queue"
+msgstr "Añadir a la cola"
+
+#, c-format
+msgid "Added %d volume keyframe to the music."
+msgid_plural "Added %d volume keyframes to the music."
+msgstr[0] "Se añadió %d fotograma clave de volumen a la música."
+msgstr[1] "Se añadieron %d fotogramas clave de volumen a la música."
+
+#, c-format
+msgid "Added %s to the export queue."
+msgstr "Se añadió %s a la cola de exportación."
+
+msgid "Additive Dissolve"
+msgstr "Disolvencia aditiva"
+
+msgid "Adjustment Layer"
+msgstr "Capa de ajuste"
+
+msgid "Alignment"
+msgstr "Alineación"
+
+msgid "All Media"
+msgstr "Todos los archivos multimedia"
+
+msgid "All Supported Projects and Timelines"
+msgstr "Todos los proyectos y líneas de tiempo compatibles"
+
+msgid "All files in a folder"
+msgstr "Todos los archivos de una carpeta"
+
+msgid "All panels are shown."
+msgstr "Se muestran todos los paneles."
+
+msgid "Amount"
+msgstr "Intensidad"
+
+msgid "An AAF property is too large."
+msgstr "Una propiedad AAF es demasiado grande."
+
+msgid "An AAF storage name is too long."
+msgstr "Un nombre de almacenamiento AAF es demasiado largo."
+
+msgid "Analysing motion"
+msgstr "Analizando el movimiento"
+
+msgid "Analysis"
+msgstr "Análisis"
+
+msgid "Anchor X"
+msgstr "Anclaje X"
+
+msgid "Anchor Y"
+msgstr "Anclaje Y"
+
+msgid "Animate In"
+msgstr "Animación de entrada"
+
+msgid "Animate Out"
+msgstr "Animación de salida"
+
+msgid "Animate the speed from the playhead for ramps"
+msgstr "Anima la velocidad desde el cabezal para las rampas"
+
+msgid "Any Label"
+msgstr "Cualquier etiqueta"
+
+msgid "Append"
+msgstr "Añadir al final"
+
+msgid "Append from Source to the End"
+msgstr "Añadir desde el origen al final"
+
+msgid "Apply Speed"
+msgstr "Aplicar velocidad"
+
+msgid "Archive"
+msgstr "Archivo comprimido"
+
+msgid "Archive AV1 (MKV)"
+msgstr "Archivo AV1 (MKV)"
+
+msgid "Archive Lossless H.264 (MKV and FLAC)"
+msgstr "Archivo H.264 sin pérdida (MKV y FLAC)"
+
+msgid "Attack"
+msgstr "Ataque"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Audio Bus"
+msgstr "Bus de audio"
+
+msgid "Audio Track"
+msgstr "Pista de audio"
+
+#, c-format
+msgid "Audio encoder: %s"
+msgstr "Codificador de audio: %s"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Automatic Ducking"
+msgstr "Atenuación automática"
+
+msgid "Background Box"
+msgstr "Recuadro de fondo"
+
+msgid "Barn Door"
+msgstr "Puerta de granero"
+
+msgid "Big Title"
+msgstr "Título grande"
+
+msgid "Bin"
+msgstr "Bandeja"
+
+#, c-format
+msgid "Bin %d"
+msgstr "Bandeja %d"
+
+msgid "Bins"
+msgstr "Bandejas"
+
+msgid "Black and White"
+msgstr "Blanco y negro"
+
+msgid "Blacks"
+msgstr "Negros"
+
+msgid "Blend Mode"
+msgstr "Modo de fusión"
+
+msgid "Blue"
+msgstr "Azul"
+
+msgid "Blue Gain"
+msgstr "Ganancia del azul"
+
+msgid "Blue Offset"
+msgstr "Desplazamiento del azul"
+
+msgid "Blur and Stylize"
+msgstr "Desenfoque y estilo"
+
+msgid "Blurriness"
+msgstr "Nivel de desenfoque"
+
+msgid "Bottom"
+msgstr "Abajo"
+
+msgid "Breaking news crawl text"
+msgstr "Texto en movimiento de última hora"
+
+msgid "Bring in the clips, music and pictures for this project."
+msgstr "Trae los clips, la música y las imágenes de este proyecto."
+
+msgid "Bring the selected audio clips to the export target"
+msgstr "Llevar los clips de audio seleccionados al objetivo de exportación"
+
+msgid "Broadcast ATSC A/85, -24 LUFS"
+msgstr "Emisión ATSC A/85, -24 LUFS"
+
+msgid "Broadcast EBU R128, -23 LUFS"
+msgstr "Emisión EBU R128, -23 LUFS"
+
+msgid "Burn into Picture"
+msgstr "Incrustar en la imagen"
+
+#, c-format
+msgid "Bus %d"
+msgstr "Bus %d"
+
+#, c-format
+msgid "Can't open %s: %s"
+msgstr "No se puede abrir %s: %s"
+
+#, c-format
+msgid "Can't read the mix from Wave: %s"
+msgstr "No se puede leer la mezcla de Wave: %s"
+
+#, c-format
+msgid "Can't save: %s"
+msgstr "No se puede guardar: %s"
+
+#, c-format
+msgid "Can't share the review: %s"
+msgstr "No se puede compartir la revisión: %s"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Cancel Export"
+msgstr "Cancelar exportación"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Caption"
+msgstr "Pie de foto"
+
+msgid "Caption Box"
+msgstr "Recuadro de los subtítulos"
+
+msgid "Caption Position"
+msgstr "Posición de los subtítulos"
+
+msgid "Caption Size"
+msgstr "Tamaño de los subtítulos"
+
+msgid "Caption Text"
+msgstr "Texto del subtítulo"
+
+msgid "Captions"
+msgstr "Pies de foto"
+
+msgid "Captions from Transcript"
+msgstr "Subtítulos de la transcripción"
+
+msgid "Captions, Chapters and Loudness"
+msgstr "Subtítulos, capítulos y sonoridad"
+
+#, c-format
+msgid "Card %s"
+msgstr "Tarjeta %s"
+
+msgid "Ceiling"
+msgstr "Función techo"
+
+msgid "Cell Size"
+msgstr "Tamaño de celda"
+
+msgid "Centre"
+msgstr "Centro"
+
+msgid "Centre on Cut"
+msgstr "Centrada en el corte"
+
+msgid "Centred Title"
+msgstr "Título centrado"
+
+#, c-format
+msgid "Change %s"
+msgstr "Cambiar %s"
+
+msgid "Change the Clip Speed"
+msgstr "Cambiar la velocidad del clip"
+
+msgid "Channel"
+msgstr "Canal"
+
+msgid "Chapter"
+msgstr "Capítulo"
+
+#, c-format
+msgid "Chapter %d"
+msgstr "Capítulo %d"
+
+msgid "Chapters"
+msgstr "Capítulos"
+
+msgid "Chapters need the movie header after the media data."
+msgstr "Los capítulos necesitan la cabecera de la película después de los datos multimedia."
+
+msgid "Choke"
+msgstr "Contraer"
+
+msgid "Choose a clip in the project panel first."
+msgstr "Elige antes un clip en el panel del proyecto."
+
+msgid "Choose a destination track."
+msgstr "Elige una pista de destino."
+
+msgid "Choose an unlocked track."
+msgstr "Elige una pista desbloqueada."
+
+msgid "Choose…"
+msgstr "Elegir…"
+
+msgid "Chroma Key"
+msgstr "Clave de croma"
+
+msgid "Clear Finished"
+msgstr "Borrar terminadas"
+
+msgid "Clear In and Out"
+msgstr "Borrar entrada y salida"
+
+msgid "Click a word to move there. Click the first and Shift click the last word of a phrase to select it."
+msgstr "Haz clic en una palabra para ir a ella. Haz clic en la primera y Mayús+clic en la última palabra de una frase para seleccionarla."
+
+msgid "Clip"
+msgstr "Clip"
+
+msgid "Clip deleted."
+msgstr "Clip eliminado."
+
+msgid "Clock Wipe"
+msgstr "Cortinilla de reloj"
+
+msgid "Close Gaps"
+msgstr "Cerrar huecos"
+
+msgid "Close Gaps on Track"
+msgstr "Cerrar huecos de la pista"
+
+msgid "Close Project"
+msgstr "Cerrar proyecto"
+
+msgid "Close Window"
+msgstr "Cerrar ventana"
+
+msgid "Close Without Saving?"
+msgstr "¿Cerrar sin guardar?"
+
+msgid "Colour"
+msgstr "Color"
+
+msgid "Colour Match"
+msgstr "Igualación de color"
+
+msgid "Colour Matte"
+msgstr "Mate de color"
+
+msgid "Colour Space"
+msgstr "Espacio de color"
+
+msgid "Colour Wheel"
+msgstr "Rueda de color"
+
+msgid "Colour Wheels"
+msgstr "Ruedas de color"
+
+msgid "Command"
+msgstr "Orden"
+
+msgid "Comment at the Playhead"
+msgstr "Comentario en el cabezal"
+
+msgid "Comments"
+msgstr "Comentarios"
+
+msgid "Composition"
+msgstr "Composición"
+
+msgid "Compressor"
+msgstr "Compresor"
+
+msgid "Constant Gain Fade"
+msgstr "Fundido de ganancia constante"
+
+msgid "Continue a Montage project or open an OTIO, EDL or FCP XML timeline"
+msgstr "Continúa un proyecto de Montage o abre una línea de tiempo OTIO, EDL o FCP XML"
+
+msgid "Contrast"
+msgstr "Contraste"
+
+msgid "Copy from a card"
+msgstr "Copiar desde una tarjeta"
+
+msgid "Couldn't decode the video."
+msgstr "No se pudo decodificar el vídeo."
+
+msgid "Couldn't position the audio."
+msgstr "No se pudo posicionar el audio."
+
+msgid "Couldn't position the video."
+msgstr "No se pudo posicionar el vídeo."
+
+msgid "Couldn't read a video frame."
+msgstr "No se pudo leer un fotograma."
+
+msgid "Couldn't read the XML document."
+msgstr "No se pudo leer el documento XML."
+
+msgid "Couldn't store the proxy file."
+msgstr "No se pudo guardar el archivo proxy."
+
+msgid "Crawl"
+msgstr "Desplazamiento"
+
+msgid "Create Captions"
+msgstr "Crear subtítulos"
+
+msgid "Create Multicamera Source"
+msgstr "Crear origen multicámara"
+
+msgid "Create Proxy"
+msgstr "Crear proxy"
+
+msgid "Create a project from video, audio and pictures"
+msgstr "Crea un proyecto con vídeo, audio e imágenes"
+
+#, c-format
+msgid "Created %d caption."
+msgid_plural "Created %d captions."
+msgstr[0] "Se creó %d subtítulo."
+msgstr[1] "Se crearon %d subtítulos."
+
+#, c-format
+msgid "Created %s with %d angles. Play and press 1 to %d to cut between cameras."
+msgstr "Se creó %s con %d ángulos. Reproduce y pulsa de 1 a %d para cortar entre cámaras."
+
+#, c-format
+msgid "Created %s. Open it from the project panel to edit inside."
+msgstr "Se creó %s. Ábrela desde el panel del proyecto para editar su contenido."
+
+msgid "Credits"
+msgstr "Créditos"
+
+msgid "Crop Bottom"
+msgstr "Recorte inferior"
+
+msgid "Crop Left"
+msgstr "Recorte izquierdo"
+
+msgid "Crop Right"
+msgstr "Recorte derecho"
+
+msgid "Crop Top"
+msgstr "Recorte superior"
+
+msgid "Crop to Hide Edges"
+msgstr "Recortar para ocultar los bordes"
+
+msgid "Cross Dissolve"
+msgstr "Disolvencia cruzada"
+
+msgid "Cross Zoom"
+msgstr "Zoom cruzado"
+
+msgid "Current"
+msgstr "Actual"
+
+msgid "Current Frame as PNG…"
+msgstr "Fotograma actual como PNG…"
+
+msgid "Curves"
+msgstr "Curvas"
+
+msgid "Custom"
+msgstr "Personalizado"
+
+msgid "Cut the selected phrase out of the timeline"
+msgstr "Cortar de la línea de tiempo la frase seleccionada"
+
+msgid "Cuts from Videos"
+msgstr "Cortes de Vídeos"
+
+msgid "Cuts to keep, as start-end pairs in seconds, from the Videos trim editor"
+msgstr "Cortes que se conservan, como pares inicio-fin en segundos, desde el editor de Vídeos"
+
+msgid "Cyan"
+msgstr "Cian"
+
+msgid "DNxHR HQX (MOV)"
+msgstr "DNxHR HQX (MOV)"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Delete Caption"
+msgstr "Eliminar subtítulo"
+
+msgid "Delete Marker"
+msgstr "Eliminar marcador"
+
+msgid "Delete caption"
+msgstr "Eliminar subtítulo"
+
+msgid "Desktop dictation"
+msgstr "Dictado del escritorio"
+
+msgid "Destination"
+msgstr "Destino"
+
+msgid "Detect Scenes"
+msgstr "Detectar escenas"
+
+msgid "Detecting scenes"
+msgstr "Detectando escenas"
+
+msgid "Dialogue"
+msgstr "Diálogo"
+
+msgid "Different Shape"
+msgstr "Forma distinta"
+
+msgid "Dip to Colour"
+msgstr "Fundido a color"
+
+msgid "Directed by\nName\n\nEdited by\nName\n\nMusic by\nName"
+msgstr "Dirigido por\nNombre\n\nMontaje de\nNombre\n\nMúsica de\nNombre"
+
+msgid "Direction"
+msgstr "Dirección"
+
+msgid "Disabled clips are skipped in playback and export"
+msgstr "Los clips desactivados se omiten al reproducir y exportar"
+
+msgid "Discard"
+msgstr "Descartar"
+
+#, c-format
+msgid "Done in %.1f s"
+msgstr "Terminada en %.1f s"
+
+msgid "Down"
+msgstr "Abajo"
+
+msgid "Drag points, click to add, right click to remove"
+msgstr "Arrastra los puntos, clic para añadir, clic derecho para quitar"
+
+msgid "Drag to tint, double click to reset"
+msgstr "Arrastra para teñir, doble clic para restablecer"
+
+msgid "Duck Music"
+msgstr "Bajar música"
+
+msgid "Ducking music under dialogue"
+msgstr "Bajando la música bajo el diálogo"
+
+msgid "Duration"
+msgstr "Duración"
+
+msgid "EDL CMX3600…"
+msgstr "EDL CMX3600…"
+
+msgid "EDL Timeline"
+msgstr "Línea de tiempo EDL"
+
+msgid "Each LUT entry needs three values."
+msgstr "Cada entrada de la LUT necesita tres valores."
+
+msgid "Each person locks the sequence they edit; saving merges the sequences changed by others."
+msgstr "Cada persona bloquea la secuencia que edita; al guardar se combinan las secuencias que cambiaron las demás."
+
+msgid "Edge Feather"
+msgstr "Calado del borde"
+
+msgid "Edge Softness"
+msgstr "Suavidad del borde"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Edit Clip in Wave"
+msgstr "Editar clip en Wave"
+
+msgid "Edit Sequence Sound in Wave"
+msgstr "Editar sonido de la secuencia en Wave"
+
+msgid "Edit Sound in Wave"
+msgstr "Editar sonido en Wave"
+
+msgid "Edit in Wave"
+msgstr "Editar en Wave"
+
+msgid "Edit video on a multitrack timeline, then export for the web, social or a master"
+msgstr "Edita vídeo en una línea de tiempo multipista y expórtalo para la web, redes sociales o un máster"
+
+msgid "Editing"
+msgstr "Edición"
+
+msgid "Effect"
+msgstr "Efecto"
+
+msgid "Effects"
+msgstr "Efectos"
+
+msgid "Effects apply from top to bottom"
+msgstr "Los efectos se aplican de arriba abajo"
+
+msgid "Embed as Track"
+msgstr "Incluir como pista"
+
+msgid "Enable"
+msgstr "Activar"
+
+msgid "Enable or Disable"
+msgstr "Activar o desactivar"
+
+msgid "Enable or Disable Clip"
+msgstr "Activar o desactivar clip"
+
+msgid "Enabled"
+msgstr "Activado"
+
+#, c-format
+msgid "Encoder: %s (software)."
+msgstr "Codificador: %s (software)."
+
+#, c-format
+msgid "Encoder: %s on the graphics card, with %s as the software fallback."
+msgstr "Codificador: %s en la tarjeta gráfica, con %s como reserva por software."
+
+#, c-format
+msgid "Encoder: %s, 10 bit, PCM audio."
+msgstr "Codificador: %s, 10 bits, audio PCM."
+
+msgid "Encoders"
+msgstr "Codificadores"
+
+msgid "End at Cut"
+msgstr "Termina en el corte"
+
+msgid "Enter a file name."
+msgstr "Escribe un nombre de archivo."
+
+msgid "Equalizer"
+msgstr "Ecualizador"
+
+msgid "Expansion"
+msgstr "Expansión"
+
+msgid "Export"
+msgstr "Exportar"
+
+msgid "Export Queue"
+msgstr "Cola de exportación"
+
+msgid "Export SRT…"
+msgstr "Exportar SRT…"
+
+msgid "Export Target"
+msgstr "Objetivo de exportación"
+
+msgid "Export WebVTT…"
+msgstr "Exportar WebVTT…"
+
+msgid "Export cancelled."
+msgstr "Exportación cancelada."
+
+msgid "Export failed"
+msgstr "Falló la exportación"
+
+msgid "Export finished"
+msgstr "Exportación terminada"
+
+#, c-format
+msgid "Export of %s failed: %s"
+msgstr "Falló la exportación de %s: %s"
+
+#, c-format
+msgid "Exported %s with %s. %s"
+msgstr "Se exportó %s con %s. %s"
+
+#, c-format
+msgid "Exported the timeline as %s."
+msgstr "Línea de tiempo exportada como %s."
+
+#, c-format
+msgid "Exporting %d%%"
+msgstr "Exportando %d%%"
+
+#, c-format
+msgid "Exporting %s, %d in queue"
+msgid_plural "Exporting %s, %d in queue"
+msgstr[0] "Exportando %s, %d en cola"
+msgstr[1] "Exportando %s, %d en cola"
+
+msgid "Exports"
+msgstr "Exportaciones"
+
+msgid "Exports you add from the Export dialog run here in the background."
+msgstr "Las exportaciones que añades desde el diálogo Exportar se ejecutan aquí en segundo plano."
+
+msgid "Export…"
+msgstr "Exportar…"
+
+msgid "Exposure"
+msgstr "Exposición"
+
+msgid "Exposure, contrast, saturation and white balance"
+msgstr "Exposición, contraste, saturación y balance de blancos"
+
+msgid "Extract"
+msgstr "Extraer"
+
+msgid "Extract In to Out"
+msgstr "Extraer de entrada a salida"
+
+msgid "FCPXML…"
+msgstr "FCPXML…"
+
+msgid "FFV1 Lossless (MKV)"
+msgstr "FFV1 sin pérdida (MKV)"
+
+#, c-format
+msgid "FFmpeg failed: %s"
+msgstr "Falló FFmpeg: %s"
+
+msgid "FLAC"
+msgstr "FLAC"
+
+msgid "Fade"
+msgstr "Desvaído"
+
+msgid "Fade In"
+msgstr "Fundido de entrada"
+
+msgid "Fade Out"
+msgstr "Fundido de salida"
+
+msgid "Fader moves during playback write keyframes"
+msgstr "Los movimientos de los faders durante la reproducción escriben fotogramas clave"
+
+msgid "Failed"
+msgstr "Con errores"
+
+msgid "Feather"
+msgstr "Difuminado"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "File Name"
+msgstr "Nombre del archivo"
+
+msgid "Fill"
+msgstr "Relleno"
+
+msgid "Fill and Crop"
+msgstr "Rellenar y recortar"
+
+msgid "Final Cut Pro XML…"
+msgstr "Final Cut Pro XML…"
+
+msgid "Finish the current export, then wait"
+msgstr "Termina la exportación actual y luego espera"
+
+msgid "Fit"
+msgstr "Ajustar"
+
+msgid "Fit Timeline"
+msgstr "Ajustar línea de tiempo"
+
+msgid "Fit with Borders"
+msgstr "Ajustar con bordes"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "Folder…"
+msgstr "Carpeta…"
+
+msgid "Font"
+msgstr "Fuente"
+
+msgid "For Dip to Colour"
+msgstr "Para Fundido a color"
+
+msgid "Format"
+msgstr "Formato"
+
+#, c-format
+msgid "Found %d scene change and cut the clip there."
+msgid_plural "Found %d scene changes and cut the clip there."
+msgstr[0] "Se encontró %d cambio de escena y se cortó ahí el clip."
+msgstr[1] "Se encontraron %d cambios de escena y se cortó ahí el clip."
+
+msgid "Frame Blending"
+msgstr "Fusión de fotogramas"
+
+msgid "Frame Fit"
+msgstr "Ajuste del fotograma"
+
+msgid "Free"
+msgstr "Libre"
+
+msgid "From Camera or Card"
+msgstr "Desde cámara o tarjeta"
+
+msgid "From Phone"
+msgstr "Desde el teléfono"
+
+msgid "From Phone (Nearby)"
+msgstr "Desde el teléfono (Nearby)"
+
+msgid "From a Camera"
+msgstr "Desde una cámara"
+
+msgid "GNU General Public License, version 3 only"
+msgstr "Licencia Pública General de GNU, solo versión 3"
+
+#, c-format
+msgid "GStreamer is missing %s."
+msgstr "A GStreamer le falta %s."
+
+msgid "GStreamer is missing uridecodebin."
+msgstr "A GStreamer le falta uridecodebin."
+
+msgid "Gain"
+msgstr "Ganancia"
+
+msgid "Gaussian Blur"
+msgstr "Desenfoque gaussiano"
+
+msgid "Generate Proxies"
+msgstr "Generar proxies"
+
+msgid "Glow"
+msgstr "Resplandor"
+
+msgid "Go to Comment"
+msgstr "Ir al comentario"
+
+msgid "Go to caption"
+msgstr "Ir al subtítulo"
+
+msgid "Grade the selected clip to look like the reference"
+msgstr "Etalonar el clip seleccionado para que se parezca a la referencia"
+
+msgid "Green"
+msgstr "Verde"
+
+msgid "Green Gain"
+msgstr "Ganancia del verde"
+
+msgid "Green Offset"
+msgstr "Desplazamiento del verde"
+
+msgid "HDR sequences export as 10 bit PQ or HLG"
+msgstr "Las secuencias HDR se exportan a 10 bits en PQ o HLG"
+
+msgid "Hardware Encoding"
+msgstr "Codificación por hardware"
+
+msgid "Height"
+msgstr "Altura"
+
+msgid "Hide Comparison"
+msgstr "Ocultar comparación"
+
+msgid "High"
+msgstr "Alta"
+
+msgid "High Cut"
+msgstr "Corte de agudos"
+
+msgid "High Frequency"
+msgstr "Alta frecuencia"
+
+msgid "Higher is better and larger"
+msgstr "Más alto es mejor y ocupa más"
+
+msgid "Highlights"
+msgstr "Resaltados"
+
+msgid "Histogram"
+msgstr "Histograma"
+
+msgid "Horizontal Position"
+msgstr "Posición horizontal"
+
+msgid "How the picture fills the sequence frame"
+msgstr "Cómo llena la imagen el fotograma de la secuencia"
+
+msgid "Hue vs Hue"
+msgstr "Tono frente a tono"
+
+msgid "Hue vs Saturation"
+msgstr "Tono frente a saturación"
+
+msgid "Image Sequence"
+msgstr "Secuencia de imágenes"
+
+msgid "Import"
+msgstr "Importar"
+
+msgid "Import Folder"
+msgstr "Importar carpeta"
+
+msgid "Import Media"
+msgstr "Importar archivos multimedia"
+
+msgid "Import Replies…"
+msgstr "Importar respuestas…"
+
+msgid "Import Review Comments"
+msgstr "Importar comentarios de revisión"
+
+msgid "Import SRT or WebVTT…"
+msgstr "Importar SRT o WebVTT…"
+
+msgid "Import Subtitles"
+msgstr "Importar subtítulos"
+
+msgid "Import Timeline"
+msgstr "Importar línea de tiempo"
+
+#, c-format
+msgid "Imported %d caption."
+msgid_plural "Imported %d captions."
+msgstr[0] "Se importó %d subtítulo."
+msgstr[1] "Se importaron %d subtítulos."
+
+#, c-format
+msgid "Imported %d comment or reply."
+msgid_plural "Imported %d comments or replies."
+msgstr[0] "Se importó %d comentario o respuesta."
+msgstr[1] "Se importaron %d comentarios o respuestas."
+
+#, c-format
+msgid "Imported %d file."
+msgid_plural "Imported %d files."
+msgstr[0] "Se importó %d archivo."
+msgstr[1] "Se importaron %d archivos."
+
+#, c-format
+msgid "Imported %s as a new sequence."
+msgstr "Se importó %s como secuencia nueva."
+
+msgid "Imported Kdenlive or Shotcut Project"
+msgstr "Proyecto importado de Kdenlive o Shotcut"
+
+msgid "Imported Project"
+msgstr "Proyecto importado"
+
+msgid "Imported Sequence"
+msgstr "Secuencia importada"
+
+msgid "Imported Timeline"
+msgstr "Línea de tiempo importada"
+
+msgid "In"
+msgstr "Entrada"
+
+#, c-format
+msgid "In %s"
+msgstr "En %s"
+
+msgid "In to Out"
+msgstr "De entrada a salida"
+
+msgid "Incoming"
+msgstr "Entrante"
+
+msgid "Input Colour"
+msgstr "Color de entrada"
+
+msgid "Insert"
+msgstr "Insertar"
+
+msgid "Insert from Source"
+msgstr "Insertar desde el origen"
+
+msgid "Insert from Source at the Playhead"
+msgstr "Insertar desde el origen en el cabezal"
+
+msgid "Insert into the Timeline at the Playhead"
+msgstr "Insertar en la línea de tiempo en el cabezal"
+
+msgid "Inspector"
+msgstr "Inspector"
+
+msgid "Installed Filters"
+msgstr "Filtros instalados"
+
+msgid "Intensity"
+msgstr "Intensidad"
+
+#, c-format
+msgid "Invalid subtitle time: %s"
+msgstr "Tiempo de subtítulo no válido: %s"
+
+msgid "Invert"
+msgstr "Invertir"
+
+msgid "Inverted"
+msgstr "Invertido"
+
+msgid "Iris"
+msgstr "Iris"
+
+msgid "Keep these settings in the preset list"
+msgstr "Conservar estos ajustes en la lista de preajustes"
+
+msgid "Key Colour"
+msgstr "Color de la clave"
+
+msgid "Keyboard Shortcuts"
+msgstr "Atajos de teclado"
+
+msgid "Keyframe"
+msgstr "Fotograma clave"
+
+msgid "Keyframe Compositions"
+msgstr "Composiciones de Keyframe"
+
+msgid "Keyframe Composition…"
+msgstr "Composición de Keyframe…"
+
+msgid "Keying"
+msgstr "Incrustación"
+
+msgid "Kilobits per second, 0 uses the quality setting"
+msgstr "Kilobits por segundo, 0 usa el ajuste de calidad"
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "Knee"
+msgstr "Codo"
+
+msgid "LUT"
+msgstr "LUT"
+
+msgid "LUT File"
+msgstr "Archivo LUT"
+
+msgid "LUT Files"
+msgstr "Archivos LUT"
+
+msgid "Label"
+msgstr "Etiqueta"
+
+msgid "Labels"
+msgstr "Etiquetas"
+
+msgid "Left"
+msgstr "Izquierda"
+
+msgid "Level"
+msgstr "Nivel"
+
+msgid "Lift"
+msgstr "Extraer sin cerrar"
+
+msgid "Lift In to Out"
+msgstr "Quitar de entrada a salida"
+
+msgid "Limiter"
+msgstr "Limitador"
+
+msgid "Link"
+msgstr "Enlace"
+
+msgid "Linked Composition"
+msgstr "Composición vinculada"
+
+msgid "Linked Selection"
+msgstr "Selección vinculada"
+
+msgid "Linked selection off"
+msgstr "Selección vinculada desactivada"
+
+msgid "Linked selection on"
+msgstr "Selección vinculada activada"
+
+msgid "Load a .cube or .3dl file"
+msgstr "Cargar un archivo .cube o .3dl"
+
+msgid "Lock"
+msgstr "Bloquear"
+
+#, c-format
+msgid "Locked by %s"
+msgstr "Bloqueada por %s"
+
+msgid "Locked by you"
+msgstr "Bloqueada por ti"
+
+msgid "Look"
+msgstr "Look"
+
+msgid "Loudness"
+msgstr "Sonoridad"
+
+msgid "Loudness Target"
+msgstr "Sonoridad objetivo"
+
+msgid "Low"
+msgstr "Baja"
+
+msgid "Low Cut"
+msgstr "Corte de graves"
+
+msgid "Low Frequency"
+msgstr "Baja frecuencia"
+
+msgid "Lower Third"
+msgstr "Rótulo inferior"
+
+msgid "Lower Thirds"
+msgstr "Rótulos inferiores"
+
+msgid "Lower music clips while dialogue plays"
+msgstr "Baja los clips de música mientras suena el diálogo"
+
+msgid "Lower thirds, titles and credits with editable fields"
+msgstr "Rótulos, títulos y créditos con campos editables"
+
+msgid "Luma Key"
+msgstr "Clave de luminancia"
+
+msgid "Luma vs Saturation"
+msgstr "Luminancia frente a saturación"
+
+msgid "MP3 for Podcasts"
+msgstr "MP3 para pódcast"
+
+msgid "Make Review Package…"
+msgstr "Crear paquete de revisión…"
+
+msgid "Make a review package first."
+msgstr "Crea antes un paquete de revisión."
+
+msgid "Makeup"
+msgstr "Compensación"
+
+#, c-format
+msgid "Making %d proxy in the background."
+msgid_plural "Making %d proxies in the background."
+msgstr[0] "Creando %d proxy en segundo plano."
+msgstr[1] "Creando %d proxies en segundo plano."
+
+msgid "Making proxy"
+msgstr "Creando proxy"
+
+msgid "Mark In"
+msgstr "Marcar entrada"
+
+msgid "Mark Out"
+msgstr "Marcar salida"
+
+msgid "Mark an in and out point first."
+msgstr "Marca antes un punto de entrada y otro de salida."
+
+msgid "Mark the Source In Point"
+msgstr "Marcar el punto de entrada del origen"
+
+msgid "Mark the Source Out Point"
+msgstr "Marcar el punto de salida del origen"
+
+msgid "Marker"
+msgstr "Marcador"
+
+#, c-format
+msgid "Marker %d"
+msgstr "Marcador %d"
+
+msgid "Marker Kind"
+msgstr "Tipo de marcador"
+
+msgid "Markers"
+msgstr "Marcadores"
+
+msgid "Markers and Chapters"
+msgstr "Marcadores y capítulos"
+
+msgid "Markers and Comments"
+msgstr "Marcadores y comentarios"
+
+msgid "Mask"
+msgstr "Máscara"
+
+msgid "Mask Opacity"
+msgstr "Opacidad de la máscara"
+
+msgid "Masks and Motion"
+msgstr "Máscaras y movimiento"
+
+msgid "Master"
+msgstr "Máster"
+
+msgid "Match Clip Loudness"
+msgstr "Igualar sonoridad del clip"
+
+msgid "Match Colour"
+msgstr "Igualar color"
+
+msgid "Match Colour to Reference"
+msgstr "Igualar color con la referencia"
+
+msgid "Match Selected Clip"
+msgstr "Igualar clip seleccionado"
+
+msgid "Match Sequence (H.264)"
+msgstr "Igual que la secuencia (H.264)"
+
+msgid "Match Sequence to Media"
+msgstr "Ajustar la secuencia al material"
+
+#, c-format
+msgid "Matched %d clip to %.0f LUFS."
+msgid_plural "Matched %d clips to %.0f LUFS."
+msgstr[0] "%d clip igualado a %.0f LUFS."
+msgstr[1] "%d clips igualados a %.0f LUFS."
+
+#, c-format
+msgid "Matched %s to %s."
+msgstr "%s igualado con %s."
+
+msgid "Matte Colour"
+msgstr "Color del mate"
+
+msgid "Maximum File Size"
+msgstr "Tamaño máximo del archivo"
+
+msgid "Measure the mix and match a loudness target"
+msgstr "Medir la mezcla e igualarla a una sonoridad"
+
+msgid "Measured"
+msgstr "Medida"
+
+#, c-format
+msgid "Measured %.1f LUFS, applied %+.1f dB"
+msgstr "Medidos %.1f LUFS, aplicados %+.1f dB"
+
+msgid "Media"
+msgstr "Multimedia"
+
+msgid "Media…"
+msgstr "Archivos multimedia…"
+
+msgid "Megabytes, 0 for no limit"
+msgstr "Megabytes, 0 para no tener límite"
+
+#, c-format
+msgid "Merged %d change made by others."
+msgid_plural "Merged %d changes made by others."
+msgstr[0] "Se combinó %d cambio de otras personas."
+msgstr[1] "Se combinaron %d cambios de otras personas."
+
+msgid "Metadata"
+msgstr "Metadatos"
+
+msgid "Mid"
+msgstr "Medios"
+
+msgid "Mid Frequency"
+msgstr "Frecuencia media"
+
+msgid "Mid Width"
+msgstr "Anchura de medios"
+
+msgid "Middle"
+msgstr "En medio"
+
+msgid "Midtones"
+msgstr "Medios tonos"
+
+msgid "Missing Media"
+msgstr "Falta el archivo multimedia"
+
+msgid "Missing Sequence"
+msgstr "Falta la secuencia"
+
+msgid "Mix from Wave"
+msgstr "Mezcla de Wave"
+
+msgid "Mix neighbouring frames for smooth slow motion"
+msgstr "Mezcla los fotogramas vecinos para una cámara lenta fluida"
+
+msgid "Mix the sequence in Wave and bring it back"
+msgstr "Mezclar la secuencia en Wave y traerla de vuelta"
+
+msgid "Mixer"
+msgstr "Mezclador"
+
+msgid "Mode"
+msgstr "Modo"
+
+#, c-format
+msgid "Momentary %.1f, short term %.1f, integrated %.1f LUFS"
+msgstr "Momentánea %.1f, corto plazo %.1f, integrada %.1f LUFS"
+
+msgid "Montage"
+msgstr "Montage"
+
+msgid "Montage Projects"
+msgstr "Proyectos de Montage"
+
+msgid "Montage can move once the export queue is finished"
+msgstr "Montage se puede mover cuando termine la cola de exportación"
+
+msgid "Montage can move once the voiceover recording is stopped"
+msgstr "Montage se puede mover cuando se detenga la grabación de voz"
+
+msgid "More Formats"
+msgstr "Más formatos"
+
+msgid "Mosaic"
+msgstr "Mosaico"
+
+msgid "Motion"
+msgstr "Movimiento"
+
+msgid "Move"
+msgstr "Mover"
+
+msgid "Move Down"
+msgstr "Bajar"
+
+msgid "Move Up"
+msgstr "Subir"
+
+msgid "Move into Sync"
+msgstr "Mover a sincronía"
+
+msgid "Move the following clips when the length changes"
+msgstr "Mueve los clips que siguen cuando cambia la duración"
+
+msgid "Move the playhead over the multicamera clip first."
+msgstr "Mueve antes el cabezal sobre el clip multicámara."
+
+msgid "Move to Bin"
+msgstr "Mover a la bandeja"
+
+msgid "Multicamera"
+msgstr "Multicámara"
+
+#, c-format
+msgid "Multicamera %d"
+msgstr "Multicámara %d"
+
+#, c-format
+msgid "Multicamera, %d angles"
+msgstr "Multicámara, %d ángulos"
+
+msgid "Music"
+msgstr "Música"
+
+msgid "Music clips duck under dialogue"
+msgstr "Los clips de música bajan cuando hay diálogo"
+
+msgid "Mute"
+msgstr "Silenciar"
+
+msgid "My Presets"
+msgstr "Mis preajustes"
+
+msgid "My Templates"
+msgstr "Mis plantillas"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Name Surname"
+msgstr "Nombre Apellido"
+
+msgid "Nest"
+msgstr "Anidar"
+
+msgid "Nested"
+msgstr "Anidada"
+
+#, c-format
+msgid "Nested Sequence %d"
+msgstr "Secuencia anidada %d"
+
+msgid "New Bin"
+msgstr "Bandeja nueva"
+
+msgid "New Project"
+msgstr "Proyecto nuevo"
+
+msgid "New Sequence"
+msgstr "Secuencia nueva"
+
+msgid "New Sequence…"
+msgstr "Nueva secuencia…"
+
+msgid "New Window"
+msgstr "Ventana nueva"
+
+msgid "New caption"
+msgstr "Subtítulo nuevo"
+
+#, c-format
+msgid "New project with a %dx%d sequence at %.3g frames per second."
+msgstr "Proyecto nuevo con una secuencia de %dx%d a %.3g fotogramas por segundo."
+
+msgid "News Crawl"
+msgstr "Noticias en movimiento"
+
+msgid "Next Edit"
+msgstr "Corte siguiente"
+
+msgid "Next Frame"
+msgstr "Fotograma siguiente"
+
+msgid "Next keyframe"
+msgstr "Fotograma clave siguiente"
+
+#, c-format
+msgid "No %s audio encoder is installed."
+msgstr "No hay ningún codificador de audio %s instalado."
+
+#, c-format
+msgid "No %s encoder is installed."
+msgstr "No hay ningún codificador %s instalado."
+
+#, c-format
+msgid "No %s encoder is installed. Install the GStreamer plugins for it or choose WebM or AV1."
+msgstr "No hay ningún codificador %s instalado. Instala los complementos de GStreamer necesarios o elige WebM o AV1."
+
+msgid "No Exports"
+msgstr "Sin exportaciones"
+
+msgid "No Media"
+msgstr "No hay multimedia"
+
+msgid "No Results"
+msgstr "Sin resultados"
+
+msgid "No Role"
+msgstr "Sin función"
+
+msgid "No Video Clip Selected"
+msgstr "Ningún clip de vídeo seleccionado"
+
+#, c-format
+msgid "No audio editor is installed. The file is in %s."
+msgstr "No hay ningún editor de audio instalado. El archivo está en %s."
+
+msgid "No audio effects on this clip."
+msgstr "Este clip no tiene efectos de audio."
+
+msgid "No camera card or phone storage is mounted. Connect it and try again."
+msgstr "No hay ninguna tarjeta ni almacenamiento de teléfono montado. Conéctalo e inténtalo de nuevo."
+
+msgid "No captions yet. Transcribe a clip or import a subtitle file."
+msgstr "Aún no hay subtítulos. Transcribe un clip o importa un archivo de subtítulos."
+
+msgid "No effects on this channel."
+msgstr "Este canal no tiene efectos."
+
+msgid "No effects on this clip."
+msgstr "Este clip no tiene efectos."
+
+#, c-format
+msgid "No encoder for %s is installed. Install the GStreamer plugin for it or choose a free format such as WebM."
+msgstr "No hay ningún codificador para %s instalado. Instala el complemento de GStreamer necesario o elige un formato libre como WebM."
+
+#, c-format
+msgid "No media files found in %s."
+msgstr "No se encontraron archivos multimedia en %s."
+
+#, c-format
+msgid "No media has the %s label."
+msgstr "Ningún archivo tiene la etiqueta %s."
+
+msgid "No media matches the search."
+msgstr "Ningún archivo coincide con la búsqueda."
+
+#, c-format
+msgid "No microphone is available: %s"
+msgstr "No hay ningún micrófono disponible: %s"
+
+msgid "No speech recognition is available. Turn on dictation in Settings, Keyboard, or set a transcription command in Montage settings."
+msgstr "No hay reconocimiento de voz disponible. Activa el dictado en Configuración, Teclado, o define una orden de transcripción en los ajustes de Montage."
+
+msgid "No videos, songs or pictures have been received from your phone yet. Send them with the share button on the phone."
+msgstr "Aún no se han recibido vídeos, canciones ni imágenes del teléfono. Envíalos con el botón de compartir del teléfono."
+
+msgid "Noise Gate"
+msgstr "Puerta de ruido"
+
+msgid "Noise Profile"
+msgstr "Perfil de ruido"
+
+msgid "Noise Reduction"
+msgstr "Reducción de ruido"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "None chosen"
+msgstr "Ninguno elegido"
+
+msgid "Normalize Clips"
+msgstr "Normalizar clips"
+
+msgid "Normalize Loudness"
+msgstr "Normalizar sonoridad"
+
+msgid "Not created"
+msgstr "Sin crear"
+
+msgid "Notes"
+msgstr "Notas"
+
+msgid "Nothing Selected"
+msgstr "Nada seleccionado"
+
+msgid "Off"
+msgstr "Desactivado"
+
+msgid "Offline"
+msgstr "Sin conexión"
+
+msgid "Offset"
+msgstr "Desplazamiento"
+
+msgid "Opacity"
+msgstr "Opacidad"
+
+msgid "Opacity and Blending"
+msgstr "Opacidad y fusión"
+
+#, c-format
+msgid "Open %s in the timeline"
+msgstr "Abrir %s en la línea de tiempo"
+
+msgid "Open Project"
+msgstr "Abrir proyecto"
+
+msgid "Open in Keyframe"
+msgstr "Abrir en Keyframe"
+
+msgid "Open media in the simple editor"
+msgstr "Abre los archivos en el editor sencillo"
+
+msgid "Open the Info.fcpxml file inside the bundle."
+msgstr "Abre el archivo Info.fcpxml dentro del paquete."
+
+msgid "OpenEXR Sequence (half float, linear)"
+msgstr "Secuencia OpenEXR (half float, lineal)"
+
+msgid "OpenTimelineIO Bundle (OTIOZ)…"
+msgstr "Paquete OpenTimelineIO (OTIOZ)…"
+
+msgid "OpenTimelineIO…"
+msgstr "OpenTimelineIO…"
+
+#, c-format
+msgid "Opened %s."
+msgstr "Se abrió %s."
+
+#, c-format
+msgid "Opened %s. %d media file is offline."
+msgid_plural "Opened %s. %d media files are offline."
+msgstr[0] "Se abrió %s. %d archivo multimedia no está disponible."
+msgstr[1] "Se abrió %s. %d archivos multimedia no están disponibles."
+
+#, c-format
+msgid "Opened in %s. Save there and the clip updates here."
+msgstr "Abierto en %s. Guarda allí y el clip se actualiza aquí."
+
+msgid "Opened in Wave. Save there and the clip updates here."
+msgstr "Abierto en Wave. Guarda allí y el clip se actualiza aquí."
+
+#, c-format
+msgid "Opened the sound of %s in Wave. Send it back from Wave and the mix appears here."
+msgstr "Se abrió el sonido de %s en Wave. Devuélvelo desde Wave y la mezcla aparece aquí."
+
+msgid "Opened with the cuts made in Videos. Use the panels for more."
+msgstr "Abierto con los cortes hechos en Vídeos. Usa los paneles para hacer más."
+
+msgid "Open…"
+msgstr "Abrir…"
+
+msgid "Opus"
+msgstr "Opus"
+
+msgid "Orange"
+msgstr "Naranja"
+
+msgid "Order"
+msgstr "Orden"
+
+msgid "Organise"
+msgstr "Organizar"
+
+msgid "Original Size"
+msgstr "Tamaño original"
+
+msgid "Out"
+msgstr "Salida"
+
+#, c-format
+msgid "Out %s"
+msgstr "Salida %s"
+
+msgid "Outgoing"
+msgstr "Saliente"
+
+msgid "Outline"
+msgstr "Esquema"
+
+msgid "Outline Colour"
+msgstr "Color del contorno"
+
+msgid "Outlined Title with Subtitle"
+msgstr "Título con contorno y subtítulo"
+
+msgid "Output"
+msgstr "Salida"
+
+msgid "Override what the file reports"
+msgstr "Sustituir lo que indica el archivo"
+
+msgid "Overwrite"
+msgstr "Sobrescribir"
+
+msgid "Overwrite from Source"
+msgstr "Sobrescribir desde el origen"
+
+msgid "Overwrite from Source at the Playhead"
+msgstr "Sobrescribir desde el origen en el cabezal"
+
+msgid "Overwrite the Timeline at the Playhead"
+msgstr "Sobrescribir la línea de tiempo en el cabezal"
+
+msgid "PNG Image"
+msgstr "Imagen PNG"
+
+msgid "PNG Sequence 16 bit"
+msgstr "Secuencia PNG de 16 bits"
+
+msgid "Pan"
+msgstr "Panorama"
+
+msgid "Pause Queue"
+msgstr "Pausar la cola"
+
+msgid "Paused"
+msgstr "En pausa"
+
+msgid "Percent of normal speed"
+msgstr "Porcentaje de la velocidad normal"
+
+msgid "Pick a shot to match the others to"
+msgstr "Elige un plano con el que igualar los demás"
+
+msgid "Pick an angle, or press its number key while the Program monitor shows the angles, to cut at the playhead."
+msgstr "Elige un ángulo, o pulsa su número mientras el monitor Programa muestra los ángulos, para cortar en el cabezal."
+
+msgid "Picture"
+msgstr "Imagen"
+
+msgid "Pink"
+msgstr "Rosa"
+
+msgid "Pixels"
+msgstr "Píxeles"
+
+msgid "Pixels, 0 keeps the sequence size"
+msgstr "Píxeles, 0 conserva el tamaño de la secuencia"
+
+msgid "Place the playhead over a clip to split it."
+msgstr "Coloca el cabezal sobre un clip para dividirlo."
+
+msgid "Play or Pause"
+msgstr "Reproducir o pausar"
+
+msgid "Play the sequence to measure its loudness"
+msgstr "Reproduce la secuencia para medir su sonoridad"
+
+msgid "Playback"
+msgstr "Reproducción"
+
+#, c-format
+msgid "Playing at %gx"
+msgstr "Reproduciendo a %gx"
+
+msgid "Playing proxies where available. Export always uses the originals."
+msgstr "Se reproducen los proxies cuando los hay. La exportación usa siempre los originales."
+
+msgid "Playing the original media."
+msgstr "Se reproducen los archivos originales."
+
+msgid "Podcast, -16 LUFS"
+msgstr "Pódcast, -16 LUFS"
+
+msgid "Portrait 4:5 for Feeds"
+msgstr "Retrato 4:5 para feeds"
+
+msgid "Position"
+msgstr "Posición"
+
+msgid "Position X"
+msgstr "Posición X"
+
+msgid "Position Y"
+msgstr "Posición Y"
+
+msgid "Premiere Project"
+msgstr "Proyecto de Premiere"
+
+msgid "Preparing the clip for Wave"
+msgstr "Preparando el clip para Wave"
+
+msgid "Preset"
+msgstr "Preajuste"
+
+msgid "Preset saved."
+msgstr "Preajuste guardado."
+
+msgid "Previous Edit"
+msgstr "Corte anterior"
+
+msgid "Previous Frame"
+msgstr "Fotograma anterior"
+
+msgid "Previous keyframe"
+msgstr "Fotograma clave anterior"
+
+msgid "Primary Correction"
+msgstr "Corrección primaria"
+
+msgid "Print Storyboard…"
+msgstr "Imprimir guion gráfico…"
+
+msgid "ProRes 422 HQ (MOV)"
+msgstr "ProRes 422 HQ (MOV)"
+
+msgid "ProRes 4444 with Alpha (MOV)"
+msgstr "ProRes 4444 con alfa (MOV)"
+
+msgid "ProRes, DNxHR and FFV1 masters need the GStreamer libav plugins or the ffmpeg program."
+msgstr "Los másteres ProRes, DNxHR y FFV1 necesitan los complementos libav de GStreamer o el programa ffmpeg."
+
+msgid "Program"
+msgstr "Programa"
+
+msgid "Project"
+msgstr "Proyecto"
+
+msgid "Project Panel"
+msgstr "Panel del proyecto"
+
+msgid "Properties"
+msgstr "Propiedades"
+
+msgid "Proxy"
+msgstr "Proxy"
+
+#, c-format
+msgid "Proxy failed: %s"
+msgstr "Falló el proxy: %s"
+
+msgid "Proxy generation stopped."
+msgstr "Se detuvo la creación de proxies."
+
+#, c-format
+msgid "Proxy ready for %s"
+msgstr "Proxy listo para %s"
+
+msgid "Push"
+msgstr "Push"
+
+msgid "Quality"
+msgstr "Calidad"
+
+msgid "Queue"
+msgstr "Cola"
+
+msgid "Quick Edit"
+msgstr "Edición rápida"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "RGB Parade"
+msgstr "Desfile RGB"
+
+msgid "Radius"
+msgstr "Radio"
+
+msgid "Ramp Speed at Playhead"
+msgstr "Rampa de velocidad en el cabezal"
+
+msgid "Range"
+msgstr "Intervalo"
+
+msgid "Range and Size"
+msgstr "Intervalo y tamaño"
+
+msgid "Rating"
+msgstr "Valoración"
+
+msgid "Ratio"
+msgstr "Relación"
+
+msgid "Razor"
+msgstr "Cuchilla"
+
+#, c-format
+msgid "Reading %s (%d of %d)"
+msgstr "Leyendo %s (%d de %d)"
+
+msgid "Ready, used for smooth editing"
+msgstr "Listo, se usa para editar con fluidez"
+
+msgid "Rec.2020 HDR HLG"
+msgstr "Rec.2020 HDR HLG"
+
+msgid "Rec.2020 HDR PQ"
+msgstr "Rec.2020 HDR PQ"
+
+msgid "Rec.709 SDR"
+msgstr "Rec.709 SDR"
+
+msgid "Record Voiceover"
+msgstr "Grabar voz en off"
+
+msgid "Record from the microphone at the playhead"
+msgstr "Grabar del micrófono en el cabezal"
+
+#, c-format
+msgid "Recorded %s of voiceover."
+msgstr "Se grabaron %s de voz en off."
+
+msgid "Recording"
+msgstr "Grabando"
+
+#, c-format
+msgid "Recording starts after the countdown at %s."
+msgstr "La grabación empieza tras la cuenta atrás en %s."
+
+msgid "Recovered the unsaved project. Save it to keep the changes."
+msgstr "Se recuperó el proyecto sin guardar. Guárdalo para conservar los cambios."
+
+msgid "Red"
+msgstr "Rojo"
+
+msgid "Red Gain"
+msgstr "Ganancia del rojo"
+
+msgid "Red Offset"
+msgstr "Desplazamiento del rojo"
+
+msgid "Redo"
+msgstr "Rehacer"
+
+msgid "Reduction"
+msgstr "Reducción"
+
+msgid "Reference"
+msgstr "Referencia"
+
+msgid "Release"
+msgstr "Liberación"
+
+msgid "Relink to Wave Edit"
+msgstr "Volver a vincular con la edición de Wave"
+
+msgid "Remove Effect"
+msgstr "Quitar efecto"
+
+msgid "Remove Selected Words"
+msgstr "Quitar palabras seleccionadas"
+
+msgid "Remove Track"
+msgstr "Quitar pista"
+
+msgid "Remove Transition"
+msgstr "Quitar transición"
+
+msgid "Remove Words"
+msgstr "Quitar palabras"
+
+msgid "Remove done, failed and cancelled exports from the list"
+msgstr "Quitar de la lista las exportaciones terminadas, fallidas y canceladas"
+
+#, c-format
+msgid "Removed \"%s\" from the timeline."
+msgstr "Se quitó \"%s\" de la línea de tiempo."
+
+msgid "Rename"
+msgstr "Cambiar nombre"
+
+msgid "Rename Marker"
+msgstr "Cambiar nombre del marcador"
+
+#, c-format
+msgid "Rendering the review copy into %s. Send the folder or share it with an online account."
+msgstr "Renderizando la copia de revisión en %s. Envía la carpeta o compártela con una cuenta en línea."
+
+msgid "Reorder Effects"
+msgstr "Reordenar efectos"
+
+msgid "Reply"
+msgstr "Responder"
+
+msgid "Resolve Comment"
+msgstr "Resolver comentario"
+
+msgid "Resolved"
+msgstr "Resuelto"
+
+#, c-format
+msgid "Restore %s from %s"
+msgstr "Restaurar %s de %s"
+
+msgid "Reverse"
+msgstr "Invertir"
+
+msgid "Review"
+msgstr "Revisión"
+
+msgid "Review Comments"
+msgstr "Comentarios de revisión"
+
+msgid "Review Package"
+msgstr "Paquete de revisión"
+
+msgid "Review Package…"
+msgstr "Paquete de revisión…"
+
+#, c-format
+msgid "Review link copied: %s"
+msgstr "Enlace de la revisión copiado: %s"
+
+msgid "Right"
+msgstr "Derecha"
+
+msgid "Ripple"
+msgstr "Ripple"
+
+msgid "Ripple Delete"
+msgstr "Eliminar con ripple"
+
+msgid "Ripple Later Clips"
+msgstr "Desplazar los clips siguientes"
+
+msgid "Ripple Trim"
+msgstr "Recorte con ripple"
+
+msgid "Role"
+msgstr "Función"
+
+msgid "Role for automatic ducking"
+msgstr "Función para la atenuación automática"
+
+msgid "Roll"
+msgstr "Roll"
+
+msgid "Rolling Credits"
+msgstr "Créditos en movimiento"
+
+msgid "Rolling Edit"
+msgstr "Edición con roll"
+
+msgid "Rotation"
+msgstr "Rotación"
+
+msgid "Route"
+msgstr "Salida"
+
+msgid "SRT File Next to Video"
+msgstr "Archivo SRT junto al vídeo"
+
+msgid "Saturation"
+msgstr "Saturación"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Save As…"
+msgstr "Guardar como…"
+
+msgid "Save Changes?"
+msgstr "¿Guardar los cambios?"
+
+msgid "Save Project"
+msgstr "Guardar proyecto"
+
+msgid "Save as Preset"
+msgstr "Guardar como preajuste"
+
+msgid "Save as Template"
+msgstr "Guardar como plantilla"
+
+msgid "Save the project in a shared folder. Each person then locks the sequence they edit, and saving merges the sequences changed by others."
+msgstr "Guarda el proyecto en una carpeta compartida. Cada persona bloquea la secuencia que edita y al guardar se combinan las secuencias que cambiaron las demás."
+
+#, c-format
+msgid "Saved %d captions."
+msgstr "Se guardaron %d subtítulos."
+
+#, c-format
+msgid "Saved %s."
+msgstr "Se guardó %s."
+
+#, c-format
+msgid "Saved the frame as %s."
+msgstr "Fotograma guardado como %s."
+
+msgid "Scale"
+msgstr "Escala"
+
+msgid "Scene Cuts"
+msgstr "Cortes de escena"
+
+msgid "Scope"
+msgstr "Monitor de señal"
+
+msgid "Scopes"
+msgstr "Monitores de señal"
+
+msgid "Search Media (Ctrl+F)"
+msgstr "Buscar archivos multimedia (Ctrl+F)"
+
+msgid "Seconds"
+msgstr "Segundos"
+
+msgid "Select a clip first."
+msgstr "Selecciona antes un clip."
+
+msgid "Select a clip on the timeline to change its motion, colour, audio and effects."
+msgstr "Selecciona un clip en la línea de tiempo para cambiar su movimiento, color, audio y efectos."
+
+msgid "Select a clip on the timeline to see its transcript."
+msgstr "Selecciona un clip en la línea de tiempo para ver su transcripción."
+
+msgid "Select a clip with sound to transcribe."
+msgstr "Selecciona un clip con sonido para transcribirlo."
+
+msgid "Select a video clip or an adjustment layer on the timeline to grade it."
+msgstr "Selecciona un clip de vídeo o una capa de ajuste en la línea de tiempo para etalonarlo."
+
+msgid "Select a video or audio clip first."
+msgstr "Selecciona antes un clip de vídeo o audio."
+
+msgid "Select an audio clip to edit in Wave."
+msgstr "Selecciona un clip de audio para editarlo en Wave."
+
+msgid "Select at least two clips that were recorded at the same time."
+msgstr "Selecciona al menos dos clips grabados al mismo tiempo."
+
+msgid "Select clips from at least two cameras on the timeline."
+msgstr "Selecciona en la línea de tiempo clips de al menos dos cámaras."
+
+msgid "Select clips to nest."
+msgstr "Selecciona los clips que quieras anidar."
+
+msgid "Select the clip to match."
+msgstr "Selecciona el clip que quieras igualar."
+
+msgid "Select words in the transcript first."
+msgstr "Selecciona antes palabras en la transcripción."
+
+msgid "Selection"
+msgstr "Selección"
+
+msgid "Send the cut with its comments to a reviewer, then bring their replies back."
+msgstr "Envía el montaje con sus comentarios a quien lo revisa y luego trae sus respuestas."
+
+msgid "Sensitivity"
+msgstr "Sensibilidad"
+
+msgid "Sequence"
+msgstr "Secuencia"
+
+#, c-format
+msgid "Sequence %d"
+msgstr "Secuencia %d"
+
+msgid "Sequence 1"
+msgstr "Secuencia 1"
+
+msgid "Sequence Colour"
+msgstr "Color de la secuencia"
+
+msgid "Sequences"
+msgstr "Secuencias"
+
+msgid "Set a reference frame in the Colour workspace first."
+msgstr "Define antes un fotograma de referencia en el espacio Color."
+
+msgid "Set the role of clips or tracks to Dialogue and Music first."
+msgstr "Define antes la función de los clips o las pistas como Diálogo y Música."
+
+msgid "Set the speed in the Speed group of the inspector."
+msgstr "Define la velocidad en el grupo Velocidad del inspector."
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Shadow Blur"
+msgstr "Desenfoque de la sombra"
+
+msgid "Shadows"
+msgstr "Sombras"
+
+msgid "Shape"
+msgstr "Forma"
+
+msgid "Share Link"
+msgstr "Enlace para compartir"
+
+msgid "Shared Project"
+msgstr "Proyecto compartido"
+
+msgid "Sharpen"
+msgstr "Enfocar"
+
+msgid "Shortcuts"
+msgstr "Atajos"
+
+msgid "Show All Media"
+msgstr "Mostrar todos los archivos"
+
+msgid "Show Matte"
+msgstr "Mostrar mate"
+
+msgid "Show in Files"
+msgstr "Mostrar en Archivos"
+
+#, c-format
+msgid "Show only media with the %s label"
+msgstr "Mostrar solo archivos con la etiqueta %s"
+
+msgid "Simple Mode"
+msgstr "Modo sencillo"
+
+msgid "Simple mode: cut, trim and export. Open the View menu to bring back the panels."
+msgstr "Modo sencillo: corta, recorta y exporta. Abre el menú Ver para recuperar los paneles."
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Slide"
+msgstr "Deslizamiento"
+
+msgid "Slide In"
+msgstr "Deslizar hacia dentro"
+
+msgid "Slide Up"
+msgstr "Deslizar hacia arriba"
+
+msgid "Slip"
+msgstr "Slip"
+
+msgid "Small Upload (under 50 MB)"
+msgstr "Subida ligera (menos de 50 MB)"
+
+msgid "Smoothness"
+msgstr "Suavidad"
+
+msgid "Snapping"
+msgstr "Ajuste magnético"
+
+msgid "Snapping off"
+msgstr "Ajuste magnético desactivado"
+
+msgid "Snapping on"
+msgstr "Ajuste magnético activado"
+
+msgid "Social"
+msgstr "Redes sociales"
+
+msgid "Softness"
+msgstr "Suavidad"
+
+msgid "Solo"
+msgstr "Solo"
+
+#, c-format
+msgid "Some files could not be imported: %s"
+msgstr "No se pudieron importar algunos archivos: %s"
+
+#, c-format
+msgid "Someone else is editing %s. Ask them to release it."
+msgstr "Otra persona está editando %s. Pídele que la libere."
+
+msgid "Sound"
+msgstr "Sonido"
+
+msgid "Source"
+msgstr "Fuente"
+
+msgid "Source Marks"
+msgstr "Marcas del origen"
+
+#, c-format
+msgid "Source marked %s to %s"
+msgstr "Origen marcado de %s a %s"
+
+msgid "Speed"
+msgstr "Velocidad"
+
+msgid "Speed Ramp"
+msgstr "Rampa de velocidad"
+
+msgid "Speed…"
+msgstr "Velocidad…"
+
+msgid "Spill Suppression"
+msgstr "Supresión de derrame"
+
+msgid "Split"
+msgstr "Dividir"
+
+msgid "Split at Playhead"
+msgstr "Dividir en el cabezal"
+
+msgid "Square 1:1 for Feeds"
+msgstr "Cuadrado 1:1 para feeds"
+
+msgid "Stabilize"
+msgstr "Estabilizar"
+
+msgid "Stabilized. Adjust the smoothness in the Stabilizer effect."
+msgstr "Estabilizado. Ajusta la suavidad en el efecto Estabilizador."
+
+msgid "Stabilizer"
+msgstr "Estabilizador"
+
+msgid "Stars"
+msgstr "Estrellas"
+
+msgid "Start at Cut"
+msgstr "Empieza en el corte"
+
+msgid "Start with an empty 1080p timeline"
+msgstr "Empieza con una línea de tiempo 1080p vacía"
+
+msgid "Still"
+msgstr "Fijo"
+
+msgid "Stop Recording"
+msgstr "Detener grabación"
+
+msgid "Subtitle"
+msgstr "Subtítulo"
+
+msgid "Subtitle Files"
+msgstr "Archivos de subtítulos"
+
+msgid "Subtitle Track"
+msgstr "Pista de subtítulos"
+
+msgid "Subtitles"
+msgstr "Subtítulos"
+
+msgid "Subtitles (SRT, WebVTT)…"
+msgstr "Subtítulos (SRT, WebVTT)…"
+
+msgid "Subtitles as SRT…"
+msgstr "Subtítulos como SRT…"
+
+msgid "Subtitles as WebVTT…"
+msgstr "Subtítulos como WebVTT…"
+
+msgid "Switch Angle"
+msgstr "Cambiar ángulo"
+
+msgid "Synchronize by Audio"
+msgstr "Sincronizar por audio"
+
+#, c-format
+msgid "Synchronized %d clips to %s: %s"
+msgstr "Se sincronizaron %d clips con %s: %s"
+
+msgid "Synchronizing by audio"
+msgstr "Sincronizando por audio"
+
+msgid "Synchronizing cameras by audio"
+msgstr "Sincronizando cámaras por audio"
+
+msgid "TIFF Sequence 16 bit"
+msgstr "Secuencia TIFF de 16 bits"
+
+msgid "Tags"
+msgstr "Etiquetas"
+
+msgid "Target"
+msgstr "Objetivo"
+
+msgid "Temperature"
+msgstr "Temperatura"
+
+msgid "Template"
+msgstr "Plantilla"
+
+msgid "Template Value"
+msgstr "Valor de la plantilla"
+
+msgid "Template Values"
+msgstr "Valores de la plantilla"
+
+msgid "Template saved. It now appears in the template list."
+msgstr "Plantilla guardada. Ya aparece en la lista de plantillas."
+
+msgid "Text"
+msgstr "Texto"
+
+#, c-format
+msgid "Text Layer %d"
+msgstr "Capa de texto %d"
+
+msgid "The 1D LUT has the wrong number of entries."
+msgstr "La LUT 1D tiene un número de entradas incorrecto."
+
+msgid "The 3DL table is not a cube."
+msgstr "La tabla 3DL no es un cubo."
+
+msgid "The AAF document has duplicated entries."
+msgstr "El documento AAF tiene entradas duplicadas."
+
+msgid "The AAF document has no content."
+msgstr "El documento AAF no tiene contenido."
+
+msgid "The AAF document has no root storage."
+msgstr "El documento AAF no tiene almacenamiento raíz."
+
+msgid "The AAF document has no timeline."
+msgstr "El documento AAF no tiene línea de tiempo."
+
+msgid "The AAF document is damaged."
+msgstr "El documento AAF está dañado."
+
+msgid "The AAF document uses an unsupported storage layout."
+msgstr "El documento AAF usa una estructura de almacenamiento no compatible."
+
+msgid "The FCPXML file has no project."
+msgstr "El archivo FCPXML no tiene proyecto."
+
+msgid "The Keyframe file has no composition."
+msgstr "El archivo de Keyframe no tiene composición."
+
+#, c-format
+msgid "The LUT has an invalid value: %s"
+msgstr "La LUT tiene un valor no válido: %s"
+
+msgid "The LUT has the wrong number of entries."
+msgstr "La LUT tiene un número de entradas incorrecto."
+
+msgid "The LUT size is not supported."
+msgstr "El tamaño de la LUT no es compatible."
+
+msgid "The MP4 file has no movie header."
+msgstr "El archivo MP4 no tiene la cabecera de la película."
+
+msgid "The MP4 file is damaged."
+msgstr "El archivo MP4 está dañado."
+
+msgid "The Premiere project has no sequences Montage can read."
+msgstr "El proyecto de Premiere no tiene secuencias que Montage pueda leer."
+
+msgid "The Wave edit of the clip was saved and is now used in the timeline."
+msgstr "La edición del clip en Wave se guardó y ya se usa en la línea de tiempo."
+
+msgid "The Wave mix is in the timeline. The original sound tracks are muted."
+msgstr "La mezcla de Wave está en la línea de tiempo. Las pistas de sonido originales están silenciadas."
+
+msgid "The archive directory is damaged."
+msgstr "El índice del archivo comprimido está dañado."
+
+msgid "The archive entry is damaged."
+msgstr "La entrada del archivo comprimido está dañada."
+
+msgid "The archive entry is truncated."
+msgstr "La entrada del archivo comprimido está incompleta."
+
+msgid "The archive uses an unsupported compression."
+msgstr "El archivo comprimido usa una compresión no compatible."
+
+msgid "The audio decoder could not start."
+msgstr "No se pudo iniciar el decodificador de audio."
+
+msgid "The bundle has no content.otio."
+msgstr "El paquete no tiene content.otio."
+
+msgid "The clip has no track."
+msgstr "El clip no tiene pista."
+
+msgid "The destination folder does not exist."
+msgstr "La carpeta de destino no existe."
+
+msgid "The document is not a valid JSON object."
+msgstr "El documento no es un objeto JSON válido."
+
+msgid "The encoder did not finish in time."
+msgstr "El codificador no terminó a tiempo."
+
+msgid "The encoder pipeline could not start."
+msgstr "No se pudo iniciar el codificador."
+
+#, c-format
+msgid "The export will be normalized to %.0f LUFS. Select audio clips to match them to each other."
+msgstr "La exportación se normalizará a %.0f LUFS. Selecciona clips de audio para igualarlos entre sí."
+
+#, c-format
+msgid "The file %s does not exist."
+msgstr "El archivo %s no existe."
+
+msgid "The file could not be read as audio or video."
+msgstr "No se pudo leer el archivo como audio o vídeo."
+
+msgid "The file has no sequence."
+msgstr "El archivo no tiene secuencia."
+
+msgid "The file is not a valid AAF document."
+msgstr "El archivo no es un documento AAF válido."
+
+msgid "The file is not a valid archive."
+msgstr "El archivo no es un archivo comprimido válido."
+
+#, c-format
+msgid "The filter %s could not start."
+msgstr "No se pudo iniciar el filtro %s."
+
+msgid "The filter did not return a frame."
+msgstr "El filtro no devolvió ningún fotograma."
+
+#, c-format
+msgid "The key layout follows the Keyboard Layout setting of Montage in Settings. Personal changes go in %s as JSON, for example {\"win.split\": \"<Control>b\"}."
+msgstr "La disposición de teclas sigue el ajuste Distribución del teclado de Montage en Configuración. Los cambios personales van en %s como JSON, por ejemplo {\"win.split\": \"<Control>b\"}."
+
+msgid "The marked range is empty."
+msgstr "El intervalo marcado está vacío."
+
+msgid "The master encoder could not start."
+msgstr "No se pudo iniciar el codificador de máster."
+
+msgid "The output cannot replace a source file."
+msgstr "La salida no puede sustituir un archivo de origen."
+
+msgid "The phone service is not running. Pair your phone in Settings, Connected Devices."
+msgstr "El servicio del teléfono no está activo. Vincula tu teléfono en Configuración, Dispositivos conectados."
+
+msgid "The project archive has no timeline."
+msgstr "El archivo del proyecto no tiene línea de tiempo."
+
+msgid "The project has a duplicated media item."
+msgstr "El proyecto tiene un elemento multimedia duplicado."
+
+msgid "The project has a duplicated track."
+msgstr "El proyecto tiene una pista duplicada."
+
+msgid "The project has an invalid clip."
+msgstr "El proyecto tiene un clip no válido."
+
+msgid "The project has an invalid media location."
+msgstr "El proyecto tiene una ubicación multimedia no válida."
+
+msgid "The project has no sequences."
+msgstr "El proyecto no tiene secuencias."
+
+msgid "The project has unsaved changes."
+msgstr "El proyecto tiene cambios sin guardar."
+
+msgid "The project is too large to open."
+msgstr "El proyecto es demasiado grande para abrirlo."
+
+msgid "The sequence has no captions."
+msgstr "La secuencia no tiene subtítulos."
+
+msgid "The sequence is empty."
+msgstr "La secuencia está vacía."
+
+#, c-format
+msgid "The speech command failed: %s"
+msgstr "Falló la orden de voz: %s"
+
+msgid "The video decoder could not start."
+msgstr "No se pudo iniciar el decodificador de vídeo."
+
+msgid "The video decoder did not answer in time."
+msgstr "El decodificador de vídeo no respondió a tiempo."
+
+msgid "There is no more media to trim into."
+msgstr "No queda más material hacia el que ampliar."
+
+msgid "This Keyframe composition has no Essential Graphics parameters."
+msgstr "Esta composición de Keyframe no tiene parámetros de Gráficos esenciales."
+
+msgid "This OpenTimelineIO file has no timeline."
+msgstr "Este archivo OpenTimelineIO no tiene línea de tiempo."
+
+msgid "This clip has no transcript yet."
+msgstr "Este clip aún no tiene transcripción."
+
+msgid "This is not a Final Cut Pro XML file."
+msgstr "Esto no es un archivo XML de Final Cut Pro."
+
+msgid "This is not a Montage project."
+msgstr "Esto no es un proyecto de Montage."
+
+msgid "This is not a Montage review file."
+msgstr "Esto no es un archivo de revisión de Montage."
+
+msgid "This is not a Premiere Pro project."
+msgstr "Esto no es un proyecto de Premiere Pro."
+
+msgid "This is not a composition."
+msgstr "Esto no es una composición."
+
+msgid "This is not an FCPXML file."
+msgstr "Esto no es un archivo FCPXML."
+
+msgid "This is not an MLT project."
+msgstr "Esto no es un proyecto MLT."
+
+msgid "This project was made by a newer Montage."
+msgstr "Este proyecto se creó con una versión más reciente de Montage."
+
+msgid "This timeline format is not supported."
+msgstr "Este formato de línea de tiempo no es compatible."
+
+msgid "Threshold"
+msgstr "Umbral"
+
+msgid "Timeline"
+msgstr "Cronología"
+
+msgid "Timeline (OTIO, EDL, FCP XML, Premiere, AAF, Kdenlive)…"
+msgstr "Línea de tiempo (OTIO, EDL, FCP XML, Premiere, AAF, Kdenlive)…"
+
+msgid "Timelines"
+msgstr "Cronologías"
+
+msgid "Tint"
+msgstr "Tinte"
+
+msgid "Title"
+msgstr "Título"
+
+msgid "Title Alignment"
+msgstr "Alineación del título"
+
+msgid "Title Animation"
+msgstr "Animación del título"
+
+msgid "Title Box"
+msgstr "Recuadro del título"
+
+msgid "Title Motion"
+msgstr "Movimiento del título"
+
+msgid "Title Template"
+msgstr "Plantilla de título"
+
+msgid "Title Text"
+msgstr "Texto del título"
+
+msgid "Titles"
+msgstr "Títulos"
+
+msgid "Tolerance"
+msgstr "Tolerancia"
+
+msgid "Top"
+msgstr "Arriba"
+
+msgid "Track"
+msgstr "Pista"
+
+msgid "Track Mask"
+msgstr "Rastrear máscara"
+
+msgid "Track Role"
+msgstr "Función de la pista"
+
+msgid "Track Setting"
+msgstr "Ajuste de la pista"
+
+msgid "Tracked X"
+msgstr "X rastreada"
+
+msgid "Tracked Y"
+msgstr "Y rastreada"
+
+#, c-format
+msgid "Tracked the mask over %d frame."
+msgid_plural "Tracked the mask over %d frames."
+msgstr[0] "Máscara rastreada en %d fotograma."
+msgstr[1] "Máscara rastreada en %d fotogramas."
+
+msgid "Tracking the mask"
+msgstr "Rastreando la máscara"
+
+msgid "Transcribe"
+msgstr "Transcribir"
+
+msgid "Transcribe the clips with sound first."
+msgstr "Transcribe antes los clips con sonido."
+
+msgid "Transcribe the selected clip"
+msgstr "Transcribir el clip seleccionado"
+
+#, c-format
+msgid "Transcribed %d word. Open the Captions workspace to edit by text."
+msgid_plural "Transcribed %d words. Open the Captions workspace to edit by text."
+msgstr[0] "Se transcribió %d palabra. Abre el espacio Subtítulos para editar por texto."
+msgstr[1] "Se transcribieron %d palabras. Abre el espacio Subtítulos para editar por texto."
+
+#, c-format
+msgid "Transcribing with %s"
+msgstr "Transcribiendo con %s"
+
+msgid "Transcript"
+msgstr "Transcripción"
+
+msgid "Transition"
+msgstr "Transición"
+
+msgid "Transition Alignment"
+msgstr "Alineación de la transición"
+
+msgid "Transition Colour"
+msgstr "Color de la transición"
+
+msgid "Transition Direction"
+msgstr "Dirección de la transición"
+
+msgid "Transition Duration"
+msgstr "Duración de la transición"
+
+msgid "Transitions"
+msgstr "Transiciones"
+
+msgid "Trim one video with the simple editor"
+msgstr "Recorta un vídeo con el editor sencillo"
+
+msgid "Turn the transcripts of the sequence into captions"
+msgstr "Convertir en subtítulos las transcripciones de la secuencia"
+
+msgid "Typed text"
+msgstr "Texto mecanografiado"
+
+msgid "Typewriter"
+msgstr "Máquina de escribir"
+
+#, c-format
+msgid "Undid %s"
+msgstr "Se deshizo: %s"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Unlink"
+msgstr "Desvincular"
+
+#, c-format
+msgid "Unlock the track %s before editing."
+msgstr "Desbloquea la pista %s antes de editarla."
+
+msgid "Unsaved Projects"
+msgstr "Proyectos sin guardar"
+
+msgid "Unsorted"
+msgstr "Sin clasificar"
+
+msgid "Untitled"
+msgstr "Sin título"
+
+msgid "Up"
+msgstr "Arriba"
+
+msgid "Updates when the file is saved in Keyframe"
+msgstr "Se actualiza cuando el archivo se guarda en Keyframe"
+
+msgid "Upload the last review package to your online account and copy the link"
+msgstr "Sube el último paquete de revisión a tu cuenta en línea y copia el enlace"
+
+msgid "Use Current Frame"
+msgstr "Usar fotograma actual"
+
+msgid "Use Proxies"
+msgstr "Usar proxies"
+
+msgid "Use the format HH:MM:SS:FF."
+msgstr "Usa el formato HH:MM:SS:FF."
+
+msgid "Use the graphics card encoder when available, otherwise the software encoder"
+msgstr "Usa el codificador de la tarjeta gráfica cuando lo haya, si no el de software"
+
+msgid "Vectorscope"
+msgstr "Vectorscopio"
+
+msgid "Vertical 9:16 for Reels, Shorts and TikTok"
+msgstr "Vertical 9:16 para Reels, Shorts y TikTok"
+
+msgid "Vertical Position"
+msgstr "Posición vertical"
+
+msgid "Vibrance"
+msgstr "Intensidad"
+
+msgid "Video Bitrate"
+msgstr "Tasa de bits de vídeo"
+
+msgid "Video Track"
+msgstr "Pista de vídeo"
+
+msgid "Video monitor"
+msgstr "Monitor de vídeo"
+
+msgid "Video scopes"
+msgstr "Monitores de señal de vídeo"
+
+msgid "Video, Audio and Pictures"
+msgstr "Vídeo, audio e imágenes"
+
+msgid "Video, audio, pictures"
+msgstr "Vídeo, audio, imágenes"
+
+msgid "View"
+msgstr "Ver"
+
+msgid "Vignette"
+msgstr "Viñeta"
+
+msgid "Violet"
+msgstr "Violeta"
+
+msgid "Voiceover"
+msgstr "Voz en off"
+
+msgid "Volume"
+msgstr "Volumen"
+
+msgid "WAV 24 bit"
+msgstr "WAV 24 bits"
+
+msgid "Waiting"
+msgstr "Esperando"
+
+msgid "Wave Mix"
+msgstr "Mezcla de Wave"
+
+msgid "Wave is not installed. Install it to edit the sound of this sequence."
+msgstr "Wave no está instalada. Instálala para editar el sonido de esta secuencia."
+
+msgid "Waveform"
+msgstr "Forma de onda"
+
+msgid "Web"
+msgstr "Web"
+
+msgid "Web 1080p (H.264)"
+msgstr "Web 1080p (H.264)"
+
+msgid "Web 4K (H.265)"
+msgstr "Web 4K (H.265)"
+
+msgid "Web 720p (H.264)"
+msgstr "Web 720p (H.264)"
+
+msgid "Web and Social, -14 LUFS"
+msgstr "Web y redes sociales, -14 LUFS"
+
+msgid "WebM 1080p (VP9 and Opus)"
+msgstr "WebM 1080p (VP9 y Opus)"
+
+msgid "WebVTT File Next to Video"
+msgstr "Archivo WebVTT junto al vídeo"
+
+msgid "What this system can encode"
+msgstr "Qué puede codificar este sistema"
+
+msgid "When the output is not the shape of the sequence"
+msgstr "Cuando la salida no tiene la forma de la secuencia"
+
+msgid "Whites"
+msgstr "Blancos"
+
+msgid "Whole Sequence"
+msgstr "Toda la secuencia"
+
+msgid "Whole clip"
+msgstr "Todo el clip"
+
+msgid "Width"
+msgstr "Ancho"
+
+msgid "Wipe"
+msgstr "Cortinilla"
+
+msgid "Work Area Around Playhead (10 s)"
+msgstr "Área de trabajo alrededor del cabezal (10 s)"
+
+msgid "Write Automation"
+msgstr "Escribir automatización"
+
+msgid "Write chapter markers into the file"
+msgstr "Escribir los marcadores de capítulo en el archivo"
+
+#, c-format
+msgid "Writes one numbered %s file per frame with Montage's own writer."
+msgstr "Escribe un archivo %s numerado por fotograma con el escritor propio de Montage."
+
+msgid "Yellow"
+msgstr "Amarillo"
+
+msgid "Zoom In"
+msgstr "Acercar"
+
+msgid "Zoom Out"
+msgstr "Alejar"
+
+msgid "encoder chosen at start"
+msgstr "codificador elegido al empezar"
+
+msgid "frei0r Plugins"
+msgstr "Complementos frei0r"
+
+msgid "none"
+msgstr "ninguno"
+
+msgid "resolved"
+msgstr "resuelto"
+
+msgid "stops"
+msgstr "pasos"

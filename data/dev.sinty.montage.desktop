@@ -1,7 +1,11 @@
 [Desktop Entry]
 Name=Montage
 GenericName=Video Editor
+GenericName[es]=Editor de vídeo
+GenericName[it]=Editor video
 Comment=Edit video on a multitrack timeline and export for the web, social and masters
+Comment[es]=Edita vídeo en una línea de tiempo multipista y expórtalo para la web, redes sociales y másteres
+Comment[it]=Monta video su una timeline multitraccia ed esporta per il web, i social e i master
 Exec=singularity-montage %U
 Icon=dev.sinty.montage
 Terminal=false
@@ -9,10 +13,14 @@ Type=Application
 Categories=AudioVideo;Video;AudioVideoEditing;
 X-Sinty-FormFactors=desktop;tablet;phone
 Keywords=video;editor;timeline;cut;trim;montage;premiere;subtitles;
+Keywords[es]=vídeo;editor;línea de tiempo;montaje;cortar;montage;premiere;subtítulos;
+Keywords[it]=video;editor;timeline;montaggio;tagliare;montage;premiere;sottotitoli;
 MimeType=application/x-montage-project;application/x-otio;text/x-edl;application/x-fcpxml;
 StartupNotify=true
 Actions=new-window;
 
 [Desktop Action new-window]
 Name=New Window
+Name[es]=Ventana nueva
+Name[it]=Nuova finestra
 Exec=singularity-montage
