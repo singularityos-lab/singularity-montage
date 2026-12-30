@@ -482,7 +482,7 @@ struct AudioReader implements cells.Handle<AudioReader> {
             if startFrame > self.bufferEnd() + i64.From(self.Rate() * 2) { self.dropBefore(self.bufferEnd()) }
             self.dropBefore(startFrame)
         }
-        cells.Read(self.cell, fn(data audioReaderData) void capture(startFrame, stop, output) {
+        self.cell.With(fn(data audioReaderData) void capture(startFrame, stop, output) {
             const first = values.MaxLong(startFrame, data.bufferStart)
             const last = values.MinLong(stop, data.bufferStart + i64.From(data.buffered))
             if last <= first return
